@@ -156,6 +156,8 @@ proactive:
 context:
   # 历史对话的字符预算。留足连续深聊上下文，配合稳定前缀缓存降低成本。
   history_max_chars: 6000
+  # on 使用历史证据，shadow 只记录候选，off 关闭
+  history_evidence: "on"
   history_max_items: 40       # 条数上限，防止短句刷屏
   # 单条消息上限。文件正文只在当前轮给全文，入库的是摘要；
   # 但老数据里可能还有超长条目，读历史时再兜一层。

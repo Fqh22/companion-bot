@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 import time
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import aiosqlite
 
 from app_core import paths as _paths
 from app_core.grounding import CAPTION_MARK
-from app_core import prompt as prompt_mod
+from app_core import prompt as prompt_mod, recall_context
 
 log = logging.getLogger("qqbot.chat")
 
@@ -70,6 +71,78 @@ class HistoryMixin:
             picked.append({"role": role, "content": shown, "ts": float(ts or 0)})
             used += c
         return list(reversed(picked))
+
+    async def history_evidence(self, session: str, text: str, kind: str, *,
+                               before: int, reference: str | None, semantic: set[int],
+                               now: float) -> recall_context.Selection:
+        """读取同一主人会话的有限候选和原始证据，不写入派生副本。"""
+        if not self._is_owner(session):
+            return recall_context.Selection(kind)
+        bound = before or 2**63 - 1
+        bounds = recall_context.time_bounds(text, now)
+        ref_id = 0
+        async with aiosqlite.connect(DB, timeout=1) as db:
+            if reference:
+                cur = await db.execute(
+                    "SELECT m.id FROM messages m JOIN ("
+                    "SELECT message_id AS id FROM inbound_image_refs WHERE session=? AND platform_ref=? "
+                    "UNION ALL SELECT assistant_msg_id FROM delivery_refs WHERE session=? AND platform_ref=?"
+                    ") r ON r.id=m.id WHERE m.session=? AND m.id<? LIMIT 1",
+                    (session, reference, session, reference, session, bound))
+                row = await cur.fetchone()
+                ref_id = int(row[0]) if row else 0
+
+            select = ("SELECT m.id,m.role,substr(m.content,1,1800),m.ts,"
+                      "EXISTS (SELECT 1 FROM inbound_image_refs r "
+                      "WHERE r.session=m.session AND r.message_id=m.id) "
+                      "FROM messages m WHERE m.session=? AND m.id<? AND m.role IN ('user','assistant')")
+            args = (session, bound)
+            if bounds:
+                cur = await db.execute(select + " AND m.ts>=? AND m.ts<? ORDER BY m.id DESC LIMIT 1600",
+                                       (*args, *bounds))
+            else:
+                cur = await db.execute(select + " ORDER BY m.id DESC LIMIT ?", (*args, 1600))
+            found = {row[0]: row for row in await cur.fetchall()}
+            # 近期窗口之外也可按明确主题找原话。连接超出回合预算时中止扫描。
+            if not bounds and not reference and (query_terms := recall_context.terms(text)):
+                until = time.monotonic() + 0.15
+                await db.set_progress_handler(lambda: int(time.monotonic() > until), 1000)
+                anchors = sorted(query_terms, key=lambda term: (-len(term), term))[:8]
+                where = " OR ".join("instr(lower(m.content),?)>0" for _ in anchors)
+                try:
+                    cur = await db.execute(select + f" AND ({where}) ORDER BY m.id DESC LIMIT 96",
+                                           (*args, *anchors))
+                    found.update((row[0], row) for row in await cur.fetchall())
+                except sqlite3.OperationalError as exc:
+                    if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_INTERRUPT:
+                        raise
+                finally:
+                    await db.set_progress_handler(None, 0)
+            # 从语义命中的长期记忆回到其原始来源；较早的命中也读取前后相邻消息。
+            for mid in sorted(semantic | ({ref_id} if ref_id else set()), reverse=True)[:16]:
+                for op, order in (("<=", "DESC"), (">", "ASC")):
+                    cur = await db.execute(select + f" AND m.id{op}? ORDER BY m.id {order} LIMIT 3",
+                                           (*args, mid))
+                    found.update((row[0], row) for row in await cur.fetchall())
+        rows = [recall_context.Message(int(mid), role, body, float(ts), bool(image) or
+                                       CAPTION_MARK in body or "附了" in body and "张图" in body)
+                for mid, role, body, ts, image in (found[k] for k in sorted(found))]
+        return recall_context.select(rows, text, kind, reference=ref_id, semantic=semantic,
+                                     now=now, bounds=bounds)
+
+    async def history_evidence_images(self, session: str, message_id: int) -> list[str]:
+        """重新校验同一会话的图片指针与本地文件。"""
+        if not self._is_owner(session):
+            return []
+        async with aiosqlite.connect(DB, timeout=1) as db:
+            cur = await db.execute(
+                "SELECT platform_ref FROM inbound_image_refs WHERE session=? AND message_id=?",
+                (session, message_id))
+            for reference, in await cur.fetchall():
+                image = await self.recalled_image(session, reference)
+                if image and image["paths"]:
+                    return image["paths"][:2]
+        return []
 
     async def image_history(self, session: str, limit: int = 12) -> list[dict]:
         """回查本会话近期有图注的原消息，独立于普通上下文窗口。"""

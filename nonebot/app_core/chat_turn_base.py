@@ -140,6 +140,7 @@ class Turn:
     img_budget: int = 0
     task_stats: dict = field(default_factory=dict)
     think: bool = False
+    history_evidence_block: str = ""
     memory_trace: list = field(default_factory=list)
     share_tier: int = -1
     self_check: str = ""

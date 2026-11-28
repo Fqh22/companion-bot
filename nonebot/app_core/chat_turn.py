@@ -15,6 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from app_core import recall_context
 from app_core.round_timing import current as current_timing
 from app_core import (attention, config, correction, followup, grounding, intent, kb, memory_instant,
                       learn, mood, perception, relational, shadow)
@@ -33,7 +34,7 @@ TURN_DEPS = {
     "_affect_port", "_context_format", "_memory_port", "_recall_context", "_run_tools",
     "_select_model_for_turn", "_style_mode", "_thinking_for", "build_messages", "caption_images",
     "first_token_budget", "get_digest", "history", "history_max_chars", "image_history", "interpret_intent",
-    "last_user_ts", "max_tokens", "meme_allowed", "memory", "persist_inbound", "persona_for",
+    "history_evidence", "history_evidence_images", "last_user_ts", "max_tokens", "meme_allowed", "memory", "persist_inbound", "persona_for",
     "recalled_image", "save_image_references", "trailing_unanswered_images",
     "recall_query_items", "reply_deadline", "reply_min_tokens", "fallback_lines", "seg_max",
 }
@@ -225,6 +226,7 @@ class ChatTurnMixin(CommitMixin):
         if timing:
             timing.mark("recall_finish")
 
+        await self._prepare_history_evidence(turn, reply_to)
         await self._prepare_profile(turn)
         return turn
 
@@ -394,8 +396,13 @@ class ChatTurnMixin(CommitMixin):
                     items = []
                     log.info("[门控] 判不需要回忆（%s），本轮跳过 fact 召回", _why)
                 else:
-                    query = turn.query if turn.qv else user_text
-                    items = await port.recall(query, ("fact",), 5, qv=turn.qv,
+                    old_topic = (recall_context.classify(grounding.direct_words(user_text), None) == "past"
+                                 and len(recall_context.terms(user_text)) >= 2
+                                 and (config.load().get("context") or {}).get("history_evidence", "on")
+                                 in ("on", True))
+                    query, vector = ((user_text, turn.mvec) if old_topic else
+                                     (turn.query if turn.qv else user_text, turn.qv))
+                    items = await port.recall(query, ("fact",), 5, qv=vector,
                                               trace=turn.memory_trace)
                 turn.memories = [{
                     "doc_id": i.ref,
@@ -407,6 +414,8 @@ class ChatTurnMixin(CommitMixin):
                     "age_days": i.age_days,
                     # 原始余弦分：trace 里要能看出「注入的是不是勉强过线的」
                     "score": (i.payload or {}).get("score"),
+                    "source_msg_ids": (i.payload or {}).get("source_msg_ids") or (),
+                    "source_range": (i.payload or {}).get("source_range") or "",
                 } for i in items]
             else:
                 # 旧路径已删除：port 是唯一入口。为 None 只可能是配置关掉了契约
@@ -463,22 +472,52 @@ class ChatTurnMixin(CommitMixin):
                                           len(turn.memories or []), _gm)
             except Exception as e:  # noqa: BLE001
                 log.debug("门控影子失败：%s", e)
-        # 二次召回（影子）：他这句是在回指上文时，用上一轮他的话再捞一次。
-        # 只落盘、不改变本轮注入的 memories；touch=False 是为了不污染
-        # 「被想起过」的记账——影子不该改变清理和重复降权的依据。
+    async def _prepare_history_evidence(self, turn: Turn, reply_to: str | None) -> None:
+        if not turn.owner:
+            return
+        text = grounding.direct_words(turn.store_text or turn.user_text)
+        kind = recall_context.classify(text, reply_to)
+        mode = (config.load().get("context") or {}).get("history_evidence", "on")
+        if not kind or mode in ("off", False) or self._prep_left(turn) <= 0:
+            return
+        # 最近话题已有材料时继续走普通上下文。隔时回问、点名旧事、引用仍回查。
+        if (kind == "continuation" and turn.history and turn.gap <= 0.5
+                and not any(x in text for x in ("最终", "最后", "还有效", "截图", "那张图", "状态"))):
+            return
+        method = getattr(self, "history_evidence", None)
+        if method is None:
+            return
+        semantic = set()
+        for item in turn.memories:
+            if (item.get("score") or 0) < 0.47:
+                continue
+            source, _, span = str(item.get("source_range") or "").rpartition(":")
+            if source != turn.session:
+                continue
+            semantic.update(int(mid) for mid in item.get("source_msg_ids", ())
+                            if str(mid).isdigit())
+            if not item.get("source_msg_ids") and "-" in span:
+                endpoint = span.rpartition("-")[-1]
+                if endpoint.isdigit():
+                    semantic.add(int(endpoint))
         try:
-            if turn.owner and intent.refers_to_previous(user_text):
-                prev_said = next(
-                    ((h.get("content") or "").strip() for h in reversed(turn.history)
-                     if h.get("role") == "user" and (h.get("content") or "").strip()),
-                    "")
-                _sp = self._memory_port() if turn.owner else None
-                if _sp and prev_said and prev_said != user_text:
-                    _items = await _sp.recall(prev_said, ("fact",), 3, touch=False)
-                    extra = [{"doc_id": i.ref, "text": i.text} for i in _items]
-                    shadow.record_second_recall(user_text, prev_said, extra)
-        except Exception as e:  # noqa: BLE001
-            log.debug("二次召回影子失败：%s", e)
+            async with asyncio.timeout(min(0.35, self._prep_left(turn))):
+                selected = await method(
+                    turn.session, text, kind, before=turn.user_msg_id, reference=reply_to,
+                    semantic=semantic, now=time.time())
+                block = selected.render() if mode != "shadow" else ""
+                turn.history_evidence_block = block
+                if (block and not selected.ambiguous and not turn.images and not turn.recalled_image_paths
+                        and recall_context.wants_image(text)):
+                    images = [message.id for message in selected.messages if message.image]
+                    if len(images) == 1:
+                        turn.recalled_image_paths = await self.history_evidence_images(turn.session, images[0])
+                log.info("[history_evidence] turn=%s mode=%s kind=%s candidates=%s prompt=%s state=%s ambiguous=%s",
+                         turn.rid, mode, kind, selected.candidates,
+                         tuple(m.id for m in selected.messages) if block else (),
+                         selected.state_id, selected.ambiguous)
+        except (TimeoutError, OSError, ValueError, sqlite3.Error) as exc:
+            log.info("[history_evidence] turn=%s kind=%s unavailable=%s", turn.rid, kind, type(exc).__name__)
 
     async def _prepare_knowledge(self, turn: Turn, user_text: str) -> None:
         """知识、技能、纠正清单——只有本人才注入。"""
@@ -666,6 +705,8 @@ class ChatTurnMixin(CommitMixin):
                 "若本轮附有引用原图，以原图校对图注。"
                 "只使用与当前指代吻合的一张；仍有多个候选时询问用户是哪张。\n"
                 + json.dumps(candidates, ensure_ascii=False)})
+        if turn.history_evidence_block:
+            turn.msgs.insert(-1, {"role": "system", "content": turn.history_evidence_block})
         turn.msgs[-1:-1] = grounding.evidence(
             turn.history, turn.store_text if turn.store_text is not None else turn.user_text,
             quote=turn.quote_text, images=bool(turn.images), now=time.time())

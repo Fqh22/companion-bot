@@ -288,6 +288,7 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
                 "session TEXT NOT NULL, role TEXT NOT NULL,"
                 "content TEXT NOT NULL, ts REAL NOT NULL)")
             await db.execute("CREATE INDEX IF NOT EXISTS idx_session ON messages(session, id)")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_messages_session_ts ON messages(session, ts)")
             await db.execute(
                 "CREATE TABLE IF NOT EXISTS inbound_image_refs (session TEXT NOT NULL, "
                 "platform_ref TEXT NOT NULL, message_id INTEGER NOT NULL, paths TEXT NOT NULL, "

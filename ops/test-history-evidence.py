@@ -1,0 +1,98 @@
+"""历史原话、状态、引用和媒体证据回归。"""
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import aiosqlite
+from harness import bootstrap, check, report, temp_root
+
+bootstrap()
+from companion_core import EngineConfig, create_application
+
+
+async def main():
+    app = create_application(EngineConfig(temp_root("history-evidence-")))
+    await app.start()
+    from app_core import config, history, recall_context
+    from app_core.chat_turn_base import Turn
+
+    core = app.core
+    core.admin_uid = "owner"
+    owner = "private:owner"
+    now = datetime.now().replace(hour=15).timestamp()
+    yesterday = now - timedelta(days=1).total_seconds()
+
+    async def add(session, role, text, ts):
+        async with aiosqlite.connect(history.DB) as db:
+            cur = await db.execute(
+                "INSERT INTO messages(session,role,content,ts) VALUES(?,?,?,?)",
+                (session, role, text, ts))
+            await db.commit()
+            return cur.lastrowid
+
+    await add(owner, "assistant", "海报交付可以考虑周四。", yesterday)
+    decided = await add(owner, "user", "海报交付就定周五。", yesterday + 15)
+    revised = await add(owner, "user", "海报交付改到周一。", now - 1800)
+    await add(owner, "user", "海报交付可以再改到周二吗？", now - 1200)
+    foreign = await add("private:visitor", "user", "海报交付已取消。", now - 100)
+    inbound = await add(owner, "user", "海报交付最后定了什么时候？", now)
+
+    async def lookup(text, kind="past", **kw):
+        args = dict(before=inbound, reference=None, semantic=set(), now=now)
+        return await core.history_evidence(owner, text, kind, **(args | kw))
+
+    result = await lookup("海报交付最后定了什么时候？")
+    check("采用同一事项最新明确变更，不把提议当决定",
+          result.state_id == revised and foreign not in result.candidates)
+    check("本轮原话不会作为历史证据回流", inbound not in result.candidates)
+    result = await lookup("昨天海报交付怎么定的？")
+    check("按提问日期命中当时结论", decided in {x.id for x in result.messages}
+          and revised not in result.candidates)
+    result = await lookup("以前说的宣传物料怎么交", semantic={decided,foreign})
+    check("同义回问可沿语义锚点找到原话，且不跨会话", decided in result.candidates
+          and foreign not in {x.id for x in result.messages})
+    guest = await core.history_evidence("private:visitor", "海报交付", "past",
+                                        before=0, reference=None, semantic={decided}, now=now)
+    check("访客不会触发主人历史取证", not guest.messages)
+
+    await core.record_delivery(owner, "选项一是海报，选项二是传单。",
+                               references=(("feishu:history-test", "选项一是海报，选项二是传单。"),))
+    result = await lookup("按第二个来", "reference", before=0, reference="feishu:history-test")
+    check("平台回复引用可定位机器人实际送达的消息",
+          any("选项二是传单" in x.text for x in result.messages))
+
+    from app_core import files
+    files.SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    picture = Path(files.SAVE_DIR) / "test-image.jpg"
+    picture.write_bytes(b"test")
+    img = await add(owner, "user", "海报原型截图｜图注：红框是预留二维码。", now + 30)
+    await core.save_image_references(owner, img, {"qq:old-image": [str(picture)]})
+    result = await lookup("之前发过的海报截图", before=0)
+    check("历史图注可定位原图", img in result.candidates
+          and await core.history_evidence_images(owner, img) == [str(picture)])
+    picture.unlink()
+    check("图过期后仍保留原话及图注，不提供失效路径",
+          not await core.history_evidence_images(owner, img)
+          and any("图注" in item.text for item in result.messages))
+
+    async with aiosqlite.connect(history.DB) as db:
+        await db.execute("DELETE FROM messages WHERE id=?", (img,))
+        await db.commit()
+    result = await lookup("之前发过的海报截图", before=0, semantic={img})
+    check("原消息删除后旧语义指针不会恢复其原话", img not in result.candidates)
+    turn = Turn(owner, "昨天海报交付怎么定的？", [], None, True, "test", 0)
+    turn.t0 = time.perf_counter()
+    with patch.object(config, "load", return_value={"context": {"history_evidence": "shadow"}}):
+        await core._prepare_history_evidence(turn, None)
+    check("影子开关不向回答注入历史原话", not turn.history_evidence_block)
+    check("普通闲聊走快路径", not recall_context.classify("今天心情不错", None))
+    await app.stop()
+    return report()
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

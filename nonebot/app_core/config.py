@@ -189,6 +189,7 @@ DEFAULTS = {
     },
     "context": {
         "history_max_chars": 6000,
+        "history_evidence": "on",
         "history_max_items": 40,
         "history_item_max_chars": 1500,
         "recall_query_items": 2,
