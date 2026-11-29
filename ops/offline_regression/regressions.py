@@ -461,8 +461,6 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
           _p_mod.SELF_CHECK_RULE.count("玩笑") == 1)
     check("7 个主类，封顶不再加",
           "接住|判断|事实|执行|轻接|接梗|看" in _p_mod.SELF_CHECK_RULE)
-    check("雷区含「评写法」", "评写法" in _p_mod.LANDMINES)
-    check("尾锚含「别当评论员」", "评论员" in _p_mod.MODEL_FIRST_TAIL)
 
     # ---------- Z11. 跨层：写完就能看见 / 删了要清 / 名字要对得上 ----------
     learn_mod.NOTES = wiki_mod.NOTES

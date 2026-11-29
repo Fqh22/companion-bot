@@ -1,16 +1,4 @@
-"""[domain] 相处状态：把「我现在什么心情」换成「他此刻需要什么」。
-
-**为什么要换**：`mood.describe()` 出来的是一行自指的状态——
-「心情偏低，话短一点」「精力低，能短则短」。它描述的是**我**，
-模型读到之后会先想"我该怎么表现"，再想"他在说什么"。
-做久了就会滑向表现型人格：越来越像一个有性格的人，越来越不像一个在听人说话的人。
-
-这个模块只做一件事：把同样的几个信号（情绪数值、隔了多久、有没有悬着的话头）
-翻译成**他那边的情况 + 这一轮该做什么**。数值没变，视角换了。
-
-**输出极短**（≤ 90 字），每轮都注入、全价计费，所以只说"值得说"的那一种。
-返回空串表示这一轮没什么特别的，不加也行——沉默比一句套话好。
-"""
+"""[domain] 把对话间隔、未完话题和气氛写成一行背景。"""
 from __future__ import annotations
 
 
@@ -37,27 +25,23 @@ def describe(mood: dict | None, gap_hours: float, open_threads: int = 0,
     v = float(m.get("valence", 0.0))
     base = float(m.get("valence_base", 0.0))
     low = (v - base) < -0.25
-    warm = (v - base) > 0.25
 
     # 1) 还在聊：优先级最高。他正说着话，这时候去讲「我心情如何」就是插嘴
     if gap_hours < 1:
-        tail = "他这会儿话多，可以多接一句。" if warm else ""
-        return "[现在的相处] 还在聊，接着上一句往下说，别总结也别复述。" + tail
+        return "[现在的相处] 刚才还在聊。"
 
-    # 2) 有悬着的事：他上次是半截话，回来多半想接着讲
+    # 2) 留下待续背景，当前消息决定要不要接这个话题。
     if open_threads:
-        topic = f"「{thread_hint}」" if thread_hint else "上次那件事"
-        return (f"[现在的相处] 他隔了 {gap_label(gap_hours)}才说话，{topic}还没说透。"
-                "先问那个，别开新话题。")
+        topic = f"「{thread_hint}」" if thread_hint else "上次的话题"
+        return f"[现在的相处] 上次聊天在{gap_label(gap_hours)}前，{topic}还有后续。"
 
     # 3) 气氛：说「这几轮沉」而不是「我心情差」
     if low:
-        return "[现在的相处] 这几轮气氛偏沉，他提不太起劲。先接住他那句，别给方案。"
+        return "[现在的相处] 前几轮气氛可能偏沉。"
 
     # 4) 隔了很久
     if gap_hours >= 12:
-        return (f"[现在的相处] 他隔了 {gap_label(gap_hours)}才出现。"
-                "别装作一直在等，自然接上就行。")
+        return f"[现在的相处] 上次聊天在{gap_label(gap_hours)}前。"
 
     return ""
 

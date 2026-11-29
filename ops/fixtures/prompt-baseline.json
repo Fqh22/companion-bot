@@ -1,8 +1,8 @@
 {
   "c01-weather-hit": {
-    "sha": "d78141c55c183c5d11e3ad83f96898892568431f9f81eb10f2df27599752ef03",
-    "n": 22,
-    "chars": 1015,
+    "sha": "8f6d3704c99019dc7ace38e525f48542f3ef6567f3ba232ec137fa7c0587088f",
+    "n": 10,
+    "chars": 584,
     "blocks": [
       {
         "role": "system",
@@ -26,73 +26,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -106,8 +46,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -117,9 +57,9 @@
     ]
   },
   "c02-weather-cold": {
-    "sha": "c47835a5e966712bfd7e3248e0da9d17ee808f43cc97ce0da66be0c8ba680708",
-    "n": 22,
-    "chars": 1012,
+    "sha": "c8e6dc5ef1d18d826c35075529251c4909d5ea7b171d86c2aab9e2f786e5853a",
+    "n": 10,
+    "chars": 581,
     "blocks": [
       {
         "role": "system",
@@ -143,73 +83,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -223,8 +103,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -234,9 +114,9 @@
     ]
   },
   "c03-weather-missing": {
-    "sha": "a9bea412f4df68e5f8eeb132c758bd12048a758d1bb95d821e8a633c74a4fdce",
-    "n": 22,
-    "chars": 995,
+    "sha": "85c0bb1df3f4c232f85baed559df1074db3150c8ba338a3cd35eef6c965d4a4a",
+    "n": 10,
+    "chars": 564,
     "blocks": [
       {
         "role": "system",
@@ -260,73 +140,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -340,8 +160,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -351,9 +171,9 @@
     ]
   },
   "c04-weather-none": {
-    "sha": "3cb462174b39add675c18ebc2bd8535aca80cb7507be91116bcd535f76a9926b",
-    "n": 21,
-    "chars": 971,
+    "sha": "17c2717acc4c8c27f0f5b3b3a43ef4253f530eec9c382c70bd69e5a4daf6ef79",
+    "n": 9,
+    "chars": 540,
     "blocks": [
       {
         "role": "system",
@@ -377,73 +197,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -452,8 +212,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -463,9 +223,9 @@
     ]
   },
   "c05-search-hit": {
-    "sha": "a414af43c4d05c0b1862cf801467733b4d06bc95a555beea9d54b8d52c540661",
-    "n": 22,
-    "chars": 1038,
+    "sha": "296326ba894a3d05865f9e857b48ed69eb801d2890fb3c9c90c375356aa28d99",
+    "n": 10,
+    "chars": 607,
     "blocks": [
       {
         "role": "system",
@@ -489,73 +249,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -569,8 +269,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -580,9 +280,9 @@
     ]
   },
   "c06-search-trend": {
-    "sha": "f39554fad9999d9b80938091be7fab1617668a6df8b15a82f850a81ae4a4f007",
-    "n": 22,
-    "chars": 1032,
+    "sha": "8b3a3bc4e211b25cbb0f1923af8ebd7828d165a2e36aa07e57754d41f0c81a40",
+    "n": 10,
+    "chars": 601,
     "blocks": [
       {
         "role": "system",
@@ -606,73 +306,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -686,8 +326,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -697,9 +337,9 @@
     ]
   },
   "c07-search-miss": {
-    "sha": "e133754d9916330235dea5b9d6b310445eb68b19ce699f1a57ba343072cfc2e9",
-    "n": 21,
-    "chars": 981,
+    "sha": "95c977eac5d1d2035e452d3fe17ab1087642f836d681372cdfa6a9abdb1cc822",
+    "n": 9,
+    "chars": 550,
     "blocks": [
       {
         "role": "system",
@@ -723,73 +363,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -798,8 +378,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -809,9 +389,9 @@
     ]
   },
   "c08-search-error": {
-    "sha": "a723ea366f383d6b21af893ea9e48ccf2fcddecf20668301d95f741cf5cea6ff",
-    "n": 21,
-    "chars": 989,
+    "sha": "7ffc32176a4a03bd69d6b31c983ef4bf758f55ed893d5ac617e1b6f803ddd675",
+    "n": 9,
+    "chars": 558,
     "blocks": [
       {
         "role": "system",
@@ -835,73 +415,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -910,8 +430,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -921,9 +441,9 @@
     ]
   },
   "c09-followup-done": {
-    "sha": "3a0b9fd215d22df7b4997d3726900839b6a9c58e88943c779f199f15fd7e1308",
-    "n": 24,
-    "chars": 1080,
+    "sha": "4800210b0e8abee881aa27b407d67dda81844201e6faff78343ae8c6300f086e",
+    "n": 12,
+    "chars": 649,
     "blocks": [
       {
         "role": "system",
@@ -947,68 +467,8 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "user",
@@ -1022,8 +482,8 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1037,8 +497,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1048,9 +508,9 @@
     ]
   },
   "c10-followup-confirm": {
-    "sha": "34f463bbbdefe66530086233de06051b5d77db903951039dcfebc517f63f0e8a",
-    "n": 24,
-    "chars": 1071,
+    "sha": "b518dc9633fad5b5d4e09378a3375fe2baec464d20252bf8e3f44e92de827250",
+    "n": 12,
+    "chars": 640,
     "blocks": [
       {
         "role": "system",
@@ -1074,68 +534,8 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "user",
@@ -1149,8 +549,8 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1164,8 +564,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1175,9 +575,9 @@
     ]
   },
   "c11-followup-drop": {
-    "sha": "1a4160b800f0efdb93580582fdc5cec3970c8e44457473ac71eba2a845aa0c09",
-    "n": 24,
-    "chars": 1081,
+    "sha": "8b883236b8da5d080d9d45eec4985403eeb81b96de6135682cf0044633b6a0e0",
+    "n": 12,
+    "chars": 650,
     "blocks": [
       {
         "role": "system",
@@ -1201,68 +601,8 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "user",
@@ -1276,8 +616,8 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1291,8 +631,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1302,9 +642,9 @@
     ]
   },
   "c12-followup-none": {
-    "sha": "f8252beeb007be877f1c5896de3d3b6c356459b4be679bcd5b06b94156c06487",
-    "n": 21,
-    "chars": 969,
+    "sha": "8410ea4954515f1724d22252b4077b0b73cd58f3284b711da16980c5d173e7c2",
+    "n": 9,
+    "chars": 538,
     "blocks": [
       {
         "role": "system",
@@ -1328,73 +668,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1403,8 +683,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1414,9 +694,9 @@
     ]
   },
   "c13-style-short": {
-    "sha": "f8252beeb007be877f1c5896de3d3b6c356459b4be679bcd5b06b94156c06487",
-    "n": 21,
-    "chars": 969,
+    "sha": "8410ea4954515f1724d22252b4077b0b73cd58f3284b711da16980c5d173e7c2",
+    "n": 9,
+    "chars": 538,
     "blocks": [
       {
         "role": "system",
@@ -1440,73 +720,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1515,8 +735,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1526,9 +746,9 @@
     ]
   },
   "c14-style-tired": {
-    "sha": "9db70869bcb0071551846d043cd3b7d472a64aef79bf75ce946c561939bb0ba3",
-    "n": 21,
-    "chars": 972,
+    "sha": "700dfc003bd1867c0243195fdec95a3fb91fff2789c7d684c22154e662fac171",
+    "n": 9,
+    "chars": 541,
     "blocks": [
       {
         "role": "system",
@@ -1552,73 +772,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1627,8 +787,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1638,9 +798,9 @@
     ]
   },
   "c15-reaction-emoji": {
-    "sha": "be7f21976e1d1676d7114a12cdb50ac5bf903a0419449f54144d01d43ee36aff",
-    "n": 21,
-    "chars": 972,
+    "sha": "afe73dc07a369bf2c565510fdc39ab472b8b04d86690a87a396beeeaeec9b1bb",
+    "n": 9,
+    "chars": 541,
     "blocks": [
       {
         "role": "system",
@@ -1664,73 +824,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1739,8 +839,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -1750,9 +850,9 @@
     ]
   },
   "c16-caption": {
-    "sha": "a2a15fe66fb42a3734d070549cc49bb596fc80bdd41bc3619de2826a9e56a74c",
-    "n": 23,
-    "chars": 1173,
+    "sha": "0599346f3be0833f5c6cf0216b76ab9ac16f2041c24138f64000fcd3412608dc",
+    "n": 11,
+    "chars": 742,
     "blocks": [
       {
         "role": "system",
@@ -1776,73 +876,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1856,8 +896,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -1872,9 +912,9 @@
     ]
   },
   "c17-caption-empty": {
-    "sha": "ffff06332c0e82f8e60893b3749a18db1a15c95eddbbb240274462c709084abe",
-    "n": 22,
-    "chars": 1134,
+    "sha": "b0a1e3374e3b3957c0eb5452e88e0f6b949a68c681ac47517d34787b909042bd",
+    "n": 10,
+    "chars": 703,
     "blocks": [
       {
         "role": "system",
@@ -1898,73 +938,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1973,8 +953,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -1989,9 +969,9 @@
     ]
   },
   "c18-image-emo": {
-    "sha": "800ba628630b0df7dcc0b41b3f229b6a33f4c59f98ea57f169c4b0a9485d72a0",
-    "n": 23,
-    "chars": 1175,
+    "sha": "2d4664e325022ced744a0bd5b1e24061cfd1315d4a82d1b761e0e2e583e5eafe",
+    "n": 11,
+    "chars": 744,
     "blocks": [
       {
         "role": "system",
@@ -2015,73 +995,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2095,8 +1015,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -2111,9 +1031,9 @@
     ]
   },
   "c19-image-arch": {
-    "sha": "e91e6f1b7c4195e3787ca63c6781aa995565a8ea6e6fec26aba3eb86f49a1162",
-    "n": 23,
-    "chars": 1175,
+    "sha": "9943dd7acc01df5526de43c56f39fcd85cf81cdf9afc0796bcdd7d1baffe7d7e",
+    "n": 11,
+    "chars": 744,
     "blocks": [
       {
         "role": "system",
@@ -2137,73 +1057,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2217,8 +1077,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -2233,9 +1093,9 @@
     ]
   },
   "c20-image-street": {
-    "sha": "2c83dddb28970bb10ee82b200770ab4c9e875c238348038303d10776e199eb11",
-    "n": 23,
-    "chars": 1167,
+    "sha": "c3ccc9461342f7446775388501a96c275d8e8392aea80b61e1a61cb89ee54697",
+    "n": 11,
+    "chars": 736,
     "blocks": [
       {
         "role": "system",
@@ -2259,73 +1119,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2339,8 +1139,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -2355,9 +1155,9 @@
     ]
   },
   "c21-image-ui": {
-    "sha": "a1c440625c64452b5cb9a28d74a2a72922c0c4377e34fc40184c0b26d5e8d111",
-    "n": 23,
-    "chars": 1169,
+    "sha": "4b10e519fae30c3cbf0a7ab2c1678ad12110f40af352015dd395b68a06a9dd36",
+    "n": 11,
+    "chars": 738,
     "blocks": [
       {
         "role": "system",
@@ -2381,73 +1181,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2461,8 +1201,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -2477,9 +1217,9 @@
     ]
   },
   "c22-image-flow": {
-    "sha": "034effb7e9983dde896437fbe612a56caad9aa02b08e217a6a99cc48ba6d0aa2",
-    "n": 23,
-    "chars": 1168,
+    "sha": "f43917e2fc0d1dda5c47f69b01542b2f82ca0fb8cc4dc21ed5aceccc36068b89",
+    "n": 11,
+    "chars": 737,
     "blocks": [
       {
         "role": "system",
@@ -2503,73 +1243,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2583,8 +1263,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -2599,9 +1279,9 @@
     ]
   },
   "c23-image-cat": {
-    "sha": "f087489c8e572fdb4e6fe8b0cd336c1623050b7b9d67f91016091fe2c51e6992",
-    "n": 23,
-    "chars": 1168,
+    "sha": "b6a5227b1ad98d850e4848758b341901f814b9206d09db62a635b00fbb97cb4d",
+    "n": 11,
+    "chars": 737,
     "blocks": [
       {
         "role": "system",
@@ -2625,73 +1305,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2705,8 +1325,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "system",
@@ -2721,9 +1341,9 @@
     ]
   },
   "c24-relation": {
-    "sha": "27f52307bb868f9df4547aca8f7ed676ef520c903d9eb2cbaa9d57fbfa133e26",
-    "n": 22,
-    "chars": 993,
+    "sha": "59667c1fc3960640774178c7567b04a4c0892cee94b743397250eb404f798b97",
+    "n": 10,
+    "chars": 562,
     "blocks": [
       {
         "role": "system",
@@ -2747,73 +1367,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2827,8 +1387,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -2838,9 +1398,9 @@
     ]
   },
   "c25-owner-false": {
-    "sha": "6fc778613d9c7490c0aba56db782b115bfe240f1aa9dea4c136117be30d1ddc4",
-    "n": 21,
-    "chars": 1054,
+    "sha": "4082c802e0850f77612a7ce9ffa439127650a643a48d46a75d72009bddba59a7",
+    "n": 9,
+    "chars": 623,
     "blocks": [
       {
         "role": "system",
@@ -2864,73 +1424,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2939,8 +1439,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -2950,9 +1450,9 @@
     ]
   },
   "c26-memory-hit": {
-    "sha": "9a8ad69be2eaab021e53e101f008ff04eba9de28786354250430ed9b00f8688a",
-    "n": 21,
-    "chars": 975,
+    "sha": "11bfcc7ea6dffd94910a8594866f7426b0c2b9c0a1c85ff82943a49c6b1adb34",
+    "n": 9,
+    "chars": 544,
     "blocks": [
       {
         "role": "system",
@@ -2976,73 +1476,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3051,8 +1491,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3062,9 +1502,9 @@
     ]
   },
   "c27-knowledge": {
-    "sha": "11b9dc41858909779b1801fe33aa86fd59613d2787f68518a53fc7859bc62eb1",
-    "n": 22,
-    "chars": 1027,
+    "sha": "390d20ceb8475ff789397f7f3cf78c6d5db27c4bc3825e34f155d732a06a2aa8",
+    "n": 10,
+    "chars": 596,
     "blocks": [
       {
         "role": "system",
@@ -3088,73 +1528,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3168,8 +1548,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3179,9 +1559,9 @@
     ]
   },
   "c28-knowledge-multi": {
-    "sha": "57356bf0460613508a90e47f05aaacd68de2cf1479923d642a09422ab2f32217",
-    "n": 22,
-    "chars": 1026,
+    "sha": "0df9c1296e4fd5371df21bed33469fbf8e728c623625efca553da8356cca7ba6",
+    "n": 10,
+    "chars": 595,
     "blocks": [
       {
         "role": "system",
@@ -3205,73 +1585,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3285,8 +1605,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3296,9 +1616,9 @@
     ]
   },
   "c29-profile": {
-    "sha": "3671923f5d5aaf1be395947e090ad5cc9fd81cf1e700e2b98d4e6f7d4ebfbc81",
-    "n": 22,
-    "chars": 1013,
+    "sha": "c2f0d36d5915e3a384888afda144a129787989cf07aa211a7fa69c9747b4cfb0",
+    "n": 10,
+    "chars": 582,
     "blocks": [
       {
         "role": "system",
@@ -3322,68 +1642,8 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
@@ -3392,8 +1652,8 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3402,8 +1662,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3413,9 +1673,9 @@
     ]
   },
   "c30-mood-low": {
-    "sha": "139b3977c2f7f8a49cd350b44f26483d5bc2bbab6d0f64b56e98789cb81013c1",
-    "n": 21,
-    "chars": 969,
+    "sha": "6baa38c65068128f514680e9c35a258a76fb334aac5bc64d3c34a3966daf9120",
+    "n": 9,
+    "chars": 538,
     "blocks": [
       {
         "role": "system",
@@ -3439,73 +1699,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3514,8 +1714,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3525,9 +1725,9 @@
     ]
   },
   "c31-mood-high": {
-    "sha": "b33f3cc9cda48804a9918306fbfeb47185d48af561464bb70ef6475bec9e62d3",
-    "n": 21,
-    "chars": 969,
+    "sha": "d77a2e07811d1eb44db843a675c12ea379e8ed5a016093e76d60ada2192ed8da",
+    "n": 9,
+    "chars": 538,
     "blocks": [
       {
         "role": "system",
@@ -3551,73 +1751,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3626,8 +1766,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3637,9 +1777,9 @@
     ]
   },
   "c32-empty": {
-    "sha": "9c04f06f737b3826047f842ebbfb56766a23467ee695ca4e49acb78aab27767c",
-    "n": 21,
-    "chars": 967,
+    "sha": "4a84253d08c5c508bc0d301a2def5c3b27ca4fabe9ee659894258c21aefa1ff4",
+    "n": 9,
+    "chars": 536,
     "blocks": [
       {
         "role": "system",
@@ -3663,73 +1803,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3738,8 +1818,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3749,9 +1829,9 @@
     ]
   },
   "c33-long": {
-    "sha": "2af5e3d4714999cf1c5b5ee6bbe0940f80536cc9f9474801b37a0fb4770fd1be",
-    "n": 21,
-    "chars": 1047,
+    "sha": "b816848d9761063b4c5b34243a0f8ac0f6575b6426d0b9e328c98fa96bfa567b",
+    "n": 9,
+    "chars": 616,
     "blocks": [
       {
         "role": "system",
@@ -3775,73 +1855,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3850,8 +1870,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3861,9 +1881,9 @@
     ]
   },
   "c34-group": {
-    "sha": "37503e2a6200d50eced3dbf9a9b22c6bbdbfd3b92afbce0c062b0c9b5353e7a5",
-    "n": 21,
-    "chars": 1054,
+    "sha": "6b30c76ca26ba12340f0f3a21b3dd1ba1d8779d85147425355bb84c85ec3a418",
+    "n": 9,
+    "chars": 623,
     "blocks": [
       {
         "role": "system",
@@ -3887,73 +1907,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -3962,8 +1922,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -3973,9 +1933,9 @@
     ]
   },
   "c35-chat-none": {
-    "sha": "531a7b490f948430b79524962ab014ca5108e4a73784ec0759e942817ddce0be",
-    "n": 21,
-    "chars": 971,
+    "sha": "60f5067b35cc7ff95b85b5a3a91b16632d32799830e70e8038e0d91a8eb5a227",
+    "n": 9,
+    "chars": 540,
     "blocks": [
       {
         "role": "system",
@@ -3999,73 +1959,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -4074,8 +1974,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -4085,9 +1985,9 @@
     ]
   },
   "c36-caption-noimg": {
-    "sha": "e6c17de924d2a5dcb9e6e9b53d9ba617ddf513f967a2bce669fa7eddd6a29874",
-    "n": 21,
-    "chars": 971,
+    "sha": "01fadc64965c1eb3aadf279cf6eb0de8e606779415577012ba3da579cf1dbc73",
+    "n": 9,
+    "chars": 540,
     "blocks": [
       {
         "role": "system",
@@ -4111,73 +2011,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -4186,8 +2026,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -4197,9 +2037,9 @@
     ]
   },
   "c37-just-said": {
-    "sha": "c5f3f8d42cbf0a46a6f4ac745998b6d1ee9f78c2c639f41437a862d91f353522",
-    "n": 22,
-    "chars": 1005,
+    "sha": "c844802bcf1313fe339454411b1d44121df8710ac3cb305ae582129008513d10",
+    "n": 10,
+    "chars": 574,
     "blocks": [
       {
         "role": "system",
@@ -4223,68 +2063,8 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "user",
@@ -4293,8 +2073,8 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -4303,8 +2083,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -4314,9 +2094,9 @@
     ]
   },
   "c38-common-sense": {
-    "sha": "553ef2bed809dc1ecc2f1b5a114b7135817c61fa83915d4328e4cfa6e4ff10f2",
-    "n": 21,
-    "chars": 974,
+    "sha": "ce2a3ff620eb0f69c7617d3e3998bb189d62a1d8a3349fba45dbdfe9af00134d",
+    "n": 9,
+    "chars": 543,
     "blocks": [
       {
         "role": "system",
@@ -4340,73 +2120,13 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -4415,8 +2135,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",
@@ -4426,9 +2146,9 @@
     ]
   },
   "c39-profile-known": {
-    "sha": "0318034b4a61f04a21563473f6f6ed059b6e30ca4b4a275f7c916ed72bfcc649",
-    "n": 22,
-    "chars": 1011,
+    "sha": "008963728281500adf4cc7015af17127847a7edfb6e5e249e528eef94a453f8c",
+    "n": 10,
+    "chars": 580,
     "blocks": [
       {
         "role": "system",
@@ -4452,68 +2172,8 @@
       },
       {
         "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
+        "chars": 114,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
@@ -4522,8 +2182,8 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 18,
+        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -4532,8 +2192,8 @@
       },
       {
         "role": "system",
-        "chars": 420,
-        "label": "【这轮】用他的动作回应他：他演就"
+        "chars": 106,
+        "label": "如果表情包确实能接住当下的玩笑或"
       },
       {
         "role": "user",

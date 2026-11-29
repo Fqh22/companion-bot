@@ -543,7 +543,9 @@ async def main() -> None:
         shadow_mod.record_second_recall("那呢", "这个", [{"doc_id": "aaaa1111"}])
         check("影子二次召回落盘", (TMP / "smoke-shadow-second.jsonl").exists())
         check("relational 还在聊", "还在聊" in relational_mod.describe({}, 0.5))
-        check("relational 有话头", "还没说透" in relational_mod.describe({}, 8, 1, "那个 bug"))
+        check("relational 保留旧话头背景",
+              relational_mod.describe({}, 8, 1, "那个 bug") ==
+              "[现在的相处] 上次聊天在8 小时前，「那个 bug」还有后续。")
         check("attention 自指率", attention_mod.self_ref_ratio("你吃了吗")["ratio"] == 0.0)
         check("纠正去重按罕见短语合并",
               len(learn_mod.dedupe_items([

@@ -268,6 +268,19 @@ async def run():
                   [m["content"] for m in prompt_mod.build_messages(
                       {"system_prompt": "人格"}, [], "在吗", digest="er")]))
 
+    _real_history = [{"role": "user", "content": "这是真实的上一句"},
+                     {"role": "assistant", "content": "这是真实的上一条回复"}]
+    _persona_prompt = prompt_mod.build_messages(
+        {"system_prompt": "语气自然", "begin_dialogs": ["虚构用户台词", "虚构助手台词"]},
+        _real_history, "这是真实的当前消息")
+    check("人格示例和内置示例不占用真实对话角色",
+          [m for m in _persona_prompt if m["role"] != "system"] ==
+          [*_real_history, {"role": "user", "content": "这是真实的当前消息"}])
+    check("人格只注入语气描述",
+          _persona_prompt[0] == {"role": "system", "content": "语气自然"}
+          and not any("虚构用户台词" in m["content"] or "虚构助手台词" in m["content"]
+                      for m in _persona_prompt))
+
     # 影子记录：二次召回只落盘
     shadow_mod.SECOND_LOG = TMP / "shadow-second.jsonl"
     shadow_mod.record_second_recall("那它呢", "内存多少钱", [{"doc_id": "abcdef12"}])
@@ -336,17 +349,17 @@ async def run():
     from app_core import relational as relational_mod
 
     _r = relational_mod.describe({}, 0.5, 0, "")
-    check("还在聊时提醒别总结", "还在聊" in _r, _r)
+    check("仍在聊天时只给状态", _r == "[现在的相处] 刚才还在聊。", _r)
     # 正聊着时，哪怕有话头也先接他这句——插嘴去讲旧事是最烦的
     _r = relational_mod.describe({}, 0.5, 3, "面试回音")
-    check("还在聊时压过话头", "还在聊" in _r and "还没说透" not in _r, _r)
+    check("还在聊时省去旧话头", "还在聊" in _r and "面试回音" not in _r, _r)
     _r = relational_mod.describe({}, 8, 2, "面试有没有回音")
-    check("有话头时先接话头", "还没说透" in _r and "面试有没有回音" in _r, _r)
+    check("旧话头只是背景",
+          _r == "[现在的相处] 上次聊天在8 小时前，「面试有没有回音」还有后续。", _r)
     _r = relational_mod.describe({"valence": -0.5, "valence_base": 0.1}, 5)
-    check("气氛沉时按「这几轮」说，不按「我心情」说",
-          "气氛偏沉" in _r and "心情" not in _r, _r)
+    check("气氛只做观察", _r == "[现在的相处] 前几轮气氛可能偏沉。", _r)
     _r = relational_mod.describe({}, 30)
-    check("隔很久时给自然接上的提示", "才出现" in _r, _r)
+    check("隔很久时只给对话间隔", _r == "[现在的相处] 上次聊天在1 天前。", _r)
     check("没什么可说的就返回空", relational_mod.describe({}, 5) == "",
           str(relational_mod.describe({}, 5)))
 

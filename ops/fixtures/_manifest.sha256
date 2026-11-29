@@ -4,13 +4,13 @@
     "ops/fixtures/freeze.py": "5cd32ba04eabae0dc5c137841730678e1f08101aa274b01950c23ef046db37ef",
     "ops/fixtures/seed.py": "82fb4e4a6898e7c7f99d88af4ca874673d80cffd54543a5890a82f93bef5167c",
     "ops/fixtures/prompt-cases.jsonl": "c5582a5dd76d5e2e09c3f4878f64f15e507d84a2d22b62bbc5ed4c516fa0a123",
-    "ops/fixtures/prompt-baseline.json": "1cf1204503ae3034076f3b456b503fc11a691236b7a254267a2071dc0cf9556e"
+    "ops/fixtures/prompt-baseline.json": "d017b4e07b003a7beb6064ff790784df15c3ace466f530e8779539ce39a8d282"
   },
   "origin_code": "7f3f3ca",
-  "git_head": "",
-  "tool_commit": "",
-  "python": "3.12.3",
+  "git_head": "bebbb4a",
+  "tool_commit": "bebbb4a",
+  "python": "3.13.13",
   "metadata": {
-    "platform": "Linux"
+    "platform": "Windows"
   }
 }

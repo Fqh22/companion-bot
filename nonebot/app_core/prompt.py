@@ -144,39 +144,12 @@ _EMOJI_RE = re.compile(
 _FACE_TOKEN_RE = re.compile(r"\[[^\[\]]{1,8}\]")
 _LAUGH_ONLY_RE = re.compile(r"^[哈嘿笑死绷草6啊这emmm233~…。！？?？\s]+$", re.I)
 
-# 模型优先：不再由代码判断「这条是 reaction 还是 answer」，
-# 把回合判断和说话方式一起交给模型，只给原则和几个例子。
+# 把语气写成原则。对话角色只留给真实历史和当前消息。
 MODEL_FIRST_GUIDE = (
-    "【怎么回】像平时说话，别当客服。他分享就接一句，他吐槽就顺着说两句，"
-    "他问事就直说，他让你做事就先确认。别每句话都先分类、再按类回答。"
-)
-# 2026-11-10 恢复几条：用户反馈「回话还是太正式」。规则写十条，不如给四个例子——
-# 模型会照着最后一个例子的口气说话。只放口语，不放长度/格式示范。
-MODEL_FIRST_EXAMPLES = [
-    ("今天累死了", "那就别动了。饭吃了没"),
-    ("这个报错又出来了", "哪个，发我看看"),
-    # 分析/拿主意：示范「判断 + 依据 + 下一步」，以及「没依据就承认」
-    ("我该不该继续投简历",
-     "投。但先看有没有回应——一直没回音的话，问题可能在简历，不在投不投。"),
-    ("AI 岗位现在什么形势",
-     "涨的是「用 AI」的岗，不是「做 AI」的。具体数字我只有零散印象，不敢当行情说。"),
-    # 末尾放日常短口语：模型会照着最后两个例子的节奏说话
-    ("算了不弄了", "行，先放着"),
-    ("但是省钱", "那确实，能省一点是一点"),
-]
-MODEL_FIRST_TAIL = (
-    "【这轮】用他的动作回应他：他演就接，他问就答，他倒就接住，他给你看就指认一个点。"
-    "别当评论员，别把每句都当题目；先核对近几轮他刚交代过的条件（账号、卡、地区、进度），"
-    "用已知信息接话，按他要的详略和格式回答。追问、玩笑和表情是否合适，看这一轮的上下文。有依据就说是哪来的，没依据就说没把握。"
-)
-
-# 雷区清单：正确姿势写不完，雷就这几组（来自真实对话的坏例子）。
-# 负面约束比正面示范省 token，也更容易被遵守。
-LANDMINES = (
-    "【别踩】安慰：抱抱/会好的/我理解你的感受、急着给方案、感叹号堆温度。"
-    "分析：不给结论、把随口问问当课题。"
-    "玩笑：解释笑点、评写法（这句收得漂亮/前面全是排比/最后一句落地）、"
-    "突然正经、上价值、连回三条。"
+    "【怎么回】用平常聊天的口气，顺着他现在聊的事。"
+    "需要判断时，用上他已经交代的条件，分清谁说过什么；拿不准就说没把握。"
+    "他只是表达感受时，接一句就可以停在那里；想一起解决时再聊办法。"
+    "详略、玩笑和追问随当下的对话，按他明确要求的格式答。"
 )
 
 # 表情包：库里有 174 张，但模型从不主动调（2026-11-12 反馈「好像没发过」）。
@@ -185,16 +158,7 @@ MEME_HINT = (
     "如果表情包确实能接住当下的玩笑或气氛，可以用 meme_send；每轮最多一张。"
 )
 
-# 接住（docs/01-定义与决策.md）：允许问、允许不接——这两条比任何「怎么回」的规则都更接近接住。
-# 2026-11-14 收窄「状态不明」：原文只说「状态不明先问」，被理解成「发东西没配字也算不明」，
-# 于是每张图都收到「你想让我看啥」——那是把「请你一起看」当成了「你没说清楚」。
-CATCHING_RULE = (
-    "指代不清且会影响回答时，可以问他指哪件。有图无字时可以先聊看见的内容。"
-    "他想暂时收尾时可以简短回应，结合前后话理解「算了」「行吧」的语气。"
-)
-
 # 回话自检（docs/01-定义与决策.md）：让模型先判断「他在要什么」，代码只剥标签、不改回复。
-# 单独一条，不塞进 TAIL——TAIL 要短，这条可以长一点。
 SELF_CHECK_RULE = (
     "先写一行：[自检] 主=接住|判断|事实|执行|轻接|接梗|看 次=同上 "
     "置信=高|中|低 依据=有|无 来源=记忆|搜索|无。换行后直接写回复，别复述规则。"
@@ -385,9 +349,9 @@ def build_messages(persona: dict, history: list[dict], user_text: str,
                    self_check: bool = False) -> list[dict]:
     """拼 prompt。两条原则：**约束放两端、参考材料贴提问** + **稳定前缀往前放**。
 
-    顺序：人格 → few-shot → 纪要 → 历史 → 情绪 → 记忆/知识索引/技能 → 当前提问。
+    顺序：人格和回复原则 → 画像/纪要 → 历史 → 情绪 → 记忆/知识索引/技能 → 当前提问。
 
-    - 人格和 few-shot 永远不变，历史是追加式的，这三段构成稳定前缀，
+    - 人格和回复原则保持稳定，历史是追加式的，这些内容构成稳定前缀，
       能一直被上下文缓存命中（命中价约为未命中的 1/4）。
     - 情绪每轮都变，必须排在历史**之后**。之前它排在第二位，等于每轮
       把后面 2000 多 token 的前缀全打断，缓存命中率是 0。
@@ -410,9 +374,6 @@ def build_messages(persona: dict, history: list[dict], user_text: str,
         "（他问你以前说过什么，而你记不得：就说记不清、没印象，别顺着他的话补一个。"
         "这条只管这一类——他这轮刚说的、常识、画像里写着的，照常答。）")})
     msgs.append({"role": "system", "content": MODEL_FIRST_GUIDE})
-    for _u, _a in MODEL_FIRST_EXAMPLES:
-        msgs.append({"role": "user", "content": _u})
-        msgs.append({"role": "assistant", "content": _a})
     # 画像放在纪要之前：它一周才变一次，属于稳定前缀的一部分，
     # 对缓存几乎无损。要是跟记忆一起排在后面，等于每轮都变，白丢命中。
     if profile:
@@ -426,10 +387,6 @@ def build_messages(persona: dict, history: list[dict], user_text: str,
     if digest:
         msgs.append({"role": "system",
                      "content": f"[更早的对话纪要]\n{clip(digest, digest_max)}"})
-    dialogs = (persona or {}).get("begin_dialogs") or []
-    for i in range(0, len(dialogs) - 1, 2):
-        msgs.append({"role": "user", "content": dialogs[i]})
-        msgs.append({"role": "assistant", "content": dialogs[i + 1]})
     # 历史只以「带日期副本」进模型：原话仍在 chat.db，模型拿到的是
     # 「[2026-11-21 09:12] 2026-11-22（周日）交稿」这种能直接读的版本（2026-11-22）。
     msgs.extend(dated_history(history))
@@ -443,10 +400,9 @@ def build_messages(persona: dict, history: list[dict], user_text: str,
     for extra in (extra_system or []):
         if extra:
             msgs.append({"role": "system", "content": extra})
-    tail_parts: list[str] = [MODEL_FIRST_TAIL]
+    tail_parts: list[str] = [MEME_HINT]
     if self_check:
         tail_parts.append(SELF_CHECK_RULE)
-    tail_parts.extend((LANDMINES, CATCHING_RULE, MEME_HINT))
     tail_parts.append(now_line(gap_hours=gap_hours).replace("[现在] ", "现在："))
     msgs.append({"role": "system", "content": "\n".join(tail_parts)})
     if images:

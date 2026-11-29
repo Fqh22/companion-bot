@@ -547,10 +547,11 @@ async def run(core, mem, wiki_mod):
     _m_model = prompt_fresh.build_messages({}, [], "😂")
     check("model 模式带怎么回指南",
           any("【怎么回】" in str(m.get("content")) for m in _m_model))
-    check("model 模式不用代码例子", not any(m.get("content") == "？" for m in _m_model))
-    check("model 模式尾部不塞句数限制",
-          any("【这轮】" in str(m.get("content")) for m in _m_model)
-          and not any("两个逗号" in str(m.get("content")) for m in _m_model))
+    check("首轮只用当前消息作为对话",
+          [m for m in _m_model if m["role"] != "system"] == [{"role": "user", "content": "😂"}])
+    check("只注入一处日常回复原则",
+          sum(m["content"].startswith("【怎么回】") for m in _m_model) == 1
+          and not any("两个逗号" in m["content"] for m in _m_model))
     _m_img_model = prompt_fresh.build_messages({}, [], "看这个", images=["x"])
     _img_text = _m_img_model[-1]["content"][0]["text"]
     check("model 图片提示不预判", "自己判断" in _img_text and "图在说什么" not in _img_text,
@@ -568,11 +569,9 @@ async def run(core, mem, wiki_mod):
     check("compact 不再分块注入",
           not any("[你记得的事]" in s or "[你的知识索引]" in s for s in _sys))
     check("compact 背景有来源标签", "[记忆]" in _bg and "[相关知识资料]" in _bg, _bg[:80])
-    check("compact 有尾部锚点", any("【这轮】" in s for s in _sys))
-    check("尾部锚点足够短", len(prompt_fresh.MODEL_FIRST_TAIL) < 160
-          and all(len(s) < 600 for s in _sys if "【这轮】" in s))
-    check("尾部锚点在背景之后", _sys.index(_bg) < next(
-        i for i, s in enumerate(_sys) if "【这轮】" in s))
+    check("常驻回复原则足够短", len(prompt_fresh.MODEL_FIRST_GUIDE) < 160)
+    _clock = next((i for i, s in enumerate(_sys) if "现在：" in s), -1)
+    check("当前时刻排在背景之后", _sys.index(_bg) < _clock)
     check("背景有被动触发提示", "只在相关时用" in _bg, _bg[:40])
     check("compact 背景不超预算", len(_bg) <= 1300, str(len(_bg)))
     check("征求意见时识别出来", prompt_fresh.wants_advice("我该不该换工作？"))
