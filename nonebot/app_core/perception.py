@@ -49,14 +49,14 @@ def should_read(text: str) -> bool:
 
 async def _wttr(city_name: str) -> dict | None:
     try:
-        import httpx
+        from app_core import http_client
 
-        async with httpx.AsyncClient(timeout=8) as c:
-            r = await c.get(f"https://wttr.in/{city_name}",
-                            params={"format": "%C+%t+%w+%h"})
-            r.raise_for_status()
-            # wttr 的 format 用 + 分隔：Heavy rain++23°C+←10km/h+96%
-            text = re.sub(r"\s*\+\s*", " ", (r.text or "").strip()).strip()
+        r = await http_client.request(
+            "GET", f"https://wttr.in/{city_name}",
+            params={"format": "%C+%t+%w+%h"}, timeout=8.0, retries=0,
+        )
+        # wttr 的 format 用 + 分隔：Heavy rain++23°C+←10km/h+96%
+        text = re.sub(r"\s*\+\s*", " ", (r.text or "").strip()).strip()
         if not text or "Unknown" in text or len(text) > 120:
             return None
         return {"text": text, "as_of": time.time(), "source": "wttr.in"}

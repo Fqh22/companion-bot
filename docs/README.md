@@ -36,7 +36,7 @@
 | 基础八项 | `ops/lint-plugins.py`、`ops/lint-layers.py`、`ops/test-nonebot-offline.py`、`ops/smoke-all.py`、`ops/test-runner.py`、`ops/test-commands.py`、`ops/link-check.py`、`ops/smoke-plugins.py` |
 | 静态检查与守门员 | `ops/scan-secrets.py`、`ops/check-links.py`、`ops/test-guards.py`、`ops/test-lint-layers.py`、`ops/test-check-links.py`、`ops/test-embed-guard.py` |
 | 配置、记忆端口和审批护栏 | `ops/test-batch2-guards.py`、`ops/test-batch3-guards.py`、`ops/test-batch4-guards.py` |
-| 独立的线上观测 | `ops/replay-diff.py 5` 用真实对话样本调用模型，独立于 CI。观察期用 `ops/memory-report.py 7` 汇总记忆使用情况 |
+| 独立的线上观测 | 观察期用 `ops/memory-report.py 7` 和 `ops/latency-report.py` 汇总记忆与耗时 |
 
 完整发布验证使用 `python ops/verify.py --profile all`，只改接线可用 `--profile quick`。
 离线回归入口默认跑全套。可用 `--group adapters` 或 `--group pacing` 独立验证，也可用 `--group conversation` 验证到对话组。分组源码在 `ops/offline_regression/`。

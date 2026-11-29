@@ -40,9 +40,9 @@ class ProactiveRuntime:
 
     # ---------- 存储 ----------
     def _conn(self) -> sqlite3.Connection:
-        c = sqlite3.connect(self.db, timeout=10)
-        c.execute("PRAGMA journal_mode=WAL")
-        return c
+        from app_core.kernel import db as _db
+
+        return _db.connect(self.db, timeout=10.0)
 
     def init(self) -> None:
         c = self._conn()

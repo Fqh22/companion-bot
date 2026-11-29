@@ -193,30 +193,19 @@ class ReplyMixin:
                       or any(h in own_words for h in self._ANALYTIC_HINTS)
                       or bool(re.search(r"报错|无效|失败|风控|限制|区别|哪个好|绑不上|登不上|为什么", own_words)))
         sticky = getattr(self, "_strong_sticky", {})
+        has_images = bool(turn.images or getattr(turn, "recalled_image_paths", None))
         if has_fix_img or is_corr or is_complex:
             sticky[turn.session] = 3
         elif sticky.get(turn.session, 0) > 0:
             sticky[turn.session] -= 1
         else:
             return None, None, base_think
+        # deepseek-flash（V4.1）支持原生图片输入，deepseek-v4-pro 仅支持纯文本；
+        # 带图轮留在 flash 看原图（开思考），后续纯文字排错轮利用 sticky 自动切 v4-pro。
+        if has_images:
+            return None, None, (True if has_fix_img else base_think)
         strong_model, strong_route, strong_think = spec
         return strong_model, strong_route, (True if strong_think else base_think)
-
-    def _style_mode(self) -> str:
-        """rules = 旧规则；model = 只给人格和例子。未知值按 model。"""
-        try:
-            mode = str((config.load().get("chat") or {}).get("style_mode", "model")).lower()
-        except Exception:
-            mode = "model"
-        return "rules" if mode == "rules" else "model"
-
-    def _context_format(self) -> str:
-        """compact = 单背景块；legacy = 旧的分块注入。未知值按 compact。"""
-        try:
-            mode = str((config.load().get("chat") or {}).get("context_format", "compact")).lower()
-        except Exception:
-            mode = "compact"
-        return "legacy" if mode == "legacy" else "compact"
 
     def _thinking_for(self, user_text: str, images: list | None) -> bool | None:
         """这一轮要不要开思考。None = 用默认（开）。
@@ -277,16 +266,16 @@ class ReplyMixin:
             banned |= RETRY_BLOCKED
         if thinking is False and not model:
             tail_hint = (
-                "顺着接一两句短话就行，别展开分析或列点；不确定别编数字，对话里刚提过的事别反问。"
+                "闲聊按当时语气接话，短句通常就够。按用户明确要求的详略和格式回答，已交代的信息直接用，不确定别编。"
                 "隐去工具语法和内部目录。"
             )
             eff_budget = min(budget or self.max_tokens, 260)
         else:
             tail_hint = (
-                "回答前判断证据是否够。已给全信息就直接答，结论直接说，别列一二三点或写小作文。"
+                "回答前判断证据是否够。已给全信息就直接答；详略和格式按他这轮的要求。"
                 "缺的是对话里提过的细节，先看引用、原话、图注或记忆。"
                 "缺的是公开事实、时效信息且允许联网时再搜；分清事实、推断和仍不确定的部分。"
-                "对话里刚交代过的条件严禁再反问；只有用户掌握的信息确实缺失时，才问一个具体问题。"
+                "对话里刚交代的信息直接用。有必要确认的细节可以具体问，闲聊中的问句按对话语气接。"
                 "只写给用户看的回答，隐去内部目录、检索标签、工具语法和调用参数。"
             )
             eff_budget = budget

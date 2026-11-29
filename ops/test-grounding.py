@@ -63,6 +63,30 @@ async def main() -> int:
           "用户输入的排序" not in read(grounding.evidence(changed, "那像什么", now=now)))
     quoted = read(grounding.evidence([], "你怎么看", quote="对方：我已经签完了", now=now))
     check("平台引用作为有标注的资料进入回复", quoted.get("平台引用内容（发言人未核实）") == "对方：我已经签完了")
+    conversation = [
+        {"role": "user", "content": "你猜我为什么问"},
+        {"role": "assistant", "content": "你是想看我被问住吧？"},
+    ]
+    teasing = read(grounding.evidence(conversation, "你又反问上我了", now=now))
+    repaired = read(grounding.evidence(
+        conversation, "这倒不是。我是想知道有没有猜对。", now=now))
+    repair = repaired.get("相邻对话中的澄清", {})
+    check("调侃不被标成反问限制或误会纠正", not teasing)
+    for previous in ("你猜呢？", "我刚又问了一遍进度，你说过已经完成了。"):
+        banter = Turn(session, "你又反问上我了", [], None, True, "banter",
+                      time.perf_counter(), history=[
+                          {"role": "assistant", "content": previous}])
+        await core._turn_compose(banter)
+        system = "\n".join(str(m["content"]) for m in banter.msgs if m["role"] == "system")
+        check("同一句可按不同前文接话，不由问号或短句指令接管",
+              all(hint not in system for hint in ("别连着反问", "十来个字", "可以先用 meme_send")))
+    check("明确澄清携带原话、刚才的猜测和用户的新解释",
+          repair.get("此前用户的话") == "你猜我为什么问"
+          and "想看我被问住" in repair.get("助手刚才的说法（待重新核对）", "")
+          and "想知道有没有猜对" in repair.get("用户的澄清", ""))
+    check("引用别人的澄清不会被归到本人",
+          "相邻对话中的澄清" not in read(grounding.evidence(
+              conversation, "他说：这倒不是。", now=now)))
     check("旧图注与发言区分，摘要区分转述",
           "机器人生成的图注" in prompt.dated_history(history)[0]["content"]
           and "[他转述]" in summarize.format_dialog([("user", "截图里说：已经签完了")]))

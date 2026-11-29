@@ -1,54 +1,42 @@
-"""[infra] 画图：智谱 CogView。
-
-DeepSeek 没有图像生成接口（2026-11-15 核对 70 页文档，vision 是看图不是画图），
-所以走 provider 抽象，先接智谱。换家只改这个文件。
-
-失败返回 None——画不出来就说画不出来，不要让整轮回复挂掉。
-"""
+"""[infra] 画图：统一走 provider_routes.service_route("image_gen") + http_client。"""
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import time
 from pathlib import Path
 
-import httpx
+from app_core import config, http_client
+from app_core.provider_routes import service_route
 
 IMAGE_API = "https://open.bigmodel.cn/api/paas/v4/images/generations"
 MODEL = "cogview-4"           # 无水印（3-flash 是免费档但图上有水印）
 SIZE = "1024x1024"
-_model = MODEL                  # 测试可替换
-
-
-def _key() -> str:
-    from app_core.kernel import keys
-
-    return keys.get("zhipu")
+_model = ""                     # 测试可替换
 
 
 async def generate(prompt: str, size: str = SIZE, timeout: float = 90.0) -> Path | None:
     """按一句描述画一张图，返回本地临时文件路径；失败返回 None。"""
     p = (prompt or "").strip()[:800]
-    key = _key()
-    if not p or not key:
+    if not p:
         return None
+    route = service_route("image_gen")
+    if not route.key():
+        return None
+    model = _model or str((config.load().get("image") or {}).get("gen_model") or MODEL)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post(
-                IMAGE_API,
-                headers={"Authorization": "Bearer " + key},
-                json={"model": _model, "prompt": p, "size": size},
-            )
-            if r.status_code >= 400:
-                return None
-            data = r.json()
-            url = ((data.get("data") or [{}])[0] or {}).get("url") or ""
-            if not url:
-                return None
-            img = await c.get(url, timeout=timeout)
-            if img.status_code >= 400 or not img.content:
-                return None
+        r = await http_client.request(
+            "POST", route.api,
+            headers=route.headers(),
+            json={"model": model, "prompt": p, "size": size},
+            timeout=timeout, retries=1,
+        )
+        url = ((r.json().get("data") or [{}])[0] or {}).get("url") or ""
+        if not url:
+            return None
+        img = await http_client.request("GET", url, timeout=timeout, retries=1)
+        if not img.content:
+            return None
     except Exception:  # noqa: BLE001
         return None
     # mkstemp 的 fd 必须显式接管：直接丢掉，Windows 上文件会被本进程锁住、

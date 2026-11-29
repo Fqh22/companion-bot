@@ -9,6 +9,7 @@ import socket
 from datetime import datetime
 from pathlib import Path
 
+from app_core import http_client
 from app_core import paths as _paths
 from urllib.parse import urljoin, urlparse
 
@@ -126,18 +127,22 @@ async def search_via_model(query: str, timeout: float = 30.0) -> str:
     if not q:
         return ""
     try:
+        import time as _time
+        t0 = _time.perf_counter()
         route = service_route("search_model")
-        async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post(
-                route.api,
-                headers={"Authorization": "Bearer " + route.key(),
-                         "Content-Type": "application/json"},
-                json={"model": "deepseek-flash",
-                      "messages": [{"role": "user", "content": q}],
-                      "tools": [{"type": "deepseek_web_search"}]},
-            )
-            r.raise_for_status()
-            j = r.json()
+        model = "deepseek-flash"
+        r = await http_client.request(
+            "POST", route.api,
+            headers=route.headers({"Content-Type": "application/json"}),
+            json={"model": model,
+                  "messages": [{"role": "user", "content": q}],
+                  "tools": [{"type": "deepseek_web_search"}]},
+            timeout=timeout, retries=1,
+        )
+        j = r.json()
+        await http_client.record_usage(
+            _paths.CHAT_DB, model, j.get("usage"),
+            int((_time.perf_counter() - t0) * 1000), "search_model")
     except Exception as e:  # noqa: BLE001
         return "搜索失败：" + type(e).__name__
     msg = ((j.get("choices") or [{}])[0].get("message") or {})
@@ -165,15 +170,13 @@ async def search(query: str, count: int = 5) -> str:
     count = max(1, min(int(count or 5), 10))
     try:
         route = service_route("search")
-        async with httpx.AsyncClient(timeout=25) as c:
-            r = await c.post(
-                route.api,
-                headers={"Authorization": "Bearer " + route.key(),
-                         "Content-Type": "application/json"},
-                json={"query": q, "count": count, "need_content": False},
-            )
-            r.raise_for_status()
-            data = r.json()
+        r = await http_client.request(
+            "POST", route.api,
+            headers=route.headers({"Content-Type": "application/json"}),
+            json={"query": q, "count": count, "need_content": False},
+            timeout=25.0, retries=1,
+        )
+        data = r.json()
     except Exception as e:  # noqa: BLE001
         return f"搜索失败（{type(e).__name__}）"
 

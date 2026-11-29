@@ -426,8 +426,8 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
                        open_items: str = "",
                        profile: str = "",
                        persona: dict | None = None,
-                       style_mode: str = "rules",
-                       context_format: str = "legacy",
+                       style_mode: str = "model",
+                       context_format: str = "compact",
                        gap_hours: float | None = None,
                        budget_mode: str | None = None) -> list[dict]:
         """拼 prompt：规则在 prompt.py，这里只负责把人格传进去。"""

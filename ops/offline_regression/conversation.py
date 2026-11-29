@@ -191,12 +191,12 @@ async def run(core, fake_embed, learn_store_mod, mem, relational_mod):
           and "这句话只该出现一次" in str(last[-1].get("content")), str(last[-1])[:60])
     # 时间统一放在最后一段（易变区），model / rules 都能拿到
     _style_msg = next((m.get("content") or "" for m in last
-                       if (m.get("content") or "").startswith("现在：")), "")
+                       if isinstance(m.get("content"), str) and "现在：" in m["content"]), "")
     check("prompt 里带了当前时间", "现在：" in _style_msg, _style_msg[:60])
     check("prompt 里带了时效规则",
           any("会变的东西" in (m.get("content") or "") for m in last))
     idx_time = next((i for i, m in enumerate(last)
-                     if (m.get("content") or "").startswith("现在：")), -1)
+                     if isinstance(m.get("content"), str) and "现在：" in m["content"]), -1)
     check("时间在提问之前", 0 < idx_time < len(last) - 1,
           f"{idx_time} vs {len(last) - 1}")
 
@@ -1037,13 +1037,11 @@ async def run(core, fake_embed, learn_store_mod, mem, relational_mod):
     rp3, _ = await core.reply("private:fallback", "在吗", on_sentence=sink)
     check("流式挂了会回退非流式", "回退成功" in "".join(rp3 or []), str(rp3))
 
-    # 流式：结尾建议先扣住，最后丢弃；正文照常发出
+    # 流式：model-first 模式下所有句子依序冲刷，结尾句不扣留
     acalls = {"n": 0}
 
     async def advice_stream(msgs, tools_arg=None, cb=None, **kw):
         acalls["n"] += 1
-        # 节奏照真实流式：句子要等下一个字到了才冲刷；结尾建议先扣住，
-        # 最后一个增量只剩空白 -> 扣住的那句判定为结尾，丢弃。
         for d in ("好的。x", " 建议你早点睡。", " "):
             await cb(d)
         return {"content": "好的。x 建议你早点睡。", "tool_calls": []}
@@ -1055,7 +1053,7 @@ async def run(core, fake_embed, learn_store_mod, mem, relational_mod):
         got.append(s)
 
     await core.reply("private:advice", "嗯", on_sentence=collect)
-    check("流式：结尾建议被扣住没发出去", not any("建议" in x for x in got), str(got))
+    check("流式：多句依序冲刷且不丢尾句", got == ["好的。", "x 建议你早点睡。"], str(got))
     check("流式：正文照常发出", any("好的" in x for x in got),
           f"got={got} calls={acalls['n']}")
 

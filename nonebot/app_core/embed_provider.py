@@ -47,30 +47,10 @@ def check_dim(matrix_dim: int, query_dim: int, configured_dim: int = 0) -> tuple
     return True, ""
 
 
-_client = None
-_client_cls = None
-_client_loop = None
-
-
-def _http():
-    import httpx
-
-    global _client, _client_cls, _client_loop
-    loop = asyncio.get_running_loop()
-    cls = httpx.AsyncClient
-    if (_client is None or getattr(_client, "is_closed", False)
-            or _client_cls is not cls or _client_loop is not loop):
-        _client = cls(timeout=httpx.Timeout(60, connect=5))
-        _client_cls, _client_loop = cls, loop
-    return _client
-
-
 async def close() -> None:
-    global _client, _client_cls, _client_loop
-    client = _client
-    _client = _client_cls = _client_loop = None
-    if client is not None and hasattr(client, "aclose"):
-        await client.aclose()
+    from app_core import http_client
+
+    await http_client.close_all()
 
 
 async def embed(texts: list[str], *, api: str, model: str, key: str,
@@ -78,29 +58,23 @@ async def embed(texts: list[str], *, api: str, model: str, key: str,
     """返回与 texts 同序的向量。429/5xx 退避重试，维度不符直接抛。"""
     if not texts:
         return []
+    from app_core import http_client
 
-    last: Exception | None = None
-    for attempt in range(retries):
-        try:
-            r = await _http().post(api, headers={"Authorization": "Bearer " + key},
-                                   json={"model": model, "input": texts})
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            r.raise_for_status()
-            data = r.json().get("data", [])
-            out = [item.get("embedding") or []
-                   for item in sorted(data, key=lambda x: x.get("index", 0))]
-            if dim and out and len(out[0]) != dim:
-                raise EmbedError("维度不符：配置 %d，实际 %d（换家要重建向量）"
-                                 % (dim, len(out[0])))
-            return out
-        except EmbedError:
-            raise
-        except Exception as e:  # noqa: BLE001
-            last = e
-            if attempt < retries - 1:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            raise
-    raise last if last else EmbedError("embed 失败")
+    try:
+        r = await http_client.request(
+            "POST", api,
+            headers={"Authorization": "Bearer " + key},
+            json={"model": model, "input": texts},
+            timeout=60.0,
+            retries=max(0, retries - 1),
+            backoff=1.5,
+        )
+        data = r.json().get("data", [])
+        out = [item.get("embedding") or []
+               for item in sorted(data, key=lambda x: x.get("index", 0))]
+        if dim and out and len(out[0]) != dim:
+            raise EmbedError("维度不符：配置 %d，实际 %d（换家要重建向量）"
+                             % (dim, len(out[0])))
+        return out
+    except EmbedError:
+        raise

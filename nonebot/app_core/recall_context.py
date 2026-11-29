@@ -9,6 +9,7 @@ import re
 from app_core.grounding import direct_words
 
 _PAST = re.compile(r"上次|之前|以前|先前|昨天|前天|前几天|上周|还记得|聊过|说过|发过|那天|回到.*聊")
+_LOOK_BACK = re.compile(r"[？?]|怎么|什么|哪|多少|记得|回到|接着|再聊|翻|查|找|呢[。！!\s]*$")
 _CONTINUE = re.compile(r"^(?:那|所以|然后|后来|接着|还是|就|按).{0,15}(?:后来|接着|那个|那件|这样|怎么定|第二|第一个|后续)|^(?:那后来|后来呢|然后呢|接着呢)")
 _STATE = re.compile(r"最终|最后|还有效|现在.*(?:状态|进展|还要)|后来|定了|改到|改成|取消|延期|没做完|做完了")
 _IMAGE = re.compile(r"截图|图片|那张图|红框|原图|图注")
@@ -42,7 +43,7 @@ class Selection:
             if self.kind == "past":
                 return "【历史证据】本轮回查未找到可靠的原话。结合可见上下文判断；无法确认时不要补造细节。"
             return ""
-        rule = ("出现多段可能相关的讨论。若眼前上下文无法区分，只问一个具体区分问题。"
+        rule = ("出现多段可能相关的讨论。若区分它们会影响回答，可以确认具体指哪一段。"
                 if self.ambiguous else
                 "根据问题使用相关原话。较晚且明确的当事人确认可更新同一事项；建议、转述和推测仅供定位。")
         rows = [{"id": m.id, "时间": datetime.fromtimestamp(m.ts).isoformat(timespec="minutes"),
@@ -56,7 +57,8 @@ class Selection:
 def classify(text: str, reference: str | None) -> str:
     if reference:
         return "reference"
-    if _PAST.search(text) or (_IMAGE.search(text) and re.search(r"那张|红框|原图", text)):
+    if (_PAST.search(text) and (_LOOK_BACK.search(text) or wants_image(text))
+            or wants_image(text) and re.search(r"那张|红框|原图", text)):
         return "past"
     if _CONTINUE.search(text) or _STATE.search(text):
         return "continuation"

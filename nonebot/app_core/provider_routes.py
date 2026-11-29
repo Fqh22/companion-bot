@@ -80,31 +80,57 @@ def strong_route(llm: dict, base: ModelRoute) -> tuple[str, ModelRoute, bool] | 
 class ServiceRoute:
     api: str
     key_ref: str
+    auth: str = "bearer"
 
     def key(self) -> str:
         return keys.get(self.key_ref)
 
+    def headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        out: dict[str, str] = {}
+        key = self.key()
+        if key:
+            if self.auth == "xi-api-key":
+                out["xi-api-key"] = key
+            elif self.auth != "none":
+                out["Authorization"] = f"Bearer {key}"
+        if extra:
+            out.update(extra)
+        return out
+
 
 _SERVICE_DEFAULTS = {
-    "search": ("https://api.deepseek.com/v1/tools/search", "deepseek"),
-    "search_model": ("https://api.deepseek.com/chat/completions", "deepseek"),
-    "ocr": ("https://api.deepseek.com/v1/tools/ocr", "deepseek"),
-    "asr": ("https://api.deepseek.com/v1/tools/asr", "deepseek"),
-    "tts_deepseek": ("https://api.deepseek.com/v1/tools/tts", "deepseek"),
-    "tts_zhipu": ("https://open.bigmodel.cn/api/paas/v4/audio/speech", "zhipu"),
-    "tts_breeze": ("https://api.breeze.blue/v1/text-to-speech", "breeze"),
+    "search": ("https://api.deepseek.com/v1/tools/search", "deepseek", "bearer"),
+    "search_model": ("https://api.deepseek.com/v1/chat/completions", "deepseek", "bearer"),
+    "ocr": ("https://api.deepseek.com/v1/tools/ocr", "deepseek", "bearer"),
+    "asr": ("https://api.deepseek.com/v1/tools/asr", "deepseek", "bearer"),
+    "tts_deepseek": ("https://api.deepseek.com/v1/tools/tts", "deepseek", "bearer"),
+    "tts_zhipu": ("https://open.bigmodel.cn/api/paas/v4/audio/speech", "zhipu", "bearer"),
+    "tts_breeze": ("https://api.breeze.blue/v1/text-to-speech", "breeze", "xi-api-key"),
+    "image_gen": ("https://open.bigmodel.cn/api/paas/v4/images/generations", "zhipu", "bearer"),
 }
+
+
+def embedding_key_ref(provider: str = "", key_ref: str = "", api: str = "") -> str:
+    """解析 embedding 凭证键名：显式 key_ref 优先，否则按 provider 自动映射。"""
+    default_key = "siliconflow" if str(provider or "").strip().lower() == "siliconflow" else "zhipu"
+    explicit = str(key_ref or "").strip()
+    if api:
+        default_api = ("https://api.siliconflow.cn/v1/embeddings"
+                       if default_key == "siliconflow"
+                       else "https://open.bigmodel.cn/api/paas/v4/embeddings")
+        return _credential_ref(api, default_api, explicit, default_key)
+    return explicit or default_key
 
 
 def service_route(name: str, routes: dict | None = None) -> ServiceRoute:
     if routes is None:
         from app_core import config
         routes = config.load().get("provider_routes") or {}
-    default_api, default_key = _SERVICE_DEFAULTS[name]
+    default_api, default_key, auth = _SERVICE_DEFAULTS[name]
     options = routes.get(name) or {}
     api = str(options.get("api") or default_api).strip()
     ref = str(options.get("key_ref") or "").strip()
-    return ServiceRoute(api, _credential_ref(api, default_api, ref, default_key))
+    return ServiceRoute(api, _credential_ref(api, default_api, ref, default_key), auth)
 
 
 def validate_services(routes: dict) -> None:

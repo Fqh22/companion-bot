@@ -39,7 +39,7 @@ from app_core.inbound_turns import InboundTurns
 from app_core.turn import Turn
 from app_core.delivery import BUFFERED, Capability, DeliveryResult, Receipt
 from app_core.seen import BoundedSeen
-from app_core.runner import run_private_turn, send_delivery, voice_reply_mode
+from app_core.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
 from adapters.feishu import parse_content, to_inbound
 
 # 和 QQ 共用宿主启动的同一个应用。
@@ -214,42 +214,12 @@ async def _load_image(message_id: str, image_key: str) -> str | None:
 
 
 def _audio_duration_ms(path: Path) -> int:
-    try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                              "format=duration", "-of", "csv=p=0", str(path)],
-                             capture_output=True, text=True, timeout=30)
-        return max(300, int(float(out.stdout.strip() or 0) * 1000))
-    except Exception:  # noqa: BLE001
-        return 1000
+    return tts.audio_duration_ms(path)
 
 
 def _silk_to_opus(silk: Path) -> tuple[Path, int] | None:
-    """QQ 的 silk → 飞书要的 opus；返回 (路径, 时长毫秒)。"""
-    try:
-        import pilk
-
-        fd, pcm_name = tempfile.mkstemp(prefix="feishu-", suffix=".pcm")
-        import os
-        os.close(fd)
-        pcm_path = Path(pcm_name)
-        pilk.decode(str(silk), str(pcm_path), pcm_rate=24000)
-        fd2, opus_name = tempfile.mkstemp(prefix="feishu-", suffix=".opus")
-        os.close(fd2)
-        opus_path = Path(opus_name)
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000",
-             "-ac", "1", "-i", str(pcm_path), "-c:a", "libopus", "-b:a", "24k",
-             str(opus_path)], capture_output=True, timeout=60)
-        pcm_bytes = pcm_path.stat().st_size if pcm_path.exists() else 0
-        pcm_path.unlink(missing_ok=True)
-        if r.returncode != 0 or not opus_path.exists() or opus_path.stat().st_size <= 0:
-            opus_path.unlink(missing_ok=True)
-            return None
-        duration = int(pcm_bytes / 2 / 24000 * 1000)
-        return opus_path, max(200, duration)
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"[feishu] silk→opus 失败：{e!r}")
-        return None
+    """QQ 的 silk -> 飞书要的 opus；返回 (路径, 时长毫秒)。"""
+    return tts.silk_to_opus(silk)
 
 
 def _audio_to_wav(message_id: str, file_key: str) -> Path | None:
@@ -474,6 +444,7 @@ async def _run_turn(key: tuple[str, str], turn: Turn) -> None:
 
 
 _turns = InboundTurns(_run_turn,
+                     on_text_supplement=lambda key: request_supersede(key[0], platform="feishu"),
                      text_gap=float(_CHAT_CFG.get("text_settle_seconds", 2.4)),
                      media_gap=float(_CHAT_CFG.get("media_settle_seconds", 1.5)),
                      media_only_gap=float(_CHAT_CFG.get("media_only_settle_seconds", 4.5)))

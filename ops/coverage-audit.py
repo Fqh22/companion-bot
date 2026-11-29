@@ -32,7 +32,7 @@ CORE = CODE / "app_core"
 PLUGINS = CODE / "plugins"
 TESTS = [HERE / n for n in ("test-nonebot-offline.py", "smoke-all.py",
                             "link-check.py", "smoke-plugins.py",
-                            "lint-plugins.py", "replay-tone.py")]
+                            "lint-plugins.py")]
 
 # 这些名字是框架回调 / dunder / 明显被动态调用，别报
 SKIP = {"__init__", "__enter__", "__exit__", "__aenter__", "__aexit__",

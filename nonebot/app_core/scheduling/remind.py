@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from app_core import paths as _paths
+from app_core.kernel import db as _db
 
 DB = _paths.DATA / "chat.db"
 
@@ -19,15 +20,12 @@ MAX_DAYS = 180          # 最远只接受半年内的提醒
 MAX_TEXT = 200
 
 
-def _db():
+def _db_path():
     return DB
 
 
 def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(_db(), timeout=15)
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA busy_timeout=15000")
-    return c
+    return _db.connect(_db_path(), timeout=15.0)
 
 
 def init() -> None:

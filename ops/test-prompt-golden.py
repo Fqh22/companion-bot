@@ -71,8 +71,7 @@ for _sub in ("nonebot/data", "qqbot-data", "backup"):
     "summary:\n"
     "  model: 'fake-sum'\n"
     "chat:\n"
-    "  share_tier: false\n"
-    "  shadow_sample: 0.0\n"
+    "  budget_mode: legacy\n"
     "context:\n"
     "  history_max_chars: 6000\n"
     "  history_max_items: 40\n",
@@ -316,8 +315,7 @@ async def run_case(case):
     _reset_root()
     _seed_state(case)
     seed_mod.write_files(ROOT, case)
-    # config.load 有模块级缓存，不失效的话 per-case 的 share_tier / style_mode
-    # 全部不会生效——5 条语料里 4 条 sha 雷同就是这么来的。
+    # config.load 有模块级缓存，不失效的话 per-case 的配置不会生效。
     from app_core import config as _cfg
     _cfg.load(force=True)
     core = ChatCore()
@@ -349,16 +347,7 @@ async def run_case(case):
 
 
 def _assert_stubs(case, core) -> None:
-    """渲染**之后**再断言一次。
-
-    _sync_llm_db() 是在 complete_raw 调用中途把 core.llm 换回真 LLM 的，
-    只在 case 开始时断言 is FAKE 抓不到；config 缓存同理，可能在渲染中途被重新 load。
-    """
-    from app_core import config as _cfg
-    want = bool((case.get("config") or {}).get("share_tier"))
-    got = bool((_cfg.load().get("chat") or {}).get("share_tier"))
-    if got != want:
-        raise RuntimeError(f"桩失效：share_tier 期望 {want}、实际 {got}（{case['id']}）")
+    """渲染**之后**再断言一次。"""
     if getattr(core.complete_raw, "__name__", "") != "_fake_raw":
         raise RuntimeError(f"桩失效：complete_raw 被换回真 LLM（{case['id']}）")
 
@@ -383,27 +372,16 @@ SLOT_MATCH = {
     "weather": ("【天气】",),
     "search": ("【本轮搜索",),
     "followup": ("他刚说", "他刚回应了", "他像是在说", "他刚把"),
-    "style": ("【这次的形式】", "【这一轮】"),
-    "reaction": ("（他发的是表情",),
     "caption": ("[图注]",),
-    "share": ("【分享", "【这一轮的上限】"),
     "situation": ("[此刻]",),
     "relation": ("[我们之间]",),
 }
 
-# 9 槽 × 预设分支。每格带期望：nonempty = 必须有块，empty = 必须没有块。
-# 只数「槽非空」会把降级路径全判成功——search 超时、caption 无注、share off、
-# followup 都没有，正确结果本来就是块不存在。
 MATRIX = {
     "weather":   {"hit": "nonempty", "fail": "nonempty", "none": "empty"},
     "search":    {"hit": "nonempty", "empty": "empty", "error": "empty", "none": "empty"},
     "followup":  {"done": "nonempty", "acknowledged": "nonempty", "drop": "nonempty", "none": "empty"},
-    # model 模式不走 style_block（build_messages 用 MODEL_FIRST_* 承担），style 槽必须为空
-    "style":     {"rules": "nonempty", "model": "empty"},
-    "reaction":  {"hit": "nonempty", "none": "empty"},
     "caption":   {"note": "nonempty", "empty-note": "empty", "none": "empty"},
-    "share":     {"t0": "nonempty", "t1": "nonempty", "t2": "nonempty",
-                  "t3": "nonempty", "t4": "nonempty", "off": "empty"},
     "situation": {"hit": "nonempty"},
     "relation":  {"hit": "nonempty", "none": "empty"},
 }
@@ -518,8 +496,9 @@ async def main() -> int:
         from dataclasses import replace
 
         from app_core import chat_turn as _ct
+        from app_core import chat_turn_base as _ctb
 
-        origin = _ct.SLOTS
+        origin = _ctb.SLOTS
         ok = fail = 0
 
         def _ck(name, cond, extra=""):
@@ -531,19 +510,19 @@ async def main() -> int:
             base_fail = await _compare_all(baseline_path)
             _ck("未改动时基线全绿", base_fail == 0, f"fail={base_fail}")
 
-            # M1 交换同轮共现的两个槽（caption 60 / share 70）
-            _ct.SLOTS = tuple(
-                replace(s, sid=(70 if s.key == "caption" else
-                                60 if s.key == "share" else s.sid))
+            # M1 交换同轮共现的两个槽（caption 60 / situation 80）
+            _ctb.SLOTS = _ct.SLOTS = tuple(
+                replace(s, sid=(80 if s.key == "caption" else
+                                60 if s.key == "situation" else s.sid))
                 for s in origin)
             n1 = await _compare_all(baseline_path)
-            _ct.SLOTS = origin
-            _ck("交换 caption/share 的 sid → 必须红", n1 > 0, f"fail={n1}")
+            _ctb.SLOTS = _ct.SLOTS = origin
+            _ck("交换 caption/situation 的 sid → 必须红", n1 > 0, f"fail={n1}")
 
             # M2 删掉一个槽 → 用到它的 case 必须红
-            _ct.SLOTS = tuple(s for s in origin if s.key != "situation")
+            _ctb.SLOTS = _ct.SLOTS = tuple(s for s in origin if s.key != "situation")
             n2 = await _compare_all(baseline_path)
-            _ct.SLOTS = origin
+            _ctb.SLOTS = _ct.SLOTS = origin
             _ck("删掉 situation 槽 → 必须红", n2 > 0, f"fail={n2}")
 
             # M4 槽内多块顺序：契约层验证，不依赖语料里是否有多块
@@ -568,12 +547,12 @@ async def main() -> int:
                 == ["done", "confirm", "drop"], list(_t2.extra_system))
 
             # M3 反序所有槽 → 顺序必须被看见
-            _ct.SLOTS = tuple(replace(s, sid=100 - s.sid) for s in origin)
+            _ctb.SLOTS = _ct.SLOTS = tuple(replace(s, sid=100 - s.sid) for s in origin)
             n3 = await _compare_all(baseline_path)
-            _ct.SLOTS = origin
+            _ctb.SLOTS = _ct.SLOTS = origin
             _ck("槽序整体反序 → 必须红", n3 > 0, f"fail={n3}")
         finally:
-            _ct.SLOTS = origin
+            _ctb.SLOTS = _ct.SLOTS = origin
 
         n4 = await _compare_all(baseline_path)
         _ck("恢复后必须回到全绿", n4 == 0, f"fail={n4}")

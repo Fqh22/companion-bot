@@ -93,7 +93,7 @@ class Application:
                 await asyncio.gather(task, return_exceptions=True)
             self._catch_up_task = None
             if self._started:
-                from app_core import embed_provider, mcp
+                from app_core import embed_provider, http_client, mcp
 
                 for _, stop in reversed(self._background):
                     try:
@@ -104,6 +104,7 @@ class Application:
                     await mcp.close_all()
                 finally:
                     await embed_provider.close()
+                    await http_client.close_all()
             self._started = False
 
 

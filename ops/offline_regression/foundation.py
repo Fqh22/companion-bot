@@ -12,13 +12,7 @@ async def run():
 
     # 全新机器上没有 /opt/nonebot/data/persona.json：给测试一份临时人格，
     # 否则 config_issues() 会一直报「人格文件异常」，和被测逻辑无关。
-    # 旧的 prompt/流式用例测的是 rules 行为；显式锁到 rules，
-    # model 模式另有独立用例，避免默认值一改就整片误报。
-    config_mod._cache = {
-        **config_mod.load(),
-        "chat": {**(config_mod.load().get("chat") or {}),
-                 "style_mode": "rules", "context_format": "legacy"},
-    }
+    config_mod._cache = dict(config_mod.load())
     _persona = TMP / "persona.json"
     _persona.write_text(json.dumps({"system_prompt": "测试人格", "begin_dialogs": []},
                                    ensure_ascii=False), encoding="utf-8")

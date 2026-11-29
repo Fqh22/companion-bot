@@ -13,12 +13,12 @@ import uuid
 from pathlib import Path
 
 from app_core import paths as _paths
-
-import httpx
-
 from app_core import config
 from app_core import embed_provider
 from app_core import memory_score
+from app_core import provider_routes
+from app_core.kernel import keys
+from app_core.memory_common import EMBED_API, EMBED_MODEL, PERSONA_ID, _zhipu_key
 from app_core.vec import cos as _cos
 from app_core.vec import pack as _pack
 from app_core.vec import unpack as _unpack
@@ -26,23 +26,6 @@ from app_core.vec import unpack as _unpack
 DB = _paths.MEM_DB
 
 log = logging.getLogger("qqbot.memory")
-
-EMBED_API = "https://open.bigmodel.cn/api/paas/v4/embeddings"
-EMBED_MODEL = "embedding-3"
-PERSONA_ID = "editor-assistant"
-
-
-def _zhipu_key() -> str:
-    from app_core.kernel import keys
-
-    return keys.get("zhipu")
-
-
-# embedding 结果缓存：同一条文本不重复调外部接口。
-# 键是文本的 sha1，值就是向量；条数很少（同一个 query 一轮只算一次），
-# 主要是省掉「同一句重复触发召回」和「ensure_vectors 重跑」的浪费。
-_EMBED_CACHE: dict[str, list[float]] = {}
-EMBED_CACHE_MAX = 256
 
 
 
@@ -56,19 +39,21 @@ from app_core.memory_store import StoreMixin
 
 class Memory(StoreMixin, IndexMixin, EmbedMixin):
     def __init__(self) -> None:
-        self.key = _zhipu_key()
-        # 三家参数统一由 embed_provider.spec() 解析：provider 给默认，
-        # 显式 api/model/dim 覆盖它。以前这里只读 api/model，dim 常常是 0，
-        # 于是写侧不校验、读侧维度不符就静默退成 recent()。
+        # 三家参数统一由 embed_provider.spec() 与 provider_routes 解析：
+        # 显式 api/model/dim/key_ref 覆盖 provider 默认值。
         cfg = config.load().get("embedding") or {}
+        prov = str(cfg.get("provider") or "")
         _spec = embed_provider.spec(
-            provider=str(cfg.get("provider") or ""),
+            provider=prov,
             api=str(cfg.get("api") or ""),
             model=str(cfg.get("model") or ""),
             dim=int(cfg.get("dim") or 0))
         self.api = _spec["api"] or EMBED_API
         self.model = _spec["model"] or EMBED_MODEL
         self.dim = _spec["dim"]
+        key_ref = provider_routes.embedding_key_ref(
+            prov, str(cfg.get("key_ref") or ""), self.api)
+        self.key = keys.get(key_ref) if key_ref != "zhipu" else _zhipu_key()
         if not self.dim:
             log.error("embedding.dim 未配置：写侧不做维度校验，换家后旧向量会静默失效")
         mem_cfg = config.load().get("memory") or {}

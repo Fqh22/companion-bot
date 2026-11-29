@@ -55,14 +55,18 @@ _TYPING_TASKS: dict[tuple[type, str], asyncio.Task] = {}
 _ACTIVE_RUNS: dict[str, dict] = {}
 
 
-def request_supersede(session: str) -> bool:
-    """若同会话上一轮尚未向用户发出任何片段且未执行副作用工具，取消它让新消息合并重跑。"""
+def request_supersede(session: str, *, platform: str | None = None) -> bool:
+    """旧来信已存档、尚未开始投递或提交操作时，把回复让给补充消息。"""
     active = _ACTIVE_RUNS.get(session)
     if not active:
         return False
     state = active["state"]
     timing = active["timing"]
-    if state.get("sent") or state.get("sending") or "side_effect" in timing.marks:
+    if ((platform is not None and platform != timing.platform)
+            or "inbound_saved" not in timing.marks or "side_effect" in timing.marks
+            or "commit_start" in timing.marks
+            or "progress_attempt" in timing.marks or "progress_sent" in timing.marks
+            or state.get("sent") or state.get("sending") or state.get("why")):
         return False
     handle = active.get("handle")
     if handle is None or handle.done():
@@ -116,7 +120,6 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         if store_composed or (image_failed and stored is None):
             stored = text
         msg = replace(inbound, text=prompt, store_text=stored, intent=decision)
-        request_supersede(session)
         runner = TurnRunner(engine, channel, caps=caps, deadline=core.reply_deadline,
                             stall_seconds=getattr(core, "reply_stall_seconds", 30), timing=timing)
         out = await runner.run(msg)
@@ -375,6 +378,7 @@ class TurnRunner:
                     if not confirmed and timing.checking:
                         timeout = min(2.0, self._remaining(started))
                         send_progress = getattr(self.channel, "send_progress", None)
+                        timing.mark("progress_attempt")
                         try:
                             sent = (await asyncio.wait_for(send_progress(msg.session, part), timeout)
                                     if send_progress else
@@ -435,7 +439,7 @@ class TurnRunner:
             except asyncio.CancelledError:
                 if state["why"] == "superseded":
                     timing.status = "superseded"
-                    return OutboundMessage(text="", chunks=[])
+                    return OutboundMessage()
                 if state["why"]:
                     raise asyncio.TimeoutError() from None
                 raise

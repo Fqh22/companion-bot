@@ -42,6 +42,10 @@ _CORRECTION = re.compile(
     r"(?:那[个张条]|这[个张条])?(?:图片|图|截图|视频|消息|聊天记录).{0,20}(?:别人|不是我的|不是我说的)|"
     r"(?:其实|不是).{0,30}(?:而是|才是)|.{1,28}不是排第.{1,5}[吗么？?])"
 )
+_DIRECT_REPAIR = re.compile(
+    r"^(?:更正一下|你(?:刚才)?(?:理解|听|看|说)错了|(?:这|那)倒不是|不对[，,。！!]|我不是这个意思)"
+    r"|^(?:不对|不是这样|不是这个意思)[。！!\s]*$"
+)
 _RANKING = re.compile(r"排序|顺序|怎么选|怎么排|排名|选项|排第|垫底|mbti", re.I)
 _CONTINUATION = re.compile(r"^(?:那(?:像什么|是什么|怎么说|咋说|呢)|所以呢|这么说|为啥|为什么|怎么像|按这个).{0,8}$")
 _TOPIC_SWITCH = re.compile(r"^(?:换个话题|另一个题|新题|另一题)")
@@ -189,6 +193,25 @@ def evidence(history: list[dict], user_text: str, *, quote: str = "", images: bo
     corrections = [line for line in [*lines, current][-4:] if _CORRECTION.match(line)]
     if corrections and (current == corrections[-1] or checked or _CONTINUATION.match(current)):
         checked["用户最新明确的纠正"] = corrections[-1][:160]
+    # 给模型原始相邻上下文。用户尚未说明替代解释时，只标出旧判断受到质疑。
+    latest_reply = next((i for i in range(len(recent) - 1, -1, -1)
+                         if recent[i].get("role") == "assistant"), None)
+    if latest_reply is not None and not _TOPIC_SWITCH.match(current):
+        previous = recent[latest_reply]
+        intervening = [direct_words(str(m.get("content") or ""))
+                       for m in recent[latest_reply + 1:] if m.get("role") == "user"]
+        if not any(_TOPIC_SWITCH.match(line) for line in intervening):
+            repair = next((line for line in reversed([*intervening, current])
+                           if _DIRECT_REPAIR.search(line)), "")
+            if repair:
+                last_question = next((direct_words(str(m.get("content") or ""))
+                                      for m in reversed(recent[:latest_reply])
+                                      if m.get("role") == "user"), "")
+                checked["相邻对话中的澄清"] = {
+                    "此前用户的话": last_question[:240],
+                    "助手刚才的说法（待重新核对）": str(previous.get("content") or "")[:300],
+                    "用户的澄清": repair[:240],
+                }
     if quote:
         checked["平台引用内容（发言人未核实）"] = quote[:240]
     recent_image = any(m.get("role") == "user" and isinstance(m.get("content"), str)

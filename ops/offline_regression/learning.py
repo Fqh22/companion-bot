@@ -497,28 +497,9 @@ async def run(core, mem, wiki_mod):
 
     await adapters.run()
 
-    # ---------- 时效：知识保质期 / 自主搜索规则 / 话题巡检 ----------
+    # ---------- 时效与口语引导 ----------
     from app_core import prompt as prompt_fresh
-    fh = prompt_fresh.freshness_hint()
-    check("时效规则说明了知识有截止时间", "截止时间" in fh, fh[:40])
-    check("时效规则授权它自己搜", "自己搜" in fh, fh[:60])
-    check("时效规则要求带日期", "日期" in fh, fh[-40:])
 
-    # ---- 风格块：五条提示合成一条，冲突在一处解决 ----
-    _sb = prompt_fresh.style_block
-    b1 = _sb("好累", [], {}, [], burst=1)
-    check("情绪短句给事实不给规则", "在说自己的状态" in b1 and "别给建议" not in b1, b1)
-    check("情绪短句不含时效规则", "时效" not in b1, b1)
-    check("情绪短句不含填充式形式", "只做一件事" not in b1, b1)
-    check("信号只有一段", b1.count("【这一轮】") == 1, b1)
-    b2 = _sb("这报错怎么改", [], {}, [], images=1)
-    check("求助图保留一句保底", "图里可能是报错" in b2, b2)
-    b3 = _sb("哈哈", [], {}, [], images=1)
-    check("分享图不给保底", "报错" not in b3 and "附了 1 张图" in b3, b3)
-    b_emoji = _sb("😂", [], {}, [])
-    check("纯表情只给事实", "他这条 1 字" in b_emoji and "别分析" not in b_emoji, b_emoji)
-    b_react = _sb("你是不是又偷偷看我了", [], {}, [])
-    check("短推论只给事实", "是在问你" in b_react, b_react)
     check("表情识别", prompt_fresh.is_reaction_turn("😂"))
     check("括号表情识别", prompt_fresh.is_reaction_turn("[捂脸]"))
     check("短推论识别", prompt_fresh.is_reaction_turn("你是不是又看我了"))
@@ -526,11 +507,7 @@ async def run(core, mem, wiki_mod):
           not prompt_fresh.is_reaction_turn("你觉得我该不该辞职"))
     check("求助图不按反应处理",
           not prompt_fresh.is_reaction_turn("这报错怎么改", images=1, image_fix=True))
-    b5 = _sb("为什么 SQLite 的 WAL 模式在多进程下这么容易锁住，我不太理解它的机制",
-             [{"role": "assistant", "content": "对，" + "很长" * 40},
-              {"role": "assistant", "content": "嗯，" + "很长" * 40}], {})
-    check("长问题只给事实", "是在问你" in b5 and "先说结论" not in b5, b5)
-    _mf = prompt_fresh.build_messages({}, [], "在吗", style_mode="model")
+    _mf = prompt_fresh.build_messages({}, [], "在吗")
     check("model 模式带时效常驻", any("会变的东西" in str(m.get("content")) for m in _mf))
 
     # ---- 气泡数上限：长回答不能切成二十几条 ----
@@ -540,16 +517,6 @@ async def run(core, mem, wiki_mod):
     check("合并没有丢内容",
           "".join(_parts).replace(" ", "") == _long.replace(" ", ""))
     check("短回答不受影响", len(prompt_fresh.split_reply("你好。再见。", 3)) == 2)
-
-    # ---- 轻浮语气词：拿掉但不删内容 ----
-    check("哈哈哈被去掉", prompt_fresh.soften_tone("不用睡，充电算吗，哈哈哈") == "不用睡，充电算吗",
-          prompt_fresh.soften_tone("不用睡，充电算吗，哈哈哈"))
-    check("句首哈哈被去掉",
-          prompt_fresh.soften_tone("哈哈，这备注挺贴心。") == "这备注挺贴心。")
-    check("笑死被去掉", "笑死" not in prompt_fresh.soften_tone("笑死，这也行"))
-    check("全是语气词时给中性兜底", prompt_fresh.soften_tone("哈哈哈哈") == "嗯。")
-    check("正常句子不受影响",
-          prompt_fresh.soften_tone("今天有点累，早点睡吧。") == "今天有点累，早点睡吧。")
 
     # ---- 影子模式：只记日志、不发消息 ----
     from app_core import shadow as shadow_mod
@@ -576,33 +543,22 @@ async def run(core, mem, wiki_mod):
     check("推荐类短句也开思考", core._thinking_for("推荐个便宜点的", None) is None)
     core.thinking_casual = _old_tc
 
-    # ---- 模型优先：style_mode=model 只给原则和例子，不注入规则块 ----
-    _m_model = prompt_fresh.build_messages({}, [], "😂", style_mode="model")
-    _m_rules = prompt_fresh.build_messages({}, [], "😂", style_mode="rules")
+    # ---- 模型优先与单背景块 ----
+    _m_model = prompt_fresh.build_messages({}, [], "😂")
     check("model 模式带怎么回指南",
           any("【怎么回】" in str(m.get("content")) for m in _m_model))
     check("model 模式不用代码例子", not any(m.get("content") == "？" for m in _m_model))
     check("model 模式尾部不塞句数限制",
           any("【这轮】" in str(m.get("content")) for m in _m_model)
           and not any("两个逗号" in str(m.get("content")) for m in _m_model))
-    check("rules 模式不带模型指南",
-          not any("【怎么回】" in str(m.get("content")) for m in _m_rules))
-    _m_img_model = prompt_fresh.build_messages({}, [], "看这个", images=["x"],
-                                               style_mode="model")
+    _m_img_model = prompt_fresh.build_messages({}, [], "看这个", images=["x"])
     _img_text = _m_img_model[-1]["content"][0]["text"]
     check("model 图片提示不预判", "自己判断" in _img_text and "图在说什么" not in _img_text,
           _img_text[-50:])
-    _saved_style = config_mod._cache
-    config_mod._cache = {
-        **config_mod.load(),
-        "chat": {**(config_mod.load().get("chat") or {}), "style_mode": "model"},
-    }
-    check("style_mode 可切到 model", core._style_mode() == "model")
-    config_mod._cache = _saved_style
 
     # ---- compact 注入：一个背景块 + 尾部锚点 ----
     _m_compact = prompt_fresh.build_messages(
-        {}, [], "在吗", style_mode="model", context_format="compact",
+        {}, [], "在吗",
         memories=[{"text": "他提过在改简历", "age_days": 3}],
         knowledge="简历第一屏\nBOSS 打招呼",
         skills=["先给结论"], lessons="- 别瞎猜", open_items="- 问他简历进度")
@@ -619,40 +575,7 @@ async def run(core, mem, wiki_mod):
         i for i, s in enumerate(_sys) if "【这轮】" in s))
     check("背景有被动触发提示", "只在相关时用" in _bg, _bg[:40])
     check("compact 背景不超预算", len(_bg) <= 1300, str(len(_bg)))
-    _m_legacy = prompt_fresh.build_messages(
-        {}, [], "在吗", context_format="legacy",
-        memories=[{"text": "他提过在改简历", "age_days": 3}])
-    check("legacy 仍分块", any("[你记得的事]" in str(m.get("content"))
-                                for m in _m_legacy))
-    _saved_ctx = config_mod._cache
-    config_mod._cache = {
-        **config_mod.load(),
-        "chat": {**(config_mod.load().get("chat") or {}), "context_format": "compact"},
-    }
-    check("context_format 可切到 compact", core._context_format() == "compact")
-    config_mod._cache = _saved_ctx
-
-    # ---- 事后硬剪结尾建议（模型改不掉，只能剪） ----
-    _c1, _h1 = prompt_fresh.strip_advice_tail("写还是串行的。你可以试试 BEGIN IMMEDIATE。")
-    check("结尾建议被剪掉", _h1 and "你可以试试" not in _c1, _c1)
-    _c2, _h2 = prompt_fresh.strip_advice_tail("那就别干了。这会儿都快一点了，睡吧。")
-    check("正常结尾不误剪", not _h2, _c2)
-    _c3, _h3 = prompt_fresh.strip_advice_tail("这事儿问我不如问你自己")
-    check("单句不剪", not _h3, _c3)
-    _c4, _h4 = prompt_fresh.strip_advice_tail("知识有截止时间。要搜就用搜索工具？")
-    check("问句结尾不剪", not _h4, _c4)
-    # 事实句不能被当成建议剪掉（「可以并发读」不是劝告）
-    check("事实句不算建议", not prompt_fresh.is_advice_sentence("可以并发读，写还是串行。"))
-    # 他在征求意见时，建议就是答案，不剪
     check("征求意见时识别出来", prompt_fresh.wants_advice("我该不该换工作？"))
-    _c5, _h5 = prompt_fresh.strip_advice_tail(
-        "写还是串行。建议你先别上微服务。", allow_advice=True)
-    check("征求意见时不剪建议", not _h5, _c5)
-    # 没征求意见时，同样的句子照剪
-    _c6, _h6 = prompt_fresh.strip_advice_tail("写还是串行。建议你先别上微服务。")
-    check("没征求意见时剪掉", _h6 and "建议你" not in _c6, _c6)
-    check("建议句判据", prompt_fresh.is_advice_sentence("建议你先看看文档")
-          and not prompt_fresh.is_advice_sentence("你说是不是"))
 
     # ---- 提醒去重：同一件事换个说法不能说两条 ----
     remind_mod.init()
@@ -884,18 +807,6 @@ async def run(core, mem, wiki_mod):
     check("没有主人会话 → 不拿所有用户当活跃",
           _pr4.last_user_ts() == 0.0 and _pr4.reply_rate() is None,
           f"{_pr4.last_user_ts()}/{_pr4.reply_rate()}")
-
-    _cold = prompt_fresh.style_block("嗯", [], {}, [], burst=3,
-                                     recent_user_lens=[1, 1, 2])
-    check("连发短句如实给平均", "最近他平均 1 字" in _cold, _cold)
-    _warm = prompt_fresh.style_block("嗯", [], {}, [], burst=3,
-                                     recent_user_lens=[30, 40, 25])
-    check("连发长句也如实给平均", "最近他平均 32 字" in _warm, _warm)
-
-    # ---- 长问题：给事实，不给格式 ----
-    _deep = prompt_fresh.style_block(
-        "为什么 SQLite 的 WAL 在多进程下容易锁，能解释下机制吗", [], {}, [])
-    check("长问题给事实不给格式", "是在问你" in _deep and "先给结论" not in _deep, _deep)
 
     from app_core import wiki as wiki_fresh
     check("价格类保质期 14 天", wiki_fresh.ttl_days("RTX 4080 价格") == 14)

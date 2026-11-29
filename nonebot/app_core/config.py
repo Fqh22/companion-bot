@@ -115,12 +115,14 @@ DEFAULTS = {
         "tts_deepseek": {"api": "", "key_ref": ""},
         "tts_zhipu": {"api": "", "key_ref": ""},
         "tts_breeze": {"api": "", "key_ref": ""},
+        "image_gen": {"api": "", "key_ref": ""},
         "speech_rewrite": {"api": "", "key_ref": "", "protocol": "", "model": ""},
     },
     "embedding": {
         # provider 只用于取默认 api/model/dim；显式写这三个人会覆盖它。
         # 维度必须显式登记：embed_provider.spec() 用它校验写入与召回。
         "provider": "zhipu",
+        "key_ref": "",
         "api": "https://open.bigmodel.cn/api/paas/v4/embeddings",
         "model": "embedding-3",
         "dim": 2048,
@@ -151,10 +153,6 @@ DEFAULTS = {
         # 原来只在 memory.py 里 get 兜底，没进 DEFAULTS，面板当未知键、改不了。
         "recall_repeat_window_min": 30,
         "recall_repeat_penalty": 0.35,
-        # 检索门控：先判断「这轮要不要动用记忆」再召回。
-        # off=不判不记；shadow=只落盘判断与实召回条数；on=判不需要时跳过 fact 召回。
-        # 影子实验，截止 2026-11-30，见 docs/04-评测与实验.md。
-        "recall_gate": "off",
         # 同一段文字（去空白后完全相同）在这个窗口内不重复写第二条。
         # range_key 只保护带 range 的新记忆，老数据没有 range，只能靠文本兜底。
         "dup_window_minutes": 10,
@@ -173,7 +171,6 @@ DEFAULTS = {
         "inject": "shadow",
     },
     "mcp": {"enabled": False, "servers": []},
-    "persona": {"self_learn": "off"},
     "tools": {
         # 单个工具调用的超时；总预算是一轮回复里所有工具调用的上限
         "timeout_seconds": 30,
@@ -224,15 +221,6 @@ DEFAULTS = {
         "memory_port": True,
         # 分析类问题先搜一轮（给材料，防止拿印象编数据）；false 关掉。
         "force_search": True,
-        # 分享轮档位（docs/04-评测与实验.md）：算「他给了多少授权」，注入读深度上限。
-        # 默认关——先跑 ops/replay-share.py 对比「开/关」两组，再决定线上开。
-        "share_tier": False,
-        # rules = 旧的长度/形式/反应规则；model = 只给人格和例子，让模型自己判断。
-        # 回退时把它改成 rules 并重启，不需要回滚代码。
-        "style_mode": "model",
-        # compact = 记忆/知识/技能/纠正/待办合成一个【背景】块并限预算；
-        # legacy = 旧的分块注入。回退只改这里。
-        "context_format": "compact",
         # 背景块预算：legacy = 先取 3 条记忆再按类型分（旧行为，prompt 快照基线）；
         # tiered = fact / insight 各按自己的配额取，推断不挤占「他说过的话」的名额。
         # 默认 legacy，一键可回退；转正前先跑 prompt A/B（见 docs/04）。
@@ -258,16 +246,16 @@ DEFAULTS = {
     "image": {
         "max_side": 1600,
         "quality": 90,
+        "gen_model": "cogview-4",
     },
     "pricing": {
-        # 按 DeepSeek 官网高峰价保守估算（空闲时段约半价）。
-        # 注意 deepseek-chat 目前实际路由到 deepseek-flash。
-        # cache_in 是「上下文缓存命中」的输入单价，约为未命中的 1/4
-        "deepseek-flash": {"in": 2.0, "out": 8.0, "cache_in": 0.5},
-        "deepseek-chat": {"in": 2.0, "out": 8.0, "cache_in": 0.5},
-        "deepseek-reasoner": {"in": 2.0, "out": 8.0, "cache_in": 0.5},
-        "deepseek-v4-pro": {"in": 4.0, "out": 16.0, "cache_in": 1.0},
-        "cache_in": 0.5,
+        # 按 DeepSeek 官网高峰价估算（闲时 5 折）。
+        # cache_in 为缓存命中输入单价。
+        "deepseek-flash": {"in": 2.0, "out": 8.0, "cache_in": 0.04},
+        "deepseek-chat": {"in": 2.0, "out": 8.0, "cache_in": 0.04},
+        "deepseek-reasoner": {"in": 2.0, "out": 8.0, "cache_in": 0.04},
+        "deepseek-v4-pro": {"in": 9.0, "out": 27.0, "cache_in": 0.30},
+        "cache_in": 0.04,
     },
 }
 

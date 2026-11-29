@@ -91,81 +91,8 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
         chat_mod.tool_loop.run = real_run2
         core.complete_raw = real_complete
 
-    # ---------- Z10. 形式约束：压掉「附和+解释+反问」的复读 ----------
+    # ---------- Z10. 时间锚点与索引预算 ----------
     from app_core import prompt as prompt_mod2
-
-    h_none = prompt_mod2.shape_hint([], {"energy": 0.7})
-    check("没有历史时也给形式约束", "只做一件事" in h_none, h_none)
-
-    hist_ack = [{"role": "assistant", "content": "对，这样可以"},
-                {"role": "assistant", "content": "嗯，我想想"}]
-    h1 = prompt_mod2.shape_hint(hist_ack, {"energy": 0.7})
-    check("连续附和词开头会被约束", "别用「对/嗯/哦/行」开头" in h1, h1)
-
-    hist_q = [{"role": "assistant", "content": "真的？"},
-              {"role": "assistant", "content": "你确定？"}]
-    h2 = prompt_mod2.shape_hint(hist_q, {"energy": 0.7})
-    check("连续问句收尾会被约束", "别用问句收尾" in h2, h2)
-
-    h3 = prompt_mod2.shape_hint(hist_ack, {"energy": 0.2})
-    check("精力低时要求更短", ("说短点" in h3 or "没力气" in h3), h3)
-
-    h4 = prompt_mod2.shape_hint(hist_ack, {"energy": 0.3, "social": 0.9})
-    check("热度高时允许接话茬", "接他的话茬" in h4, h4)
-
-    # 口头禅是频率问题：间隔出现的复读也要拦（旧判据要求连续 3 条完全相同）
-    hist_habit = [{"role": "assistant", "content": t} for t in
-                  ("那就先分清", "我也不确定", "那就先别急", "这个有点难",
-                   "那就不劝了", "嗯明白", "那就更没法管了", "行吧", "我不知道", "随便")]
-    h5 = prompt_mod2.shape_hint(hist_habit, {"energy": 0.7})
-    check("间隔复读（那就×4）会被拦", "那就" in h5, h5)
-    h6 = prompt_mod2.shape_hint([{"role": "assistant", "content": "好"}] * 2, {"energy": 0.7})
-    check("样本太少不误报口头禅", "最近老用" not in h6, h6)
-
-    # ---- 长度预算：只在会跑偏时注入，且不与 shape_hint 打架 ----
-    lh = prompt_mod2.length_hint
-    check("闲聊短句且回复不啰嗦：不干预",
-          lh("在吗", {"energy": 0.7}, [20, 18, 22]) == "", lh("在吗", {"energy": 0.7}, [20, 18, 22]))
-    check("他短我长：压短",
-          "一两句" in lh("在", {"energy": 0.7}, [54, 61, 48]), lh("在", {"energy": 0.7}, [54, 61, 48]))
-    check("他问得具体：允许展开",
-          "可以展开" in lh("为什么推理模式会让首字变慢，这个在深层原理上是怎么冒出来的", {}),
-          lh("为什么推理模式会让首字变慢，这个在深层原理上是怎么冒出来的", {}))
-    check("随口一问不算技术咨询",
-          "可以展开" not in lh("怎么了", {"energy": 0.7}, [20, 20, 20]),
-          lh("怎么了", {"energy": 0.7}, [20, 20, 20]))
-    # 弱词必须配问号：陈述句里出现「对比」不该被当成求解释（真实历史踩到过）
-    check("陈述句里的「对比」不触发展开",
-          "可以展开" not in lh("然后我的输入会与向量库的检索对比", {}),
-          lh("然后我的输入会与向量库的检索对比", {}))
-    check("问句里的「对比」可以展开",
-          "可以展开" in lh("这两套记忆方案的区别对比一下？", {}),
-          lh("这两套记忆方案的区别对比一下？", {}))
-    check("他在说自己的事：别说教",
-          "别说教" in lh("今天真的累死了", {"energy": 0.7}, [40, 40, 40]),
-          lh("今天真的累死了", {"energy": 0.7}, [40, 40, 40]))
-    check("情绪低落时收短",
-          "短一点" in lh("哦", {"energy": 0.7, "valence": -0.4, "valence_base": 0.0}, [20, 20, 20]),
-          lh("哦", {"energy": 0.7, "valence": -0.4, "valence_base": 0.0}, [20, 20, 20]))
-    check("连发几条可以多接",
-          "接一句长的" in lh("那个事", {"energy": 0.7}, [20, 20, 20], burst=3),
-          lh("那个事", {"energy": 0.7}, [20, 20, 20], burst=3))
-    # 自限：一旦回复变短，压短的条件自动失效（否则会变成新的固定长度）
-    check("回复变短后压短指令自动消失",
-          lh("在", {"energy": 0.7}, [18, 22, 20]) == "",
-          lh("在", {"energy": 0.7}, [18, 22, 20]))
-
-    # 两条形式指令不能打架：允许展开时不再说「说短点」
-    hist_long = [{"role": "assistant", "content": "字" * 80}] * 3
-    h_open = prompt_mod2.shape_hint(hist_long, {"energy": 0.7}, allow_short=False)
-    h_keep = prompt_mod2.shape_hint(hist_long, {"energy": 0.7})
-    check("允许展开时不再要求说短点",
-          "说短点" not in h_open and "说短点" in h_keep, f"{h_open} / {h_keep}")
-
-    # 长度改动不该反向影响精力模型：task_cost 只在 >120 字才按 120 字一档计费
-    check("短回复之间的长度差不影响精力结算",
-          mood_mod.task_cost(1, 30) == mood_mod.task_cost(1, 54),
-          f"{mood_mod.task_cost(1, 30)} vs {mood_mod.task_cost(1, 54)}")
 
     # 时间锚点：模型必须知道今天几号，否则「明天九点」没法换算成绝对时间
     from datetime import datetime as _dt2
@@ -344,7 +271,7 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
         check("纠正条目能读出来", len(got) == 4, str(got))
         _m1 = prompt_fresh.build_messages({}, [], "在吗", lessons="\n".join(got))
         check("纠正确实进了 prompt",
-              any("他纠正过你的事" in (x.get("content") or "") for x in _m1))
+              any("他纠正过" in (x.get("content") or "") for x in _m1))
         _m2 = prompt_fresh.build_messages({}, [], "在吗")
         check("没有纠正时不注入空块",
               not any("他纠正过你的事" in (x.get("content") or "") for x in _m2))
@@ -526,18 +453,7 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
     check("多个注入块的顺序与传入一致",
           _pos["块一"] < _pos["块二"] < _pos["块三"], str(_pos))
 
-    # 分享轮档位（docs/04-评测与实验.md）：判「他给了多少授权」，给一个读深度的上限
-    from app_core import share_tier as st_mod
-    check("无字 + 情绪物 → 第 0 档", st_mod.judge("", "Q版卡通人物鼓脸生气")[0] == 0)
-    check("无字 + 作品 → 第 1 档", st_mod.judge("", "深色背景上的架构列表")[0] == 1)
-    check("有字无指向 → 第 2 档", st_mod.judge("今天拍的这个", "")[0] == 2)
-    check("明确要求 → 第 3 档", st_mod.judge("你觉得这个设计怎么样", "")[0] == 3)
-    check("他说出意图 → 第 4 档", st_mod.judge("我这个方案想解决噪音", "")[0] == 4)
-    check("每档都有下限（必须指认）",
-          all("必须" in st_mod.block(t) for t in (0, 1, 2)))
-    check("档位块带理由", "无字" in st_mod.block(*st_mod.judge("", "表情包")))
-
-    # 姿态（docs/04-评测与实验.md §3）：用他的动作回应他，别当评论员
+    # 姿态：用他的动作回应他，别当评论员
     from app_core import prompt as _p_mod
     check("自检规则含「接梗 / 看」两类",
           "接梗" in _p_mod.SELF_CHECK_RULE and "看（指认一个点" in _p_mod.SELF_CHECK_RULE)

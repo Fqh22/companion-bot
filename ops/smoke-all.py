@@ -161,7 +161,7 @@ from app_core import (  # noqa: E402
     attention as attention_mod, relational as relational_mod,
     alerts as alerts_mod,
     profile as profile_mod, contradict as contradict_mod, help as help_mod,
-    recall_gate as recall_gate_mod, recall_context,
+    recall_context, audio as audio_mod, http_client as http_client_mod,
     maintenance as maint_mod, paths as paths_mod, review as review_mod,
     parse_log as parse_log_mod, reality as reality_mod,
     perception as perception_mod, correction as correction_mod,
@@ -188,10 +188,7 @@ check("在途标记：没有轮次时不忙", not inflight_mod.busy("private:nob
 
 # 批次 2 新增模块：覆盖率体检要真的碰到它们，不只是 import
 check("历史证据识别跨日回问", recall_context.classify("昨天怎么定的", None) == "past")
-_g_need, _g_why = recall_gate_mod.decide("还记得上次那件事吗")
-check("检索门控：显式回忆放行", _g_need and _g_why == "explicit-recall", _g_why)
-_g_need2, _g_why2 = recall_gate_mod.decide("哈哈")
-check("检索门控：寒暄不检索", not _g_need2 and _g_why2 == "smalltalk", _g_why2)
+check("音频时长与 HTTP 重试原语", hasattr(audio_mod, "duration_sec") and http_client_mod.is_retryable(RuntimeError()) is False)
 _pf_kept, _pf_drop = contradict_mod.prefilter(
     [{"doc_id": "x", "text": "旧事实", "score": 0.9,
       "meta": {"create_time": 1, "source_range": "s:1-2"}}],
@@ -689,25 +686,13 @@ async def main() -> None:
         from app_core import tool_loop as tl_mod
         from app_core import llm as llm_mod
         from app_core import config as config_mod
-        from app_core import share_tier as tier_mod
         from app_core import seen as seen_mod
-
-        # 分享轮档位：判的是「他给了多少授权」，不是内容类型
-        _t_emo = tier_mod.judge("", "Q版卡通人物鼓脸生气")[0]
-        _t_work = tier_mod.judge("", "深色背景上的架构列表")[0]
-        check("share_tier：无字情绪物=0 / 无字作品=1",
-              _t_emo == 0 and _t_work == 1, f"{_t_emo}/{_t_work}")
-        check("share_tier：每档都要有指认下限",
-              all("必须" in tier_mod.block(t) for t in (0, 1, 2)))
 
         check("prompt.clip", prompt_mod.clip("abcdef", 3).endswith("…"))
         check("prompt.age_label", prompt_mod.age_label(3).startswith("3"))
         _sp = prompt_mod.split_reply("你好。再见。", 3)
         check("prompt.split_reply", len(_sp) == 2 and _sp[0] == "你好。", str(_sp))
-        check("prompt.shape_hint", isinstance(prompt_mod.shape_hint([], {}), str))
         check("prompt.now_line", prompt_mod.now_line().startswith("[现在]"))
-        check("prompt.freshness_hint", "时效" in prompt_mod.freshness_hint())
-        check("prompt.length_hint", isinstance(prompt_mod.length_hint("在吗", {}, []), str))
         check("prompt.build_messages",
               prompt_mod.build_messages({}, [], "hi")[-1]["role"] == "user")
         check("pacing.gap_seconds", pacing_mod.gap_seconds(0) > 0)

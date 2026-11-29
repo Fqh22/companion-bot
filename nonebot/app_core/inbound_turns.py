@@ -74,6 +74,7 @@ class _Session:
     batches: deque[_Batch] = field(default_factory=deque)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task | None = None
+    active_text: _Batch | None = None
 
 
 class InboundTurns(Generic[Key]):
@@ -83,8 +84,10 @@ class InboundTurns(Generic[Key]):
 
     def __init__(self, handler: Callable[[Key, Turn], Awaitable[None]], *,
                  text_gap: float = 2.0, media_gap: float = 1.5,
-                 media_only_gap: float | None = None, image_timeout: float = 8.0) -> None:
+                 media_only_gap: float | None = None, image_timeout: float = 8.0,
+                 on_text_supplement: Callable[[Key], bool] | None = None) -> None:
         self.handler = handler
+        self.on_text_supplement = on_text_supplement
         self.text_gap = max(0.0, min(10.0, text_gap))
         self.media_gap = max(0.0, min(10.0, media_gap))
         self.media_only_gap = (max(0.0, min(10.0, media_only_gap))
@@ -174,6 +177,13 @@ class InboundTurns(Generic[Key]):
             batch.image_sources[str(part.meta["event_id"])] = own_downloads
         if voice_loader is not None:
             batch.transcripts[id(part)] = asyncio.create_task(self._transcribe(voice_loader))
+        active = session.active_text
+        if (self.on_text_supplement and active and part.texts and not voice
+                and not downloads and not part.file and not batch.downloads
+                and not batch.has_file and not batch.voice
+                and (not reply_to or reply_to == active.reply_to)
+                and 0 <= received - active.last <= self.text_gap):
+            self.on_text_supplement(key)
         session.changed.set()
         if session.task is None:
             session.task = asyncio.create_task(self._drain(key, session))
@@ -192,8 +202,13 @@ class InboundTurns(Generic[Key]):
                     continue
                 batch = session.batches.popleft()
                 try:
-                    await self.handler(key, await batch.combine())
+                    combined = await batch.combine()
+                    if batch.has_text and not (batch.voice or batch.downloads or batch.has_file):
+                        session.active_text = batch
+                    await self.handler(key, combined)
                 except Exception:
                     log.exception("私聊批次处理失败")
+                finally:
+                    session.active_text = None
         finally:
             self._sessions.pop(key, None)

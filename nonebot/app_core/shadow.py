@@ -17,7 +17,6 @@ DATA = _paths.DATA
 POSITIVE_LOG = DATA / "shadow-positive.jsonl"
 GRAPH_LOG = DATA / "shadow-graph.jsonl"
 SECOND_LOG = DATA / "shadow-second.jsonl"
-GATE_LOG = DATA / "shadow-recall-gate.jsonl"
 
 # 「他接住了」的信号。宁窄勿宽：只在明显是笑/认同/继续追问时记。
 _POSITIVE = ("哈哈", "笑死", "太对了", "绝了", "确实是这样", "你说得对",
@@ -56,25 +55,6 @@ def record_positive(user_text: str, reply: str) -> None:
                            "reply": (reply or "")[:200]})
 
 
-def record_recall_gate(query: str, user_text: str, need: bool, why: str,
-                       recalled_n: int, mode: str = "shadow") -> None:
-    """记一次「这轮要不要回忆」的判断 + 实际召回条数。只写文件，不改回复。
-
-    判据刻意不用重合度那类代理指标（11-14 已被证伪）：要看的是端到端的
-    「判定不需要的轮次里，召回的记忆有没有被用上」，配合 memory_trace
-    的 injected 明细与重复告知率一起算，见 docs/04-评测与实验.md。
-    """
-    _append(GATE_LOG, {
-        "ts": time.time(),
-        "mode": mode,
-        "need": bool(need),
-        "why": why,
-        "q": (query or "")[:60],
-        "said": (user_text or "")[:80],
-        "recalled": int(recalled_n or 0),
-    })
-
-
 def record_second_recall(user_text: str, prev_text: str, rows: list[dict]) -> None:
     """记一次「用上一轮的话再召回，捞到了什么」。不改变本轮注入的记忆。"""
     _append(SECOND_LOG, {
@@ -84,20 +64,6 @@ def record_second_recall(user_text: str, prev_text: str, rows: list[dict]) -> No
         "got": [str(r.get("doc_id"))[:8] for r in (rows or [])][:3],
         "texts": [(r.get("text") or "")[:40] for r in (rows or [])][:3],
     })
-
-
-# ---------- 人格自学习影子（截止 2026-11-30） ----------
-PERSONA_LOG = DATA / "persona-drift.jsonl"
-
-
-def record_persona_drift(kind: str, detail: str, rid: str = "") -> None:
-    """记一条「如果允许它改人格，这轮会改什么」。只写文件，不改人格。
-
-    人格自学习现在只有影子：改人格等于改「它是谁」，没有审批与回滚前不真改。
-    截止 2026-11-30 看有没有值得改的模式，再决定做不做（docs/04）。
-    """
-    _append(PERSONA_LOG, {"ts": time.time(), "kind": kind,
-                          "detail": (detail or "")[:200], "rid": str(rid or "")[:8]})
 
 
 # ---------- 周汇总：把样本变成几句话 ----------

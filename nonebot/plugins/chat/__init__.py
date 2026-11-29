@@ -24,7 +24,7 @@ from app_core import asr, config, pacing
 from app_core import turn as turn_mod
 from app_core.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
 from app_core.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt
-from app_core.runner import run_private_turn, send_delivery, voice_reply_mode
+from app_core.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
 from app_core.files import (MAX_IMAGES, parse, remember_pending,
                             save_from_segment, save_image)
 from adapters.qq import to_inbound
@@ -200,6 +200,7 @@ async def _run_turn(sid: str, turn: turn_mod.Turn) -> None:
 
 
 _turns = InboundTurns(_run_turn,
+                     on_text_supplement=partial(request_supersede, platform="qq"),
                      text_gap=float(_SETTLE_CFG.get("text_settle_seconds", 2.4)),
                      media_gap=float(_SETTLE_CFG.get("media_settle_seconds", 1.5)),
                      media_only_gap=float(_SETTLE_CFG.get("media_only_settle_seconds", 4.5)))

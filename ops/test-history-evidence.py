@@ -90,6 +90,9 @@ async def main():
         await core._prepare_history_evidence(turn, None)
     check("影子开关不向回答注入历史原话", not turn.history_evidence_block)
     check("普通闲聊走快路径", not recall_context.classify("今天心情不错", None))
+    check("顺口陈述历史不自动查，明确回问仍能查",
+          not recall_context.classify("之前用过这个版本", None)
+          and recall_context.classify("之前用的哪个版本", None) == "past")
     await app.stop()
     return report()
 

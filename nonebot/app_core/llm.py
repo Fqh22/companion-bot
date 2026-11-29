@@ -13,21 +13,21 @@ import logging
 import time
 from pathlib import Path
 
+from app_core import http_client
 from app_core.kernel import keys
 from app_core.provider_routes import ModelRoute
 
-import aiosqlite
 import httpx
 
 log = logging.getLogger("qqbot.llm")
 
-# 这些状态码值得重试；其它 4xx 重试只是把同样的错误再犯三次
-RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
+RETRY_STATUS = set(http_client.RETRY_STATUS)
 LLM_RETRIES = 2
 
 _HTTP_TIMEOUT = None
 _http_client = None
 _http_cls = None
+
 
 def deepseek_key() -> str:
     """旧运维探针的凭证入口。"""
@@ -35,11 +35,7 @@ def deepseek_key() -> str:
 
 
 def _http():
-    """共享的 httpx 客户端：省掉每次请求的 TLS 握手（约 100-200ms）。
-
-    「httpx.AsyncClient 被换掉就重建」是为了让测试里的 MockTransport 生效：
-    测试会 patch 这个类，缓存必须跟着失效。
-    """
+    """共享的 httpx 客户端：保留模块级接口供 MockTransport 测试直接 patch。"""
     global _http_client, _http_cls, _HTTP_TIMEOUT
     if _HTTP_TIMEOUT is None:
         _HTTP_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
@@ -52,27 +48,9 @@ def _http():
     return _http_client
 
 
-def _is_429(err: Exception) -> bool:
-    """只数 429：RETRY_STATUS 里还有 408/425/500 等，不能混在一起算限流率。"""
-    return (isinstance(err, httpx.HTTPStatusError)
-            and err.response.status_code == 429)
-
-
-def _retryable(err: Exception) -> bool:
-    """能不能重试，看的是「再发一次有没有可能成功」。"""
-    if isinstance(err, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout,
-                        httpx.WriteError, httpx.PoolTimeout, httpx.RemoteProtocolError)):
-        return True
-    if isinstance(err, httpx.HTTPStatusError):
-        return err.response.status_code in RETRY_STATUS
-    return False
-
-
-def _err_text(err: Exception) -> str:
-    if isinstance(err, httpx.HTTPStatusError):
-        body = (err.response.text or "")[:200].replace("\n", " ")
-        return f"HTTP {err.response.status_code}: {body}"
-    return f"{type(err).__name__}: {err}"
+_is_429 = http_client.is_429
+_retryable = http_client.is_retryable
+_err_text = http_client.err_text
 
 
 class LLM:
@@ -318,17 +296,4 @@ class LLM:
     # ---------- 记账 ----------
     async def record_usage(self, model: str, usage: dict, latency_ms: int = 0,
                            purpose: str = "", retry_429: int = 0) -> None:
-        pt = int(usage.get("prompt_tokens") or 0)
-        ct = int(usage.get("completion_tokens") or 0)
-        if not (pt or ct):
-            return
-        # 缓存命中省的是真金白银，记下来才看得见效果
-        hit = int(usage.get("prompt_cache_hit_tokens") or 0)
-        miss = int(usage.get("prompt_cache_miss_tokens") or 0)
-        async with aiosqlite.connect(self.db, timeout=15) as db:
-            await db.execute(
-                "INSERT INTO usage(ts, model, prompt_tokens, completion_tokens, latency_ms,"
-                " cache_hit, cache_miss, purpose, retry_429)"
-                " VALUES (?,?,?,?,?,?,?,?,?)",
-                (time.time(), model, pt, ct, latency_ms, hit, miss, purpose, int(retry_429)))
-            await db.commit()
+        await http_client.record_usage(self.db, model, usage, latency_ms, purpose, retry_429)

@@ -17,7 +17,7 @@ from app_core.engine import InboundMessage, OutboundMessage
 from app_core.inbound_turns import InboundTurns
 from app_core.turn import Turn
 from app_core.round_timing import TurnTiming, current
-from app_core.runner import TurnRunner
+from app_core.runner import TurnRunner, request_supersede
 
 
 async def delivery():
@@ -444,10 +444,64 @@ async def inbound_voice():
           and not seen[-1].meta["voice"], seen[-1])
 
 
+async def supersede_on_arrival():
+    for protected in ("", "side_effect", "commit_start", "progress_sent", "unsaved"):
+        session = "supplement-" + protected
+        started, finish = asyncio.Event(), asyncio.Event()
+        stored, sent, states = [], [], []
+
+        class Engine:
+            core = SimpleNamespace()
+
+            async def handle(self, msg, on_sentence=None, **kwargs):
+                timing = current.get()
+                if msg.text == "补充前":
+                    if protected != "unsaved":
+                        stored.append(msg.text)
+                        timing.mark("inbound_saved")
+                    if protected and protected != "unsaved":
+                        timing.mark(protected)
+                    started.set()
+                    await finish.wait()
+                    return OutboundMessage(chunks=["第一条回复"])
+                return OutboundMessage(chunks=["接到补充：" + "|".join(stored) + "|" + msg.text])
+
+        class Channel:
+            forms = {"text"}
+
+            async def send_part(self, sid, part):
+                sent.append(part.content)
+                return True
+
+            async def typing(self, sid, on):
+                pass
+
+        async def handle(key, turn):
+            timing = TurnTiming("qq")
+            runner = TurnRunner(Engine(), Channel(), timing=timing)
+            await runner.run(InboundMessage(session=key, text="\n".join(turn.texts)))
+            states.append(timing.status)
+
+        queue = InboundTurns(handle, text_gap=0.2, on_text_supplement=request_supersede)
+        queue.QUICK_GAP = 0.001
+        task = queue.submit(session, Turn(texts=["补充前"]))
+        await asyncio.wait_for(started.wait(), 2)
+        queue.submit(session, Turn(texts=["后来补充"]))
+        finish.set()
+        await asyncio.wait_for(task, 3)
+        if not protected:
+            check("同平台补发能抢占，已存原话和补充只交给一次回复",
+                  states == ["superseded", "ok"] and sent == ["接到补充：补充前|后来补充"], (states, sent))
+        else:
+            check("保护已有进度、操作或尚未存档的原话：" + protected,
+                  states == ["ok", "ok"] and sent[0] == "第一条回复", (states, sent))
+
+
 async def main() -> int:
     await inbound_bursts()
     await inbound_voice()
     await inbound_images()
+    await supersede_on_arrival()
     await delivery()
     await lookups()
     await visible_reply()

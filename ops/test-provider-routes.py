@@ -13,7 +13,7 @@ bootstrap()
 
 import httpx
 from app_core import asr, config, llm, ocr, tts, web
-from app_core.provider_routes import DEEPSEEK_CHAT, chat_routes, service_route, validate_services
+from app_core.provider_routes import DEEPSEEK_CHAT, chat_routes, embedding_key_ref, service_route, validate_services
 
 
 async def main() -> int:
@@ -101,6 +101,12 @@ async def main() -> int:
                                        ("tts_deepseek", "speak"), ("speech_rewrite", "rewrite"))}
         validate_services(services)
         check("语音及 OCR 默认服务沿用原凭证", service_route("asr").key_ref == service_route("ocr").key_ref == "deepseek")
+        check("画图、模型搜索路径与认证头规范化",
+              service_route("image_gen").key_ref == "zhipu"
+              and service_route("search_model").api == DEEPSEEK_CHAT
+              and service_route("tts_breeze").auth == "xi-api-key"
+              and embedding_key_ref("siliconflow") == "siliconflow"
+              and embedding_key_ref("zhipu") == "zhipu")
         with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
                 config, "load", return_value={"provider_routes": services}), patch.object(
                 httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=transport, **kw)), patch.object(

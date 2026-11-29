@@ -31,17 +31,17 @@ from app_core.chat_turn_commit import CommitMixin
 # 新增一个 self.xxx、或 ChatCore 改名/删成员，ops/lint-plugins.py 会红。
 # 完整的一等上下文（TurnContext）没做——见 docs/04 §10。
 TURN_DEPS = {
-    "_affect_port", "_context_format", "_memory_port", "_recall_context", "_run_tools",
-    "_select_model_for_turn", "_style_mode", "_thinking_for", "build_messages", "caption_images",
+    "_affect_port", "_memory_port", "_recall_context", "_run_tools",
+    "_select_model_for_turn", "_thinking_for", "build_messages", "caption_images",
     "first_token_budget", "get_digest", "history", "history_max_chars", "image_history", "interpret_intent",
-    "history_evidence", "history_evidence_images", "last_user_ts", "max_tokens", "meme_allowed", "memory", "persist_inbound", "persona_for",
+    "history_evidence", "history_evidence_images", "last_user_ts", "max_tokens", "memory", "persist_inbound", "persona_for",
     "recalled_image", "save_image_references", "trailing_unanswered_images",
     "recall_query_items", "reply_deadline", "reply_min_tokens", "fallback_lines", "seg_max",
 }
 
 from app_core.chat_turn_base import (  # noqa: F401  兼容老调用方
     GEN_RESERVE, GENERATE, POST_WRITE, PREFETCH, READ_HISTORY, RENDER_SLOTS, SLOTS,
-    StageError, Slot, Turn, _PATH_TIMEOUT, _chat, _share_tier_on, _topic_overlap,
+    StageError, Slot, Turn, _PATH_TIMEOUT, _chat, _topic_overlap,
     log,
 )
 
@@ -199,6 +199,8 @@ class ChatTurnMixin(CommitMixin):
         if turn.stored and not turn.user_msg_id:
             turn.user_msg_id = await asyncio.shield(
                 self.persist_inbound(turn.session, turn.stored)) or 0
+        if timing and turn.user_msg_id:
+            timing.mark("inbound_saved")
 
         if image_sources and turn.user_msg_id:
             try:
@@ -303,6 +305,8 @@ class ChatTurnMixin(CommitMixin):
                 suggested=decision.control if decision else None,
                 expected_question=decision.question if decision else "")
             if turn.followup_control_reply:
+                if timing := current_timing.get():
+                    timing.mark("side_effect")
                 return
             context = "\n".join([text] + [
                 str(m.get("content") or "") for m in turn.history[-4:]])
@@ -316,6 +320,8 @@ class ChatTurnMixin(CommitMixin):
                                        quote_text=quoted, reply_to=reply_to,
                                        report=decision.report if decision else "",
                                        expected_question=decision.question if decision else "")
+            if any(res.values()) and (timing := current_timing.get()):
+                timing.mark("side_effect")
             if res.get("done"):
                 turn.prefetch.setdefault("followup", []).append(
                     (0, "他刚说这件事办完了，你已经记成完成——"
@@ -330,31 +336,13 @@ class ChatTurnMixin(CommitMixin):
         except Exception as e:
             log.warning("跟进回应入账失败：%s", e)
 
-    @staticmethod
-    def _recall_gate_mode() -> str:
-        try:
-            mode = str((config.load().get("memory") or {}).get(
-                "recall_gate", "off")).strip().lower()
-        except Exception:  # noqa: BLE001
-            mode = "off"
-        return mode if mode in ("shadow", "on") else "off"
-
     async def _prepare_vectors(self, turn: Turn, user_text: str) -> None:
         """算本轮向量并观察情绪。
 
         两条向量一次算完：本轮这句（判话题推进）+ 召回 query（含前几轮）。
         之前分两次串行 embed，同一个 provider 要握手两遍，白等一趟 HTTP。
         """
-        mode = self._recall_gate_mode() if turn.owner else "off"
-        need, why = True, "off"
-        if mode != "off":
-            from app_core import recall_gate
-
-            need, why = recall_gate.decide(
-                user_text, refers_previous=intent.refers_to_previous(user_text),
-                has_images=bool(turn.images))
-        turn.recall_gate = (mode, need, why)
-        turn.skip_recall = not turn.owner or (mode == "on" and not need)
+        turn.skip_recall = not turn.owner
         try:
             seconds = min(2.0, self._prep_left(turn))
             texts = [user_text] if user_text.strip() and not turn.skip_recall and seconds > 0 else []
@@ -383,27 +371,20 @@ class ChatTurnMixin(CommitMixin):
         turn.seg_max = self.seg_max(turn.m)
 
     async def _prepare_recall(self, turn: Turn, user_text: str) -> None:
-        """召回事实并记录本轮的候选注入与影子判断。"""
+        """召回事实并记录本轮的候选注入。"""
         _t_recall = time.perf_counter()
-        _gm, _need, _why = turn.recall_gate
-        if _gm != "off":
-            turn.memory_trace.append({"type": "gate", "need": _need, "why": _why})
         port = None
         try:
             port = self._memory_port() if turn.owner else None
             if port is not None:
-                if _gm == "on" and not _need:
-                    items = []
-                    log.info("[门控] 判不需要回忆（%s），本轮跳过 fact 召回", _why)
-                else:
-                    old_topic = (recall_context.classify(grounding.direct_words(user_text), None) == "past"
-                                 and len(recall_context.terms(user_text)) >= 2
-                                 and (config.load().get("context") or {}).get("history_evidence", "on")
-                                 in ("on", True))
-                    query, vector = ((user_text, turn.mvec) if old_topic else
-                                     (turn.query if turn.qv else user_text, turn.qv))
-                    items = await port.recall(query, ("fact",), 5, qv=vector,
-                                              trace=turn.memory_trace)
+                old_topic = (recall_context.classify(grounding.direct_words(user_text), None) == "past"
+                             and len(recall_context.terms(user_text)) >= 2
+                             and (config.load().get("context") or {}).get("history_evidence", "on")
+                             in ("on", True))
+                query, vector = ((user_text, turn.mvec) if old_topic else
+                                 (turn.query if turn.qv else user_text, turn.qv))
+                items = await port.recall(query, ("fact",), 5, qv=vector,
+                                          trace=turn.memory_trace)
                 turn.memories = [{
                     "doc_id": i.ref,
                     "text": i.text,
@@ -418,9 +399,6 @@ class ChatTurnMixin(CommitMixin):
                     "source_range": (i.payload or {}).get("source_range") or "",
                 } for i in items]
             else:
-                # 旧路径已删除：port 是唯一入口。为 None 只可能是配置关掉了契约
-                # （chat.memory_port=false），这时给空记忆 + 告警——
-                # 而不是悄悄走一条行为不同的老路（type 字段缺失、洞察会和事实混渲染）。
                 turn.memories = []
                 if turn.owner:
                     log.warning("记忆契约不可用（chat.memory_port=false），本轮无记忆")
@@ -429,12 +407,8 @@ class ChatTurnMixin(CommitMixin):
         except Exception as e:  # noqa: BLE001
             log.debug("召回失败（%s），本轮无记忆", e)
             turn.memories = []
-        # 本轮注入的洞察：用户下一句否定时要知道标掉哪几条
         turn.injected_insights = [m.get("doc_id") for m in (turn.memories or [])
                                   if m.get("type") == "insight" and m.get("doc_id")]
-        # P4：这一轮读了什么，落一条轨迹，/trace 可查。
-        # 轨迹由 recall 直接追加进 turn.memory_trace——port 是共享单例，
-        # 不能再当「上一轮读了什么」的状态容器，否则并发轮次会互相覆盖。
         if turn.owner and port is not None:
             try:
                 import json as _json
@@ -448,12 +422,8 @@ class ChatTurnMixin(CommitMixin):
                         "session": turn.session,
                         "query": (turn.query or "")[:80],
                         "ids": [m.get("doc_id") for m in turn.memories],
-                        # 注入明细：评测要回答「注入的是哪条、多旧、原文是什么」，
-                        # 只记 ids 不够——召回了错的看不出来。
                         "injected": [{"id": m.get("doc_id"),
                                       "score": m.get("score"),
-                                      # 非 active 已在 _docs_by_ids 被过滤，
-                                      # 能进 prompt 的一定没被软删。
                                       "deleted": False,
                                       "age_days": m.get("age_days"),
                                       "text": (m.get("text") or "")[:120]}
@@ -464,14 +434,6 @@ class ChatTurnMixin(CommitMixin):
                     }, ensure_ascii=False) + "\n")
             except Exception:  # noqa: BLE001
                 pass
-        # 门控影子：判断 + 实际召回条数成对落盘，事后才能算「判不需要的轮次
-        # 里，召回到底有没有被用上」。默认 off 时连这段都不进。
-        if _gm in ("shadow", "on") and turn.owner:
-            try:
-                shadow.record_recall_gate(turn.query, user_text, _need, _why,
-                                          len(turn.memories or []), _gm)
-            except Exception as e:  # noqa: BLE001
-                log.debug("门控影子失败：%s", e)
     async def _prepare_history_evidence(self, turn: Turn, reply_to: str | None) -> None:
         if not turn.owner:
             return
@@ -570,50 +532,8 @@ class ChatTurnMixin(CommitMixin):
         for _k in ("weather", "search", "followup"):
             for _o, _v in turn.prefetch.get(_k) or ():
                 turn.set_slot(_k, _v, _o)
-        # 这一轮怎么说：长度 / 形式 / 图片 / 时效 / 纠正 合成**一条**消息。
-        # 合并的原因：原来五条 system 消息会互相打架（allow_short 就是打过的补丁），
-        # 现在冲突规则集中在一个函数里，可测、只需查一处。
-        if self._style_mode() != "model":
-            try:
-                recent_lens = [len(h.get("content") or "") for h in turn.history
-                               if h.get("role") == "assistant"][-3:]
-                _user_lens = [len(h.get("content") or "") for h in turn.history
-                              if h.get("role") == "user"][-3:]
-                block = prompt_mod.style_block(
-                    turn.user_text, turn.history, turn.m, recent_lens,
-                    burst=turn.user_text.count("\n") + 1,
-                    images=len(turn.images) if turn.images else 0,
-                    recent_user_lens=_user_lens)
-                if block:
-                    turn.set_slot("style", block)
-            except Exception as e:  # noqa: BLE001
-                log.debug("风格块生成失败：%s", e)
-        else:
-            try:
-                recent_lens = [len(h.get("content") or "") for h in turn.history
-                               if h.get("role") == "assistant"][-3:]
-                nudge = prompt_mod.model_nudge(
-                    turn.user_text, turn.history, recent_lens,
-                    images=len(turn.images) if turn.images else 0,
-                    meme_ok=bool(turn.owner and self.meme_allowed(turn.m)))
-                if nudge:
-                    turn.set_slot("style", nudge)
-            except Exception as e:  # noqa: BLE001
-                log.debug("model_nudge 失败：%s", e)
 
-        # 他发表情/贴图/纯图时，优先用表情回应：文字接不住一张梗图。
-        # 只在 reaction 轮加，正经问题不加，避免每轮都想发表情。
-        try:
-            _fix = bool(turn.images) and prompt_mod.image_mode(turn.user_text) == "fix"
-            if prompt_mod.is_reaction_turn(turn.user_text, len(turn.images or []), _fix):
-                turn.set_slot("reaction",
-                              "（他发的是表情/贴图，不是题目：可以先用 meme_send 回一个，"
-                              "再配一句很短的话；别分析画面。）")
-        except Exception as e:  # noqa: BLE001
-            log.debug("表情回应提示失败：%s", e)
-
-        # 当前轮就能"看见"图：图注原本只在事后补进历史，等于这一轮模型只看到
-        # 「附了 1 张图」，问「这是什么」时答不出来。这里先给一次图注，再进 prompt。
+        # 当前轮就能"看见"图：先给一次图注，再进 prompt。
         _cap = ""
         if turn.images:
             turn.calls["caption"] = turn.calls.get("caption", 0) + 1
@@ -631,20 +551,6 @@ class ChatTurnMixin(CommitMixin):
                     turn.caption_text = _cap
             except Exception as e:  # noqa: BLE001
                 log.debug("当前轮图注失败：%s", e)
-
-        # 分享轮档位：判「他给了多少授权」，给一个读深度的上限。
-        # 求助图不判档——那是「帮我看这个」，该分析就分析。
-        try:
-            if turn.owner and _share_tier_on():
-                from app_core import share_tier
-
-                _is_fix = bool(turn.images) and prompt_mod.image_mode(turn.user_text) == "fix"
-                if not _is_fix:
-                    _tier, _why = share_tier.judge(turn.user_text, _cap)
-                    turn.share_tier = _tier
-                    turn.set_slot("share", share_tier.block(_tier, _why))
-        except Exception as e:  # noqa: BLE001
-            log.debug("分享档位判定失败：%s", e)
 
         # 此刻：他最近在聊什么、还挂着什么、情绪如何——状态，不是事实。
         try:
@@ -691,8 +597,6 @@ class ChatTurnMixin(CommitMixin):
                                         lessons=turn.lessons, open_items=turn.open_items,
                                         profile=turn.profile_block,
                                         persona=self.persona_for(turn.session),
-                                        style_mode=self._style_mode(),
-                                        context_format=self._context_format(),
                                         gap_hours=turn.gap)
         if turn.prior_images:
             candidates = [
@@ -726,14 +630,9 @@ class ChatTurnMixin(CommitMixin):
     async def _turn_generate(self, turn: Turn, on_sentence) -> None:
         """调模型（含流式、重试、降级），产出 turn.text / buffer / sent_parts。"""
         turn.stage = GENERATE
-        _model_first = self._style_mode() == "model"
 
         async def sink(delta: str) -> None:
-            """流式增量 → 攒够一句就交给 on_sentence 发出去。
-
-            疑似的「结尾建议」先扣住：等下一句到了说明它不是结尾，再补发；
-            一直没下一句，就说明它真是结尾 —— 丢掉（这条实测模型改不掉，只能事后剪）。
-            """
+            """流式增量 → 攒够一句就交给 on_sentence 发出去。"""
             turn.streamed = True
             if not turn.first_token_at:
                 turn.first_token_at = time.perf_counter()
@@ -744,8 +643,6 @@ class ChatTurnMixin(CommitMixin):
             if not getattr(turn, "_sc_done", False):
                 _tag, _body = self_check_mod.parse(turn.buffer)
                 if _tag:
-                    # 标签完整（读到「来源=」）就立刻剥，不等换行——
-                    # 模型经常用空格而不是换行分隔，等换行会把标签当正文发出去。
                     turn.self_check = _tag
                     turn.buffer = _body
                     turn._sc_done = True
@@ -758,33 +655,19 @@ class ChatTurnMixin(CommitMixin):
             if cut >= 0:
                 chunk, turn.buffer = turn.buffer[:cut + 1], turn.buffer[cut + 1:]
                 for part in split_reply(chunk, turn.seg_max):
-                    # 兜底：不管前面剥没剥，发送前再剥一次（幂等，正文里不会有 [自检]）
                     _p_tag, part = self_check_mod.parse(part)
                     if _p_tag and not turn.self_check:
                         turn.self_check = _p_tag
-                    if not _model_first:
-                        part = prompt_mod.soften_tone(part)  # 去掉「哈哈哈」这类轻浮语气
                     if not part.strip():
                         continue
                     if self_check_mod.is_meta(part):
                         log.warning("[chat] 丢弃元叙述片段：%s", part[:60])
                         turn.meta_leak = True
                         continue
-                    if turn.held:
-                        if await on_sentence(turn.held):
-                            turn.sent_parts.append(turn.held)
-                        else:
-                            turn.failed_parts.append(turn.held)
-                        turn.held = ""
-                    # 规则模式才扣结尾建议；model 模式让模型自己决定
-                    if not _model_first and not prompt_mod.wants_advice(turn.user_text) \
-                            and prompt_mod.is_advice_sentence(part):
-                        turn.held = part
+                    if await on_sentence(part):
+                        turn.sent_parts.append(part)
                     else:
-                        if await on_sentence(part):
-                            turn.sent_parts.append(part)
-                        else:
-                            turn.failed_parts.append(part)
+                        turn.failed_parts.append(part)
 
         turn.img_budget = max(self.max_tokens, self.reply_min_tokens)
         sel_model, sel_route, turn.think = self._select_model_for_turn(turn)

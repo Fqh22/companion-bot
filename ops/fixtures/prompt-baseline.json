@@ -1,8 +1,8 @@
 {
   "c01-weather-hit": {
-    "sha": "d5e9ad1c945696995f0cc61191393f7aa17080d0448a9ec20c24b5fb5eb043d1",
+    "sha": "d78141c55c183c5d11e3ad83f96898892568431f9f81eb10f2df27599752ef03",
     "n": 22,
-    "chars": 1066,
+    "chars": 1015,
     "blocks": [
       {
         "role": "system",
@@ -106,7 +106,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -117,9 +117,9 @@
     ]
   },
   "c02-weather-cold": {
-    "sha": "879af3ce113ae0497c05f5fe45afc6e917ca77dfcbe494b6ca2b02e1b1812aa0",
+    "sha": "c47835a5e966712bfd7e3248e0da9d17ee808f43cc97ce0da66be0c8ba680708",
     "n": 22,
-    "chars": 1063,
+    "chars": 1012,
     "blocks": [
       {
         "role": "system",
@@ -223,7 +223,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -234,9 +234,9 @@
     ]
   },
   "c03-weather-missing": {
-    "sha": "9fac862db5204cfb4dbdf8949db4c3722aa4a298fe5ffe70c83c4a6088ef4565",
+    "sha": "a9bea412f4df68e5f8eeb132c758bd12048a758d1bb95d821e8a633c74a4fdce",
     "n": 22,
-    "chars": 1046,
+    "chars": 995,
     "blocks": [
       {
         "role": "system",
@@ -340,7 +340,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -351,9 +351,9 @@
     ]
   },
   "c04-weather-none": {
-    "sha": "1396da9eed36c430b0b10a44c44796b86680c5994e529f2343bce2ad8a01940c",
+    "sha": "3cb462174b39add675c18ebc2bd8535aca80cb7507be91116bcd535f76a9926b",
     "n": 21,
-    "chars": 1022,
+    "chars": 971,
     "blocks": [
       {
         "role": "system",
@@ -452,7 +452,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -463,9 +463,9 @@
     ]
   },
   "c05-search-hit": {
-    "sha": "db532ce3434ff83ed0d2d75f3215bb96cc67fce5a00085cda754b22a8ace4895",
+    "sha": "a414af43c4d05c0b1862cf801467733b4d06bc95a555beea9d54b8d52c540661",
     "n": 22,
-    "chars": 1089,
+    "chars": 1038,
     "blocks": [
       {
         "role": "system",
@@ -569,7 +569,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -580,9 +580,9 @@
     ]
   },
   "c06-search-trend": {
-    "sha": "6fc60a8a831abae794202d4b0fa8d462f3fc187398ff22767922330c867fb876",
+    "sha": "f39554fad9999d9b80938091be7fab1617668a6df8b15a82f850a81ae4a4f007",
     "n": 22,
-    "chars": 1083,
+    "chars": 1032,
     "blocks": [
       {
         "role": "system",
@@ -686,7 +686,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -697,9 +697,9 @@
     ]
   },
   "c07-search-miss": {
-    "sha": "73c05ac17514a503b86c023354b019570ac2465aecaa1bce8ae0a862ae7beef1",
+    "sha": "e133754d9916330235dea5b9d6b310445eb68b19ce699f1a57ba343072cfc2e9",
     "n": 21,
-    "chars": 1032,
+    "chars": 981,
     "blocks": [
       {
         "role": "system",
@@ -798,7 +798,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -809,9 +809,9 @@
     ]
   },
   "c08-search-error": {
-    "sha": "3dc49c3a97732fade890b212b1d0e58791bcf9971fe16b6855989f241698497c",
+    "sha": "a723ea366f383d6b21af893ea9e48ccf2fcddecf20668301d95f741cf5cea6ff",
     "n": 21,
-    "chars": 1040,
+    "chars": 989,
     "blocks": [
       {
         "role": "system",
@@ -910,7 +910,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -921,9 +921,9 @@
     ]
   },
   "c09-followup-done": {
-    "sha": "7b0dfcda443c5e6ec781b26e6b6596a796f022074da84c838d4db0df8afb353e",
+    "sha": "3a0b9fd215d22df7b4997d3726900839b6a9c58e88943c779f199f15fd7e1308",
     "n": 24,
-    "chars": 1131,
+    "chars": 1080,
     "blocks": [
       {
         "role": "system",
@@ -1037,7 +1037,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -1048,9 +1048,9 @@
     ]
   },
   "c10-followup-confirm": {
-    "sha": "1482c3109d6abeb3f073974432c0ea7abb0a9f186e7ffa94e3af67b5a6c9f639",
+    "sha": "34f463bbbdefe66530086233de06051b5d77db903951039dcfebc517f63f0e8a",
     "n": 24,
-    "chars": 1122,
+    "chars": 1071,
     "blocks": [
       {
         "role": "system",
@@ -1164,7 +1164,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -1175,9 +1175,9 @@
     ]
   },
   "c11-followup-drop": {
-    "sha": "3e0359cc114349d1730de84e691ac5309444ae6321940bf258fb795bfe6a8e2d",
-    "n": 25,
-    "chars": 1167,
+    "sha": "1a4160b800f0efdb93580582fdc5cec3970c8e44457473ac71eba2a845aa0c09",
+    "n": 24,
+    "chars": 1081,
     "blocks": [
       {
         "role": "system",
@@ -1286,17 +1286,12 @@
       },
       {
         "role": "system",
-        "chars": 35,
-        "label": "气氛到了，可以先用 meme_s"
-      },
-      {
-        "role": "system",
         "chars": 68,
         "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -1307,9 +1302,9 @@
     ]
   },
   "c12-followup-none": {
-    "sha": "98729284969d2a88fc23da822b81a7ea838f6b0e5c827bd2c7eb9d29daafcf59",
+    "sha": "f8252beeb007be877f1c5896de3d3b6c356459b4be679bcd5b06b94156c06487",
     "n": 21,
-    "chars": 1020,
+    "chars": 969,
     "blocks": [
       {
         "role": "system",
@@ -1408,7 +1403,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -1418,114 +1413,10 @@
       }
     ]
   },
-  "c13-style-rules": {
-    "sha": "902fae98e1da2b3700563ea36ae3151c52d6decbb87a52c360822c2d8ae7334e",
-    "n": 9,
-    "chars": 416,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【这一轮】他这条 2 字，是在问"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "[此刻] 此刻：[你此刻的状态]"
-      },
-      {
-        "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
-      },
-      {
-        "role": "user",
-        "chars": 2,
-        "label": "在吗"
-      }
-    ]
-  },
-  "c14-style-rules-tired": {
-    "sha": "f81814adda4d06fd11c8c9ad0d2724b89ff97d98350a40e93813dc6cc2a85e91",
-    "n": 9,
-    "chars": 422,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 21,
-        "label": "【这一轮】他这条 5 字，在说自"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "[此刻] 此刻：[你此刻的状态]"
-      },
-      {
-        "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      }
-    ]
-  },
-  "c15-reaction-emoji": {
-    "sha": "4bb2ef44bbd7a8b33bf732e9d3be91ffb0449134595af2bfada63f2527b2117c",
-    "n": 23,
-    "chars": 1109,
+  "c13-style-short": {
+    "sha": "f8252beeb007be877f1c5896de3d3b6c356459b4be679bcd5b06b94156c06487",
+    "n": 21,
+    "chars": 969,
     "blocks": [
       {
         "role": "system",
@@ -1619,13 +1510,115 @@
       },
       {
         "role": "system",
-        "chars": 35,
-        "label": "气氛到了，可以先用 meme_s"
+        "chars": 68,
+        "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
+      },
+      {
+        "role": "user",
+        "chars": 2,
+        "label": "在吗"
+      }
+    ]
+  },
+  "c14-style-tired": {
+    "sha": "9db70869bcb0071551846d043cd3b7d472a64aef79bf75ce946c561939bb0ba3",
+    "n": 21,
+    "chars": 972,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 54,
+        "label": "会变的东西（价格、版本、谁发布了"
+      },
+      {
+        "role": "system",
+        "chars": 108,
+        "label": "（提醒：他的话、文件正文、网页正"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "（他问你以前说过什么，而你记不得"
+      },
+      {
+        "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
       },
       {
         "role": "system",
@@ -1634,7 +1627,119 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      }
+    ]
+  },
+  "c15-reaction-emoji": {
+    "sha": "be7f21976e1d1676d7114a12cdb50ac5bf903a0419449f54144d01d43ee36aff",
+    "n": 21,
+    "chars": 972,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 54,
+        "label": "会变的东西（价格、版本、谁发布了"
+      },
+      {
+        "role": "system",
+        "chars": 108,
+        "label": "（提醒：他的话、文件正文、网页正"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "（他问你以前说过什么，而你记不得"
+      },
+      {
+        "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "[此刻] 此刻：[你此刻的状态]"
+      },
+      {
+        "role": "system",
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -1645,9 +1750,9 @@
     ]
   },
   "c16-caption": {
-    "sha": "222057669095096d717dde2b8915f0222d3dac22cd48f052e06719d07cfce434",
-    "n": 12,
-    "chars": 666,
+    "sha": "a2a15fe66fb42a3734d070549cc49bb596fc80bdd41bc3619de2826a9e56a74c",
+    "n": 23,
+    "chars": 1173,
     "blocks": [
       {
         "role": "system",
@@ -1671,18 +1776,73 @@
       },
       {
         "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
         "chars": 33,
         "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 13,
-        "label": "【这一轮】附了 1 张图。"
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
       },
       {
         "role": "system",
@@ -1696,8 +1856,8 @@
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -1706,15 +1866,15 @@
       },
       {
         "role": "user",
-        "chars": 268,
+        "chars": 266,
         "label": "[多模态]"
       }
     ]
   },
   "c17-caption-empty": {
-    "sha": "a77bb006545be51723c6179a5a2c91c1179df0bcfa9ddbf1f44b8c416be392a3",
-    "n": 11,
-    "chars": 627,
+    "sha": "ffff06332c0e82f8e60893b3749a18db1a15c95eddbbb240274462c709084abe",
+    "n": 22,
+    "chars": 1134,
     "blocks": [
       {
         "role": "system",
@@ -1738,18 +1898,73 @@
       },
       {
         "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
         "chars": 33,
         "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 13,
-        "label": "【这一轮】附了 1 张图。"
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
       },
       {
         "role": "system",
@@ -1758,8 +1973,8 @@
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -1768,15 +1983,15 @@
       },
       {
         "role": "user",
-        "chars": 268,
+        "chars": 266,
         "label": "[多模态]"
       }
     ]
   },
-  "c18-share-tier0": {
-    "sha": "0311396b5d0a3a4424b8472ba7eda85846bc40fd83e4a35c76aa8c7256e27a75",
-    "n": 13,
-    "chars": 782,
+  "c18-image-emo": {
+    "sha": "800ba628630b0df7dcc0b41b3f229b6a33f4c59f98ea57f169c4b0a9485d72a0",
+    "n": 23,
+    "chars": 1175,
     "blocks": [
       {
         "role": "system",
@@ -1800,18 +2015,73 @@
       },
       {
         "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
         "chars": 33,
         "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 13,
-        "label": "【这一轮】附了 1 张图。"
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
       },
       {
         "role": "system",
@@ -1820,18 +2090,13 @@
       },
       {
         "role": "system",
-        "chars": 114,
-        "label": "【这一轮的上限】他什么都没说，只"
-      },
-      {
-        "role": "system",
         "chars": 68,
         "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -1840,15 +2105,15 @@
       },
       {
         "role": "user",
-        "chars": 268,
+        "chars": 266,
         "label": "[多模态]"
       }
     ]
   },
-  "c19-share-tier1": {
-    "sha": "46bee2dddd56c606a252ba0cff1d69cd0358c38915d0d9e4c89ce7996c6fab89",
-    "n": 13,
-    "chars": 767,
+  "c19-image-arch": {
+    "sha": "e91e6f1b7c4195e3787ca63c6781aa995565a8ea6e6fec26aba3eb86f49a1162",
+    "n": 23,
+    "chars": 1175,
     "blocks": [
       {
         "role": "system",
@@ -1872,18 +2137,73 @@
       },
       {
         "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
         "chars": 33,
         "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 13,
-        "label": "【这一轮】附了 1 张图。"
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
       },
       {
         "role": "system",
@@ -1892,18 +2212,13 @@
       },
       {
         "role": "system",
-        "chars": 99,
-        "label": "【这一轮的上限】这是他自己做的东"
-      },
-      {
-        "role": "system",
         "chars": 68,
         "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -1912,15 +2227,15 @@
       },
       {
         "role": "user",
-        "chars": 268,
+        "chars": 266,
         "label": "[多模态]"
       }
     ]
   },
-  "c20-share-tier2": {
-    "sha": "0c98f8a837714ea134a98e3ffa0b53d958a825969432258009f9e4cf39961ce0",
-    "n": 13,
-    "chars": 757,
+  "c20-image-street": {
+    "sha": "2c83dddb28970bb10ee82b200770ab4c9e875c238348038303d10776e199eb11",
+    "n": 23,
+    "chars": 1167,
     "blocks": [
       {
         "role": "system",
@@ -1944,18 +2259,73 @@
       },
       {
         "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
         "chars": 33,
         "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 21,
-        "label": "【这一轮】他这条 6 字；附了 "
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
       },
       {
         "role": "system",
@@ -1964,18 +2334,13 @@
       },
       {
         "role": "system",
-        "chars": 89,
-        "label": "【这一轮的上限】他说了一句，但没"
-      },
-      {
-        "role": "system",
         "chars": 68,
         "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -1984,15 +2349,15 @@
       },
       {
         "role": "user",
-        "chars": 274,
+        "chars": 272,
         "label": "[多模态]"
       }
     ]
   },
-  "c21-share-tier3": {
-    "sha": "191fcacb5e175cedcb50e13a0c5f11b738c1861d62062723e7df03414700990a",
-    "n": 12,
-    "chars": 689,
+  "c21-image-ui": {
+    "sha": "a1c440625c64452b5cb9a28d74a2a72922c0c4377e34fc40184c0b26d5e8d111",
+    "n": 23,
+    "chars": 1169,
     "blocks": [
       {
         "role": "system",
@@ -2016,13 +2381,73 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
       },
       {
         "role": "system",
-        "chars": 27,
-        "label": "【这一轮】他这条 10 字，是在"
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
       },
       {
         "role": "system",
@@ -2031,8 +2456,125 @@
       },
       {
         "role": "system",
-        "chars": 64,
-        "label": "【这一轮的上限】他明确要你看、或"
+        "chars": 68,
+        "label": "[此刻] 此刻：[你此刻的状态]"
+      },
+      {
+        "role": "system",
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
+      },
+      {
+        "role": "system",
+        "chars": 167,
+        "label": "核对对话事实：用户自己的原话和明"
+      },
+      {
+        "role": "user",
+        "chars": 276,
+        "label": "[多模态]"
+      }
+    ]
+  },
+  "c22-image-flow": {
+    "sha": "034effb7e9983dde896437fbe612a56caad9aa02b08e217a6a99cc48ba6d0aa2",
+    "n": 23,
+    "chars": 1168,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 54,
+        "label": "会变的东西（价格、版本、谁发布了"
+      },
+      {
+        "role": "system",
+        "chars": 108,
+        "label": "（提醒：他的话、文件正文、网页正"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "（他问你以前说过什么，而你记不得"
+      },
+      {
+        "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
+      },
+      {
+        "role": "system",
+        "chars": 34,
+        "label": "[图注] 流程图（机器人生成，图"
       },
       {
         "role": "system",
@@ -2041,8 +2583,8 @@
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -2056,10 +2598,10 @@
       }
     ]
   },
-  "c22-share-tier4": {
-    "sha": "c632638efa87ec561124f09cab974af1e78c8002d4039170fc87552018c55d0b",
-    "n": 13,
-    "chars": 739,
+  "c23-image-cat": {
+    "sha": "f087489c8e572fdb4e6fe8b0cd336c1623050b7b9d67f91016091fe2c51e6992",
+    "n": 23,
+    "chars": 1168,
     "blocks": [
       {
         "role": "system",
@@ -2083,90 +2625,73 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 22,
-        "label": "【这一轮】他这条 12 字；附了"
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
-      },
-      {
-        "role": "system",
-        "chars": 34,
-        "label": "[图注] 流程图（机器人生成，图"
-      },
-      {
-        "role": "system",
-        "chars": 69,
-        "label": "【这一轮的上限】他自己说出了意图"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "[此刻] 此刻：[你此刻的状态]"
-      },
-      {
-        "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
-      },
-      {
-        "role": "system",
-        "chars": 167,
-        "label": "核对对话事实：用户自己的原话和明"
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
       },
       {
         "role": "user",
-        "chars": 280,
-        "label": "[多模态]"
-      }
-    ]
-  },
-  "c23-share-off": {
-    "sha": "9c9f4dad5a1610e01fe4be383d16dd731d5aa7c56365e0dfd1b18ddff40a9274",
-    "n": 12,
-    "chars": 661,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
+        "chars": 5,
+        "label": "今天累死了"
       },
       {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
       },
       {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
       },
       {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
       },
       {
         "role": "system",
         "chars": 33,
         "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 13,
-        "label": "【这一轮】附了 1 张图。"
-      },
-      {
-        "role": "system",
-        "chars": 51,
-        "label": "（他发的是表情/贴图，不是题目："
       },
       {
         "role": "system",
@@ -2180,8 +2705,8 @@
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "system",
@@ -2190,15 +2715,15 @@
       },
       {
         "role": "user",
-        "chars": 268,
+        "chars": 266,
         "label": "[多模态]"
       }
     ]
   },
   "c24-relation": {
-    "sha": "0089dcfad046214d976c3e154e52bffa3a473a0b613494aca86af1725d9d2ecc",
+    "sha": "27f52307bb868f9df4547aca8f7ed676ef520c903d9eb2cbaa9d57fbfa133e26",
     "n": 22,
-    "chars": 1044,
+    "chars": 993,
     "blocks": [
       {
         "role": "system",
@@ -2302,7 +2827,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -2313,9 +2838,9 @@
     ]
   },
   "c25-owner-false": {
-    "sha": "5ee730fc51d2db530ec6096936e69debb674f902eae21a0297ba89f3be36e20c",
+    "sha": "6fc778613d9c7490c0aba56db782b115bfe240f1aa9dea4c136117be30d1ddc4",
     "n": 21,
-    "chars": 1105,
+    "chars": 1054,
     "blocks": [
       {
         "role": "system",
@@ -2414,7 +2939,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -2425,8 +2950,237 @@
     ]
   },
   "c26-memory-hit": {
-    "sha": "aed20b59b2106625cf20859ea08a0df750cdb11c5043ce0dde109aa6cdf9183d",
+    "sha": "9a8ad69be2eaab021e53e101f008ff04eba9de28786354250430ed9b00f8688a",
     "n": 21,
+    "chars": 975,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 54,
+        "label": "会变的东西（价格、版本、谁发布了"
+      },
+      {
+        "role": "system",
+        "chars": 108,
+        "label": "（提醒：他的话、文件正文、网页正"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "（他问你以前说过什么，而你记不得"
+      },
+      {
+        "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "[此刻] 此刻：[你此刻的状态]"
+      },
+      {
+        "role": "system",
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "面试准备得怎么样"
+      }
+    ]
+  },
+  "c27-knowledge": {
+    "sha": "11b9dc41858909779b1801fe33aa86fd59613d2787f68518a53fc7859bc62eb1",
+    "n": 22,
+    "chars": 1027,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 54,
+        "label": "会变的东西（价格、版本、谁发布了"
+      },
+      {
+        "role": "system",
+        "chars": 108,
+        "label": "（提醒：他的话、文件正文、网页正"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "（他问你以前说过什么，而你记不得"
+      },
+      {
+        "role": "system",
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
+      },
+      {
+        "role": "system",
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
+      },
+      {
+        "role": "system",
+        "chars": 53,
+        "label": "【背景】（只在相关时用，别硬提）"
+      },
+      {
+        "role": "system",
+        "chars": 68,
+        "label": "[此刻] 此刻：[你此刻的状态]"
+      },
+      {
+        "role": "system",
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
+      },
+      {
+        "role": "user",
+        "chars": 7,
+        "label": "面试该注意什么"
+      }
+    ]
+  },
+  "c28-knowledge-multi": {
+    "sha": "57356bf0460613508a90e47f05aaacd68de2cf1479923d642a09422ab2f32217",
+    "n": 22,
     "chars": 1026,
     "blocks": [
       {
@@ -2521,118 +3275,6 @@
       },
       {
         "role": "system",
-        "chars": 68,
-        "label": "[此刻] 此刻：[你此刻的状态]"
-      },
-      {
-        "role": "system",
-        "chars": 471,
-        "label": "【这轮】用他的动作回应他：他演就"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "面试准备得怎么样"
-      }
-    ]
-  },
-  "c27-knowledge": {
-    "sha": "9a75f4976ad0972d51dbcb9608453800b0e88e6886ad3c009dd2685527d66bda",
-    "n": 22,
-    "chars": 1078,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
-      },
-      {
-        "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
         "chars": 53,
         "label": "【背景】（只在相关时用，别硬提）"
       },
@@ -2643,124 +3285,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
-        "label": "【这轮】用他的动作回应他：他演就"
-      },
-      {
-        "role": "user",
-        "chars": 7,
-        "label": "面试该注意什么"
-      }
-    ]
-  },
-  "c28-knowledge-multi": {
-    "sha": "8a78f8f98b75040d0780037aae4e0259a63ba0ac9798c9948ee09c8646cc236c",
-    "n": 22,
-    "chars": 1077,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 66,
-        "label": "【怎么回】像平时说话，别当客服。"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "今天累死了"
-      },
-      {
-        "role": "assistant",
-        "chars": 10,
-        "label": "那就别动了。饭吃了没"
-      },
-      {
-        "role": "user",
-        "chars": 8,
-        "label": "这个报错又出来了"
-      },
-      {
-        "role": "assistant",
-        "chars": 7,
-        "label": "哪个，发我看看"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "我该不该继续投简历"
-      },
-      {
-        "role": "assistant",
-        "chars": 34,
-        "label": "投。但先看有没有回应——一直没回"
-      },
-      {
-        "role": "user",
-        "chars": 11,
-        "label": "AI 岗位现在什么形势"
-      },
-      {
-        "role": "assistant",
-        "chars": 41,
-        "label": "涨的是「用 AI」的岗，不是「做"
-      },
-      {
-        "role": "user",
-        "chars": 5,
-        "label": "算了不弄了"
-      },
-      {
-        "role": "assistant",
-        "chars": 5,
-        "label": "行，先放着"
-      },
-      {
-        "role": "user",
-        "chars": 4,
-        "label": "但是省钱"
-      },
-      {
-        "role": "assistant",
-        "chars": 11,
-        "label": "那确实，能省一点是一点"
-      },
-      {
-        "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
-      },
-      {
-        "role": "system",
-        "chars": 53,
-        "label": "【背景】（只在相关时用，别硬提）"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "[此刻] 此刻：[你此刻的状态]"
-      },
-      {
-        "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -2771,9 +3296,9 @@
     ]
   },
   "c29-profile": {
-    "sha": "c2688190968ddd9c5808792f2a7aa1dd452eec884288eebe69ef4fe8c95db01d",
+    "sha": "3671923f5d5aaf1be395947e090ad5cc9fd81cf1e700e2b98d4e6f7d4ebfbc81",
     "n": 22,
-    "chars": 1064,
+    "chars": 1013,
     "blocks": [
       {
         "role": "system",
@@ -2877,7 +3402,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -2888,9 +3413,9 @@
     ]
   },
   "c30-mood-low": {
-    "sha": "8fe0940aa80ee4d6e10e10b574c8b3e33558ba9227f9f44fdb77cebdf8e0f182",
+    "sha": "139b3977c2f7f8a49cd350b44f26483d5bc2bbab6d0f64b56e98789cb81013c1",
     "n": 21,
-    "chars": 1020,
+    "chars": 969,
     "blocks": [
       {
         "role": "system",
@@ -2989,7 +3514,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3000,9 +3525,9 @@
     ]
   },
   "c31-mood-high": {
-    "sha": "14733c406bee5af477d7a832c1eeb9d413b20dae85b421ae0261696763e53414",
+    "sha": "b33f3cc9cda48804a9918306fbfeb47185d48af561464bb70ef6475bec9e62d3",
     "n": 21,
-    "chars": 1020,
+    "chars": 969,
     "blocks": [
       {
         "role": "system",
@@ -3101,7 +3626,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3112,9 +3637,9 @@
     ]
   },
   "c32-empty": {
-    "sha": "304d3908bad6f07b05c060ce2543d28379b21b8ac3659df4b807c590e9b9e4be",
+    "sha": "9c04f06f737b3826047f842ebbfb56766a23467ee695ca4e49acb78aab27767c",
     "n": 21,
-    "chars": 1018,
+    "chars": 967,
     "blocks": [
       {
         "role": "system",
@@ -3213,7 +3738,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3224,9 +3749,9 @@
     ]
   },
   "c33-long": {
-    "sha": "8068526b9811b75895c75ed8d009d3dfd07c8054230d54f8e97d862220fa564f",
+    "sha": "2af5e3d4714999cf1c5b5ee6bbe0940f80536cc9f9474801b37a0fb4770fd1be",
     "n": 21,
-    "chars": 1098,
+    "chars": 1047,
     "blocks": [
       {
         "role": "system",
@@ -3325,7 +3850,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3336,9 +3861,9 @@
     ]
   },
   "c34-group": {
-    "sha": "e46e20a49ae6afaacc8a07325147bad707a273435c3ae0ec907d95e12a17a06d",
+    "sha": "37503e2a6200d50eced3dbf9a9b22c6bbdbfd3b92afbce0c062b0c9b5353e7a5",
     "n": 21,
-    "chars": 1105,
+    "chars": 1054,
     "blocks": [
       {
         "role": "system",
@@ -3437,7 +3962,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3448,9 +3973,9 @@
     ]
   },
   "c35-chat-none": {
-    "sha": "8d9f4cd1d6f612488ee9a902fe5aa8a14bcde70136a085e425501715d1b73981",
+    "sha": "531a7b490f948430b79524962ab014ca5108e4a73784ec0759e942817ddce0be",
     "n": 21,
-    "chars": 1022,
+    "chars": 971,
     "blocks": [
       {
         "role": "system",
@@ -3549,7 +4074,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3560,9 +4085,9 @@
     ]
   },
   "c36-caption-noimg": {
-    "sha": "414d0461d30108a4c2099725645b72785878c7723bdf76bea1e88e99d3878f7e",
-    "n": 9,
-    "chars": 413,
+    "sha": "e6c17de924d2a5dcb9e6e9b53d9ba617ddf513f967a2bce669fa7eddd6a29874",
+    "n": 21,
+    "chars": 971,
     "blocks": [
       {
         "role": "system",
@@ -3586,13 +4111,73 @@
       },
       {
         "role": "system",
-        "chars": 33,
-        "label": "【现在】[现在的相处] 还在聊，"
+        "chars": 66,
+        "label": "【怎么回】像平时说话，别当客服。"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "今天累死了"
+      },
+      {
+        "role": "assistant",
+        "chars": 10,
+        "label": "那就别动了。饭吃了没"
+      },
+      {
+        "role": "user",
+        "chars": 8,
+        "label": "这个报错又出来了"
+      },
+      {
+        "role": "assistant",
+        "chars": 7,
+        "label": "哪个，发我看看"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "我该不该继续投简历"
+      },
+      {
+        "role": "assistant",
+        "chars": 34,
+        "label": "投。但先看有没有回应——一直没回"
+      },
+      {
+        "role": "user",
+        "chars": 11,
+        "label": "AI 岗位现在什么形势"
+      },
+      {
+        "role": "assistant",
+        "chars": 41,
+        "label": "涨的是「用 AI」的岗，不是「做"
+      },
+      {
+        "role": "user",
+        "chars": 5,
+        "label": "算了不弄了"
+      },
+      {
+        "role": "assistant",
+        "chars": 5,
+        "label": "行，先放着"
+      },
+      {
+        "role": "user",
+        "chars": 4,
+        "label": "但是省钱"
+      },
+      {
+        "role": "assistant",
+        "chars": 11,
+        "label": "那确实，能省一点是一点"
       },
       {
         "role": "system",
-        "chars": 13,
-        "label": "【这一轮】他这条 4 字。"
+        "chars": 33,
+        "label": "【现在】[现在的相处] 还在聊，"
       },
       {
         "role": "system",
@@ -3601,8 +4186,8 @@
       },
       {
         "role": "system",
-        "chars": 65,
-        "label": "现在：2026-11-15 20"
+        "chars": 420,
+        "label": "【这轮】用他的动作回应他：他演就"
       },
       {
         "role": "user",
@@ -3612,9 +4197,9 @@
     ]
   },
   "c37-just-said": {
-    "sha": "c57cc65460a771bae26bfe5ba4071682631291f1d84cddf185811c7914d09b0a",
+    "sha": "c5f3f8d42cbf0a46a6f4ac745998b6d1ee9f78c2c639f41437a862d91f353522",
     "n": 22,
-    "chars": 1056,
+    "chars": 1005,
     "blocks": [
       {
         "role": "system",
@@ -3718,7 +4303,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3729,9 +4314,9 @@
     ]
   },
   "c38-common-sense": {
-    "sha": "082fd4d91cf093a1b02baddead8492ed55cb478aefc9385259f56dfdbd009ff3",
+    "sha": "553ef2bed809dc1ecc2f1b5a114b7135817c61fa83915d4328e4cfa6e4ff10f2",
     "n": 21,
-    "chars": 1025,
+    "chars": 974,
     "blocks": [
       {
         "role": "system",
@@ -3830,7 +4415,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {
@@ -3841,9 +4426,9 @@
     ]
   },
   "c39-profile-known": {
-    "sha": "cba8113b35f6e2c277505930d5050a28bce5454142fa964a7087c12c007afaf6",
+    "sha": "0318034b4a61f04a21563473f6f6ed059b6e30ca4b4a275f7c916ed72bfcc649",
     "n": 22,
-    "chars": 1062,
+    "chars": 1011,
     "blocks": [
       {
         "role": "system",
@@ -3947,7 +4532,7 @@
       },
       {
         "role": "system",
-        "chars": 471,
+        "chars": 420,
         "label": "【这轮】用他的动作回应他：他演就"
       },
       {

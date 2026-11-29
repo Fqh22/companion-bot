@@ -8,6 +8,7 @@ import time
 
 from app_core import paths as _paths
 from app_core import textsim, timenorm
+from app_core.kernel import db as _db
 from app_core.followup_domain import (  # noqa: F401
     ANSWER_COOLDOWN_DAYS, ASK_MAX_AGE_DAYS, ASK_MAX_TIMES, CLOSED, COOLDOWN_DAYS,
     IGNORE_LIMIT, KEEP_MAX_OPEN, AFFIRM, MAX_AGE_DAYS, MAX_ASKS, MAX_TEXT,
@@ -21,10 +22,7 @@ DB = _paths.DATA / "chat.db"
 
 
 def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(DB, timeout=15)
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA busy_timeout=15000")
-    return c
+    return _db.connect(DB, timeout=15.0)
 
 def init() -> None:
     c = _conn()

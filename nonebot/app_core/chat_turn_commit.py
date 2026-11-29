@@ -14,6 +14,7 @@ from app_core import correction, grounding, memory_instant, shadow
 from app_core import prompt as prompt_mod
 from app_core import self_check as self_check_mod
 from app_core.chat_turn_base import POST_WRITE, log
+from app_core.round_timing import current as current_timing
 
 
 class CommitMixin:
@@ -22,6 +23,8 @@ class CommitMixin:
                            defer_history: bool = False) -> None:
         """收尾：落库 → 记忆 → 观测 → 发送收尾。四段顺序不能换。"""
         turn.stage = POST_WRITE
+        if timing := current_timing.get():
+            timing.mark("commit_start")
         await self._commit_write_user(turn)
         await self._commit_memory(turn)
         self._commit_observe(turn)
@@ -191,57 +194,16 @@ class CommitMixin:
         `defer_history=True`：由通道层（runner）在**发送确认后**写历史。
         引擎这里只负责算"这一轮说了什么"，不再先入库后发送。
         """
-        # 事后硬剪只属于 rules 模式；model 模式让模型自己决定，不再二次加工。
-        # **但他在征求意见时不剪**——「该不该/怎么办」的答案本身就是建议。
-        _model_first = self._style_mode() == "model"
-        _allow_advice = True if _model_first else prompt_mod.wants_advice(turn.user_text)
-        if turn.streamed:
-            # 扣住的这句一直没等到下一句：允许建议时发，不允许且后面没尾巴就丢。
-            _tail_ready = True
-            if turn.held:
-                _send_held = _allow_advice or bool(turn.buffer.strip())
-                if not _send_held:
-                    log.info("[chat] 剪掉结尾建议（流式）：%s", turn.held[-40:])
-                else:
-                    try:
-                        if await on_sentence(turn.held):
-                            turn.sent_parts.append(turn.held)
-                        else:
-                            # 没发出去：放回待发尾段，交给通道层重试；
-                            # 绝不能只因为"试过了"就写进历史。
-                            turn.buffer = turn.held + (turn.buffer or "")
-                            _tail_ready = False
-                    except Exception as e:  # noqa: BLE001
-                        log.debug("流式补发失败：%s", e)
-                        turn.buffer = turn.held + (turn.buffer or "")
-                        _tail_ready = False
-                turn.held = ""
+        if turn.streamed and turn.buffer.strip():
             # 尾段在收尾阶段发：仍在整轮 watchdog 的时限内，且返回值决定
             # 它是否算"已发出"（历史只写确认过的部分）。
-            if _tail_ready and turn.buffer.strip():
-                _tail = turn.buffer
-                try:
-                    if await on_sentence(_tail):
-                        turn.sent_parts.append(_tail)
-                        turn.buffer = ""
-                except Exception as e:  # noqa: BLE001
-                    log.debug("流式尾段发送失败：%s", e)
-        elif not _model_first:
+            _tail = turn.buffer
             try:
-                # 先去掉轻浮语气词，再剪结尾建议；顺序反了会把「哈哈，建议你…」剪歪
-                _soft = prompt_mod.soften_tone(turn.text or turn.buffer)
-                if _soft and _soft != (turn.text or turn.buffer):
-                    turn.text = _soft
-                    turn.buffer = _soft
-                _cut, _hit = prompt_mod.strip_advice_tail(turn.text or turn.buffer,
-                                                          allow_advice=_allow_advice)
-                if _hit:
-                    log.info("[chat] 剪掉结尾建议：%s", (turn.text or turn.buffer)[-40:])
-                    turn.text = _cut
-                    if _cut != turn.buffer:
-                        turn.buffer = _cut
+                if await on_sentence(_tail):
+                    turn.sent_parts.append(_tail)
+                    turn.buffer = ""
             except Exception as e:  # noqa: BLE001
-                log.debug("结尾建议修剪失败：%s", e)
+                log.debug("流式尾段发送失败：%s", e)
 
         # 写历史的是「用户真正看到的那几句」：流式用已发出的片段 + 还要补发的尾巴，
         # 非流式用剪完建议、去掉语气词之后的文本。放在剪之后再写，否则历史里留着
@@ -297,12 +259,6 @@ class CommitMixin:
             # 让外人触发等于让别人替你改记忆（见 510 行「里面写满了他的私事」）。
             words = grounding.direct_words(turn.store_text if turn.store_text is not None else turn.user_text)
             if turn.owner and _prev and correction.looks_like_correction(words):
-                try:
-                    from app_core import config as _cfg_mod
-                    if str((_cfg_mod.load().get("persona") or {}).get("self_learn", "off")) == "shadow":
-                        shadow.record_persona_drift("correction", turn.user_text, turn.rid)
-                except Exception:  # noqa: BLE001
-                    pass
                 asyncio.create_task(correction.adjudicate(
                     self, words, _prev, turn.rid, turn.session, source_msg_id=turn.user_msg_id))
         except Exception:  # noqa: BLE001

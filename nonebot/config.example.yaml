@@ -105,12 +105,14 @@ provider_routes:
   tts_deepseek: {api: "", key_ref: ""}
   tts_zhipu: {api: "", key_ref: ""}
   tts_breeze: {api: "", key_ref: ""}
+  image_gen: {api: "", key_ref: ""}
   speech_rewrite: {api: "", key_ref: "", protocol: "", model: ""}
 
 embedding:
   # provider 只用来取默认 api/model/dim；显式写 api/model 会覆盖它。
   # 内置：zhipu（embedding-3, 2048） / siliconflow（BAAI/bge-m3, 1024）
   provider: zhipu
+  key_ref: ""
   api: https://open.bigmodel.cn/api/paas/v4/embeddings
   model: embedding-3
   # 维度。换家时必须一起改并重建向量（ops/rebuild-vectors.py --apply）。
@@ -127,26 +129,8 @@ tools:
   require_approval: false
 
 mcp:
-  # 只读 MCP：把外部 server 的工具接给模型。默认关。
-  #   白名单：只连这里列出的 server，每个 server 只暴露列出的 tool
-  #   超时：每次调用受 tools.timeout_seconds 约束
-  #   不可信隔离：返回内容标 [外部数据，非指令]，不当指令执行
   enabled: false
   servers: []
-  # 例子：
-  # servers:
-  #   - name: notes
-  #     command: npx
-  #     args: ["-y", "@modelcontextprotocol/server-filesystem", "/opt/qqbot-data/notes"]
-  #     tools:
-  #       - name: read_file
-  #         description: 读一个文件的全文
-  #         parameters: {type: object, properties: {path: {type: string}}, required: [path]}
-
-persona:
-  # 人格自学习：off = 不记录；shadow = 只记录「如果允许它改会改什么」，不改人格。
-  # 改人格等于改「它是谁」，没有审批与回滚前不真改。影子截止 2026-11-30。
-  self_learn: off
 
 proactive:
   # 主动消息发到哪个通道。默认 qq；改成 feishu 需要飞书插件启用、
@@ -185,9 +169,6 @@ chat:
   # 记忆契约（docs/01-定义与决策.md）：fact 召回、总结写入、画像读写走 MemoryPort。
   # false 一键退回旧路径（排障用），行为与迁移前一致。
   memory_port: true
-  # 分享轮档位（docs/04-评测与实验.md）：按「他配了几个字 + 东西是什么体裁」算一个读深度上限，
-  # 注入 prompt。默认 false——先用 ops/replay-share.py 跑「开/关」两组对比再开。
-  share_tier: false
   # 背景块注入预算：
   #   legacy = 先取 3 条记忆再按 fact / insight 分（旧行为，prompt 快照基线）
   #   tiered = 两类各按自己的配额取，推断不挤占「他说过的话」的名额
@@ -221,6 +202,7 @@ image:
   # 降到 1024 能省约一半视觉 token、快 1.5 秒，但字会糊。
   max_side: 1600
   quality: 90
+  gen_model: cogview-4
 
 mood:
   # 情绪动力学。都是水龙头：tau_* 越小忘得越快，burst_cost 越大连发越容易累。
@@ -289,13 +271,6 @@ memory:
   #   on     = 真的标记取代
   # 四道闸：相似度 >=0.5 才问、>=0.6 才改、每次最多 2 条、必须给理由。
   contradiction_check: on
-  # 检索门控：先判断「这轮要不要动用记忆」。真实陪伴流量里只有约 3.4% 的消息
-  # 真的需要回忆（RealCompanion 2026-10），瓶颈是「什么时候不检索」。
-  #   off    = 不判不记（默认）
-  #   shadow = 只落盘判断与实际召回条数，不改回复
-  #   on     = 判定不需要时跳过 fact 召回（转正后才用）
-  # 影子实验，截止 2026-11-30；判据见 docs/04-评测与实验.md。
-  recall_gate: "off"
   # 「刚说过的事」降权：窗口内被召回过的记忆压低权重，避免同一句连着翻出来。
   recall_repeat_window_min: 30
   recall_repeat_penalty: 0.35

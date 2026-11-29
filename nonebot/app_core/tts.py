@@ -13,17 +13,18 @@
 """
 from __future__ import annotations
 
-import asyncio
-import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
-import httpx
-
+from app_core import audio, config, http_client
+from app_core import paths as _paths
 from app_core.provider_routes import model_route, service_route
 from app_core.kernel import keys
-from app_core import config
+
+audio_duration_ms = audio.duration_ms
+silk_to_opus = audio.silk_to_opus
 
 # ---- 两家 provider -------------------------------------------------------
 ZHIPU_MODEL = "cogtts"
@@ -37,7 +38,7 @@ PCM_RATE = 24000          # 三家都是 24k mono 16bit，pilk.encode 不用改
 MAX_CHARS = 300           # 一条语音别太长（约 30 秒）
 
 # ---- 口语化改写 ----------------------------------------------------------
-REWRITE_MODEL = "deepseek-chat"
+REWRITE_MODEL = "deepseek-flash"
 REWRITE_SYSTEM = (
     "把这句话改写成适合念出来的口语：保留意思和情绪，不要书面词，"
     "可以加语气词；只输出改写后的一句话，不要解释。")
@@ -83,15 +84,22 @@ async def spoken_script(text: str) -> str:
         key = keys.get(route.key_ref)
         if not key:
             return t
+        model = rewrite.get("model") or REWRITE_MODEL
         messages = [{"role": "system", "content": REWRITE_SYSTEM}, {"role": "user", "content": t}]
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.post(
-                route.api, headers={"Authorization": "Bearer " + key},
-                json={"model": rewrite.get("model") or REWRITE_MODEL,
-                      **route.request_fields(messages, thinking=False),
-                      "temperature": 1.0, "max_tokens": 200})
-        r.raise_for_status()
-        out = (r.json()["choices"][0]["message"]["content"] or "").strip()
+        t0 = time.perf_counter()
+        r = await http_client.request(
+            "POST", route.api,
+            headers={"Authorization": "Bearer " + key},
+            json={"model": model,
+                  **route.request_fields(messages, thinking=False),
+                  "temperature": 1.0, "max_tokens": 200},
+            timeout=20.0, retries=1,
+        )
+        data = r.json()
+        await http_client.record_usage(
+            _paths.CHAT_DB, model, data.get("usage"),
+            int((time.perf_counter() - t0) * 1000), "tts_rewrite")
+        out = (data["choices"][0]["message"]["content"] or "").strip()
         return out or t
     except Exception:  # noqa: BLE001
         return t
@@ -100,13 +108,12 @@ async def spoken_script(text: str) -> str:
 async def _pcm_zhipu(text: str, retries: int = 2,
                       mood: dict | None = None) -> bytes | None:
     route = service_route("tts_zhipu")
-    key = route.key()
-    if not key:
+    if not route.key():
         return None
     payload = {"model": ZHIPU_MODEL, "input": text, "voice": voice_for("zhipu")}
     if SPEED != 1.0:
         payload["speed"] = max(0.5, min(2.0, SPEED))
-    return await _post_pcm(route.api, key, payload, retries)
+    return await _post_pcm(route, payload, retries)
 
 
 def mood_instructions(mood: dict | None, hour: int | None = None) -> str:
@@ -157,9 +164,8 @@ def _breeze_instructions(mood: dict | None = None) -> str:
 async def _breeze_request(text: str, output_format: str, retries: int = 2,
                          mood: dict | None = None) -> bytes | None:
     route = service_route("tts_breeze")
-    key = route.key()
     voice = voice_for("breeze")
-    if not key or not voice:
+    if not route.key() or not voice:
         return None
     payload = {"text": text, "model_id": BREEZE_MODEL, "language_code": "zh"}
     instructions = _breeze_instructions(mood)
@@ -172,27 +178,18 @@ async def _breeze_request(text: str, output_format: str, retries: int = 2,
         settings["speed"] = max(0.5, min(2.0, BREEZE_SPEED))
     if settings:
         payload["voice_settings"] = settings
-    last: bytes | None = None
-    for attempt in range(retries):
-        try:
-            async with httpx.AsyncClient(timeout=60) as c:
-                r = await c.post(
-                    f"{route.api}/{voice}",
-                    headers={"xi-api-key": key},
-                    params={"output_format": output_format},
-                    json=payload)
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            r.raise_for_status()
-            last = r.content
-            break
-        except Exception:  # noqa: BLE001
-            if attempt < retries - 1:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            return None
-    return last if last and len(last) >= 1600 else None
+    try:
+        r = await http_client.request(
+            "POST", f"{route.api}/{voice}",
+            headers=route.headers(),
+            params={"output_format": output_format},
+            json=payload, timeout=60.0,
+            retries=max(0, retries - 1), backoff=1.5,
+        )
+        body = r.content
+        return body if len(body) >= 1600 else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 async def _pcm_breeze(text: str, retries: int = 2,
@@ -203,32 +200,24 @@ async def _pcm_breeze(text: str, retries: int = 2,
 async def _pcm_deepseek(text: str, retries: int = 2,
                           mood: dict | None = None) -> bytes | None:
     route = service_route("tts_deepseek")
-    key = route.key()
-    if not key:
+    if not route.key():
         return None
     payload = {"text": text, "voice_id": voice_for("deepseek"),
                "format": "pcm", "filter_markdown": True}
-    return await _post_pcm(route.api, key, payload, retries)
+    return await _post_pcm(route, payload, retries)
 
 
-async def _post_pcm(api: str, key: str, payload: dict, retries: int) -> bytes | None:
-    for attempt in range(retries):
-        try:
-            async with httpx.AsyncClient(timeout=40) as c:
-                r = await c.post(api, headers={"Authorization": "Bearer " + key},
-                                 json=payload)
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            r.raise_for_status()
-            body = r.content
-            return body if len(body) >= 1600 else None
-        except Exception:  # noqa: BLE001
-            if attempt < retries - 1:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            return None
-    return None
+async def _post_pcm(route, payload: dict, retries: int) -> bytes | None:
+    try:
+        r = await http_client.request(
+            "POST", route.api, headers=route.headers(),
+            json=payload, timeout=40.0,
+            retries=max(0, retries - 1), backoff=1.5,
+        )
+        body = r.content
+        return body if len(body) >= 1600 else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 _PCM_FUNCS = {"breeze": _pcm_breeze, "zhipu": _pcm_zhipu,
@@ -250,66 +239,21 @@ def _clip_text(t: str, limit: int = MAX_CHARS) -> str:
 def _pad_pcm(pcm: bytes, ms: int | None = None,
              fade_ms: int | None = None) -> bytes:
     """给 PCM 结尾补一段静音 + 淡出：避免语音"说完戛然而止"。"""
-    if not pcm:
-        return pcm
-    ms = TAIL_SILENCE_MS if ms is None else ms
-    fade_ms = TAIL_FADE_MS if fade_ms is None else fade_ms
-    rate = PCM_RATE
-    try:
-        import array
-
-        samples = array.array("h")
-        samples.frombytes(pcm[: len(pcm) // 2 * 2])
-        fade_n = max(1, int(rate * fade_ms / 1000))
-        keep = max(0, len(samples) - fade_n)
-        for i in range(min(fade_n, len(samples))):
-            idx = len(samples) - 1 - i
-            samples[idx] = int(samples[idx] * (i / fade_n))
-        pad = array.array("h", [0] * int(rate * ms / 1000))
-        return samples[:keep].tobytes() + samples[keep:].tobytes() + pad.tobytes()
-    except Exception:  # noqa: BLE001
-        return pcm + b"\x00\x00" * int(PCM_RATE * ms / 1000)
+    return audio.pad_pcm(
+        pcm,
+        TAIL_SILENCE_MS if ms is None else ms,
+        TAIL_FADE_MS if fade_ms is None else fade_ms,
+        rate=PCM_RATE,
+    )
 
 
 def _silk_from_pcm(pcm: bytes) -> Path | None:
-    try:
-        import pilk
-
-        out_fd, out_name = tempfile.mkstemp(prefix="tts-", suffix=".silk")
-        raw_fd, raw_name = tempfile.mkstemp(prefix="tts-", suffix=".pcm")
-        os.close(out_fd)
-        out = Path(out_name)
-        raw = Path(raw_name)
-        with os.fdopen(raw_fd, "wb") as fh:
-            fh.write(_pad_pcm(pcm))
-        # tencent=True：写成腾讯系 silk 头（首字节 0x02），QQ/OneBot 才认。
-        pilk.encode(str(raw), str(out), pcm_rate=PCM_RATE, tencent=True)
-        raw.unlink(missing_ok=True)
-        return out if out.exists() and out.stat().st_size > 0 else None
-    except Exception:  # noqa: BLE001
-        return None
+    return audio.pcm_to_silk(pcm, rate=PCM_RATE, silence_ms=TAIL_SILENCE_MS, fade_ms=TAIL_FADE_MS)
 
 
 def _pcm_to_opus(pcm: bytes) -> Path | None:
-    """PCM → ogg/opus（48k 立体声容器、单声道源；Feishu 直接可播）。"""
-    try:
-        fd, pcm_name = tempfile.mkstemp(prefix="tts-", suffix=".pcm")
-        os.close(fd)
-        src = Path(pcm_name)
-        src.write_bytes(pcm)
-        fd, out_name = tempfile.mkstemp(prefix="tts-", suffix=".opus")
-        os.close(fd)
-        out = Path(out_name)
-        import subprocess
-
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le",
-                        "-ar", str(PCM_RATE), "-ac", "1", "-i", str(src),
-                        "-c:a", "libopus", "-b:a", "64k", "-ar", "48000",
-                        str(out)], check=True, timeout=90)
-        src.unlink(missing_ok=True)
-        return out if out.exists() and out.stat().st_size > 0 else None
-    except Exception:  # noqa: BLE001
-        return None
+    """PCM -> ogg/opus（Feishu 直接可播）。"""
+    return audio.pcm_to_opus(pcm, rate=PCM_RATE)
 
 
 async def synth_opus(text: str, *, retries: int = 2,

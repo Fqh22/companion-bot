@@ -70,10 +70,7 @@ SLOTS: tuple[Slot, ...] = (
     Slot(10, "weather", True, PREFETCH),
     Slot(20, "search", True, PREFETCH),
     Slot(30, "followup", True, READ_HISTORY),
-    Slot(40, "style", True, RENDER_SLOTS),
-    Slot(50, "reaction", True, RENDER_SLOTS),
     Slot(60, "caption", True, RENDER_SLOTS),
-    Slot(70, "share", True, RENDER_SLOTS),
     Slot(80, "situation", True, RENDER_SLOTS),
     Slot(90, "relation", True, RENDER_SLOTS),
 )
@@ -120,7 +117,6 @@ class Turn:
     failed_parts: list = field(default_factory=list)
     mvec: list = field(default_factory=list)
     qv: list | None = None
-    recall_gate: tuple[str, bool, str] = ("off", True, "off")
     skip_recall: bool = False
     seg_max: int = 0
     memories: list = field(default_factory=list)
@@ -133,7 +129,6 @@ class Turn:
     allow_meme: bool = True
     ai_images: list = field(default_factory=list)
     buffer: str = ""
-    held: str = ""
     streamed: bool = False
     sent_parts: list = field(default_factory=list)
     text: str = ""
@@ -142,7 +137,6 @@ class Turn:
     think: bool = False
     history_evidence_block: str = ""
     memory_trace: list = field(default_factory=list)
-    share_tier: int = -1
     self_check: str = ""
     meta_leak: bool = False
     meta_leak_partial: bool = False   # 元叙述泄漏时已经发了一半（后半段丢了）
@@ -183,14 +177,6 @@ class Turn:
                                     key=lambda x: (x[0], x[1])):
                 out.append(t)
         return tuple(out)
-
-
-def _share_tier_on() -> bool:
-    """分享轮档位是否开启。默认关：先跑 ops/replay-share.py 对比再开。"""
-    try:
-        return bool((config.load().get("chat") or {}).get("share_tier", False))
-    except Exception:  # noqa: BLE001
-        return False
 
 
 GEN_RESERVE = 15.0                       # 给生成和发送留的秒数

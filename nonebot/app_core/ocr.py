@@ -12,8 +12,8 @@ import mimetypes
 import re
 from pathlib import Path
 
+from app_core import http_client
 from app_core.provider_routes import service_route
-import httpx
 
 MAX_BYTES = 20 * 1024 * 1024
 
@@ -50,24 +50,23 @@ async def ocr_text(path: Path, purpose: str = "rich_layout_recognition",
     # 由 _RE_MARKUP 清掉。
     """识别一张图的文字；失败返回空串。"""
     route = service_route("ocr")
-    key = route.key()
-    if not key or not path or not Path(path).exists():
+    if not route.key() or not path or not Path(path).exists():
         return ""
     p = Path(path)
     try:
         if p.stat().st_size > MAX_BYTES:
             return ""
         mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
-        with p.open("rb") as f:
-            async with httpx.AsyncClient(timeout=timeout) as c:
-                r = await c.post(
-                    route.api,
-                    headers={"Authorization": "Bearer " + key},
-                    data={"purpose": purpose},
-                    files={"file": (p.name, f, mime)},
-                )
-        if r.status_code >= 400:
-            return ""
+
+        def _files():
+            fh = p.open("rb")
+            return {"file": (p.name, fh, mime)}, [fh]
+
+        r = await http_client.request(
+            "POST", route.api, headers=route.headers(),
+            data={"purpose": purpose}, files_fn=_files,
+            timeout=timeout, retries=1,
+        )
         data = r.json()
     except Exception:  # noqa: BLE001
         return ""
