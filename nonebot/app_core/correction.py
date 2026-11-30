@@ -64,12 +64,15 @@ def denied_claim(user_text: str, prev_reply: str) -> str:
 
 
 def _verified_text(kind: str, evidence: object, user_text: str, prev_reply: str) -> str:
-    """只有用户给出的原句或可精确绑定的替换值能落库。"""
+    """只有用户给出的原句或可精确绑定的替换值能落库；调侃与临时选择不入持久偏好。"""
     if not isinstance(evidence, str):
         return ""
     text = evidence.strip(" \t。！!")
     if not text or not any(text == part.strip(" \t。！!") for part, reported in grounding.source_segments(user_text)
                            if not reported):
+        return ""
+    from app_core import learn_store
+    if learn_store.is_ephemeral_utterance(text) or learn_store.is_ephemeral_utterance(user_text):
         return ""
     if kind == "behavior":
         return text if _REQUEST.match(text) and not text.endswith(("？", "?")) else ""
@@ -184,20 +187,36 @@ async def adjudicate(core, user_text: str, prev_reply: str, rid: str = "",
         try:
             port = core._memory_port() if hasattr(core, "_memory_port") else None
             if port is not None:
+                from app_core import learn_store
                 from app_core.memory_port import MemoryItem
 
                 await port.remember(MemoryItem(
                     type="fact", text=verified, confidence=conf, source="correction",
                     payload={"range_key": "corr:" + _hash(verified), "session": session,
                              "source_msg_ids": [str(source_msg_id)] if source_msg_id else []}))
+                learn_store.record_provenance(
+                    "fact_correction", "fact", verified,
+                    quote=str(data.get("evidence") or user_text),
+                    source_msg_id=int(source_msg_id or 0),
+                    turn_id=rid,
+                )
                 return "fact"
         except Exception as e:  # noqa: BLE001
             log.warning("纠正写入记忆失败：%s", e)
     if kind == "behavior" and verified:
         try:
-            from app_core import learn
+            from app_core import learn, learn_store
 
-            learn.merge_list(learn.CORRECTIONS, "他纠正过我的", [verified])
+            norm_item = learn_store.normalize_correction(verified)
+            learn.merge_list(
+                learn.CORRECTIONS, "他纠正过我的", [norm_item],
+                provenance=[{
+                    "item": norm_item,
+                    "quote": str(data.get("evidence") or user_text),
+                    "source_msg_id": int(source_msg_id or 0),
+                    "turn_id": rid,
+                }],
+            )
             return "behavior"
         except Exception as e:  # noqa: BLE001
             log.warning("纠正写入行为清单失败：%s", e)

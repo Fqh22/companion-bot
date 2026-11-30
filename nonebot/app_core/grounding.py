@@ -174,7 +174,7 @@ def _ranking(lines: list[str]) -> dict:
 
 
 def evidence(history: list[dict], user_text: str, *, quote: str = "", images: bool = False,
-             now: float) -> list[dict]:
+             now: float, quote_speaker: str = "") -> list[dict]:
     """只在相关轮次附加引用和核对结果，用户原文始终另以末条消息送出。"""
     recent = [m for m in history[-22:] if not m.get("ts") or now - m["ts"] <= 3600]
     current = direct_words(user_text)
@@ -213,7 +213,12 @@ def evidence(history: list[dict], user_text: str, *, quote: str = "", images: bo
                     "用户的澄清": repair[:240],
                 }
     if quote:
-        checked["平台引用内容（发言人未核实）"] = quote[:240]
+        if quote_speaker == "user":
+            checked["平台引用内容（已核实用户原话）"] = quote[:240]
+        elif quote_speaker == "assistant":
+            checked["平台引用内容（已核实机器人前文）"] = quote[:240]
+        else:
+            checked["平台引用内容（发言人未核实）"] = quote[:240]
     recent_image = any(m.get("role") == "user" and isinstance(m.get("content"), str)
                        and has_image_marker(m["content"]) for m in recent[-12:])
     if not (checked or images or recent_image or any(reported for _, reported in source_segments(user_text))):

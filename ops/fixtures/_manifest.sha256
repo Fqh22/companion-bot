@@ -7,10 +7,10 @@
     "ops/fixtures/prompt-baseline.json": "d017b4e07b003a7beb6064ff790784df15c3ace466f530e8779539ce39a8d282"
   },
   "origin_code": "7f3f3ca",
-  "git_head": "bebbb4a",
-  "tool_commit": "bebbb4a",
-  "python": "3.13.13",
+  "git_head": "",
+  "tool_commit": "",
+  "python": "3.12.3",
   "metadata": {
-    "platform": "Windows"
+    "platform": "Linux"
   }
 }

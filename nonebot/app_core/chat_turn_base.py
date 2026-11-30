@@ -137,6 +137,10 @@ class Turn:
     task_stats: dict = field(default_factory=dict)
     think: bool = False
     history_evidence_block: str = ""
+    history_selection: object = None
+    reply_to_ref: str = ""
+    quote_speaker: str = ""
+    evidence_items: tuple = ()
     memory_trace: list = field(default_factory=list)
     self_check: str = ""
     meta_leak: bool = False

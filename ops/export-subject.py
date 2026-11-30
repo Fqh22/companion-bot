@@ -42,7 +42,7 @@ from pathlib import Path
 FORMAT_VERSION = 1
 MEMORY_TABLES = ("documents", "memory_atoms")
 REQUIRED_PARTS = ("README.md", "persona.json", "memory.jsonl", "profile.json",
-                  "relations.md", "corrections.md", "followups.json")
+                  "relations.md", "corrections.md", "followups.json", "forgotten.json")
 
 README = """# companion 主体快照 · format_version {version}
 
@@ -218,13 +218,16 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
 
     try:
         follows, st = _read_table(sources["chat_db"], "followups")
+        forgotten, st_fg = _read_table(sources["chat_db"], "forgotten_records")
         source_state["chat_db"] = st
     except Exception as e:  # noqa: BLE001
-        follows, st = [], "failed"
+        follows, forgotten, st, st_fg = [], [], "failed", "failed"
         source_state["chat_db"] = "failed"
         errors.append(str(e))
     counts["followups"] = len(follows)
+    counts["forgotten"] = len(forgotten)
     parts["followups.json"] = _dumps(follows)
+    parts["forgotten.json"] = _dumps(forgotten)
 
     parts["README.md"] = README.format(version=FORMAT_VERSION).encode("utf-8")
 

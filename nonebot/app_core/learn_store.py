@@ -32,11 +32,90 @@ PROFILE = LEARN / "self_profile.md"
 PROFILE_JSON = LEARN / "profile.json"
 CORRECTIONS = LEARN / "corrections.md"
 CURIOUS = LEARN / "curious.md"
+PROVENANCE = LEARN / "provenance.jsonl"
 SKILLS = LEARN / "skills"
 NOTES = LEARN / "notes"
 RAW = LEARN / "raw"          # 对话原文（原始材料，不加工）
 MEM_DB = _paths.MEM_DB
 CHAT_DB = _paths.DATA / "chat.db"
+
+_EPHEMERAL_QUOTE = re.compile(
+    r"开玩笑|逗你|闹着玩|说着玩|随口一说|这轮先|这次先|今天就先|刚才那题|这道题|"
+    r"^(?:哈哈+|笑死|服了|烦死了|好累啊?|累死了|难受死了)[。！!~～\s]*$"
+)
+_PREF_ANTONYMS: tuple[tuple[re.Pattern, re.Pattern], ...] = (
+    (re.compile(r"别.*(?:太长|啰嗦|展开)|简短|短一点"), re.compile(r"(?:不用|别).*(?:太短|简短)|展开.*(?:说|讲)|详细一点|说细一点")),
+    (re.compile(r"先给结论|直接给结论"), re.compile(r"(?:别|不要).*直接给结论|先分析再给结论")),
+    (re.compile(r"(?:别|不要).*反问|少反问"), re.compile(r"(?:可以|多).*追问|先问清楚")),
+)
+
+
+def is_ephemeral_utterance(text: str) -> bool:
+    t = (text or "").strip()
+    return not t or bool(_EPHEMERAL_QUOTE.search(t))
+
+
+def contradicts_rule(new_item: str, old_item: str) -> bool:
+    na, oa = _list_key(new_item), _list_key(old_item)
+    if not na or not oa or na == oa:
+        return False
+    for pa, pb in _PREF_ANTONYMS:
+        if (pa.search(new_item) and pb.search(old_item)) or (pb.search(new_item) and pa.search(old_item)):
+            return True
+    # 同一动作词在「别/不要 X」与「以后要/可以 X」之间翻转
+    m_neg = re.search(r"(?:别再?|不要|不用)([\u4e00-\u9fff]{2,10})", new_item)
+    m_pos = re.search(r"(?:以后|请|可以|直接)([\u4e00-\u9fff]{2,10})", old_item)
+    if m_neg and m_pos and m_neg.group(1) in m_pos.group(1):
+        return True
+    m_pos2 = re.search(r"(?:以后(?:要|可以|直接)|不用(?:再)?忌讳|可以多)([\u4e00-\u9fff]{2,10})", new_item)
+    m_neg2 = re.search(r"(?:别再?|不要|不用)([\u4e00-\u9fff]{2,10})", old_item)
+    if m_pos2 and m_neg2 and (m_pos2.group(1) in m_neg2.group(1) or m_neg2.group(1) in m_pos2.group(1)):
+        return True
+    return False
+
+
+def record_provenance(
+    kind: str,
+    key: str,
+    value: str,
+    *,
+    quote: str = "",
+    source_msg_id: int = 0,
+    turn_id: str = "",
+    supersedes: str = "",
+    status: str = "active",
+) -> None:
+    """追加一条学习溯源记录：保留每次持久偏好/画像写入与修正的具体原话依据。"""
+    rec = {
+        "ts": round(time.time(), 3),
+        "kind": str(kind),
+        "key": str(key)[:80],
+        "value": str(value)[:160],
+        "quote": str(quote)[:200],
+        "source_msg_id": int(source_msg_id or 0),
+        "turn_id": str(turn_id or ""),
+        "supersedes": str(supersedes)[:160],
+        "status": str(status),
+    }
+    try:
+        PROVENANCE.parent.mkdir(parents=True, exist_ok=True)
+        with PROVENANCE.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception as exc:  # noqa: BLE001
+        log.debug("写学习溯源失败：%s", exc)
+
+
+def read_provenance(limit: int = 50) -> list[dict]:
+    if not PROVENANCE.exists():
+        return []
+    out: list[dict] = []
+    try:
+        for ln in PROVENANCE.read_text(encoding="utf-8", errors="replace").splitlines()[-max(1, limit):]:
+            if ln.strip():
+                out.append(json.loads(ln))
+    except Exception:  # noqa: BLE001
+        return []
+    return out
 
 def profile_fields() -> dict[str, str]:
     """当前结构化画像。文件不在（还没跑过复盘）就返回空。"""
@@ -202,21 +281,34 @@ def too_similar(a: str, b: str, threshold: float = 0.62) -> bool:
         return False
     return difflib.SequenceMatcher(None, ka, kb).ratio() >= threshold
 
-def merge_list(path: Path, title: str, items: list[str], cap: int = 24) -> list[str]:
-    """合并进一个列表文件，保留最近 cap 条。
-
-    上限一路从 10 提到 24：端到端跑一次复盘就新增 5 条，10 的容量两天就满，
-    而最先被丢掉的往往是最早也最关键的几条（「别只顺着我说话」）。
-    注入时只取 6 条，所以存得多不等于贵。
-
-    合并规则：**相似即重复**。不光比较新来的，整表也重新去一次重——
-    这样历史上已经写重的条目会在下一次写入时自动收敛。
-    """
+def merge_list(path: Path, title: str, items: list[str], cap: int = 24, *,
+               provenance: list[dict] | None = None) -> list[str]:
+    """合并进一个列表文件，保留最近 cap 条，并在偏好相反时自动用新规则取代旧规则。"""
     cur = read_list(path)
-    for it in items:
-        it = (it or "").strip()[:120]
-        if it and not any(too_similar(it, x) for x in cur):
+    prov_map = {str(p.get("item") or ""): p for p in (provenance or ()) if isinstance(p, dict)}
+    for raw_it in items:
+        it = (raw_it or "").strip()[:120]
+        if not it or is_ephemeral_utterance(it):
+            continue
+        superseded: list[str] = [old for old in cur if contradicts_rule(it, old)]
+        if superseded:
+            cur = [old for old in cur if old not in superseded]
+        if not any(too_similar(it, x) for x in cur):
             cur.append(it)
+            if path == CORRECTIONS:
+                meta = prov_map.get(raw_it) or prov_map.get(it) or {}
+                record_provenance(
+                    "behavior_correction", "corrections", it,
+                    quote=str(meta.get("quote") or ""),
+                    source_msg_id=int(meta.get("source_msg_id") or 0),
+                    turn_id=str(meta.get("turn_id") or ""),
+                    supersedes="；".join(superseded),
+                )
+                for old in superseded:
+                    record_provenance(
+                        "behavior_correction", "corrections", old,
+                        status="superseded", supersedes=it,
+                    )
     deduped: list[str] = []
     for it in cur:
         if not any(too_similar(it, x) for x in deduped):
@@ -229,6 +321,7 @@ def merge_list(path: Path, title: str, items: list[str], cap: int = 24) -> list[
         log.warning("列表 %s 超出上限，丢弃最旧 %d 条", path.name, dropped)
     cur = cur[-cap:]
     write_list(path, title, cur)
+    _CORR_CACHE.clear()
     return cur
 
 _CURIOUS_BAD = re.compile(
@@ -301,6 +394,17 @@ def save_profile(fields: dict, conf: dict, evidence: dict,
     profile_mod.save(json_path, merged, state["confidence"], state["seen"],
                      state["previous"], extra=extra)
     PROFILE.write_text(profile_mod.render_md(merged), encoding="utf-8")
+    for k, val in merged.items():
+        old_val = previous_fields.get(k, "")
+        if val and val != old_val:
+            record_provenance(
+                "profile", k, val,
+                quote=str((evidence or {}).get(k) or ""),
+                source_msg_id=int((evidence_ids or {}).get(k) or sources.get(k) or 0),
+                supersedes=old_val,
+            )
+            if old_val:
+                record_provenance("profile", k, old_val, status="superseded", supersedes=val)
     return state
 
 def apply_review(data: dict, day: str | None = None, *,
@@ -318,26 +422,43 @@ def apply_review(data: dict, day: str | None = None, *,
     evidence = profile_mod.parse_evidence(raw_profile)
     evidence_ids = None
     corrections = data.get("corrections") or []
+    corr_prov: list[dict] = []
     if evidence_sources is not None:
         evidence_ids = {}
         quotes = {}
         for row_id, original in evidence_sources.items():
+            if is_ephemeral_utterance(original):
+                continue
             for part, reported in source_segments(original):
-                if not reported:
+                if not reported and not is_ephemeral_utterance(part):
                     normalized = " ".join(part.split()).strip("。！？!? ")
                     if len(normalized) >= 4:
                         quotes.setdefault(normalized, row_id)
         for field, quote in evidence.items():
-            matched = quotes.get(quote.strip("。！？!? "))
+            if is_ephemeral_utterance(quote):
+                continue
+            matched = quotes.get(" ".join(quote.split()).strip("。！？!? "))
             if matched:
                 evidence_ids[field] = matched
-        fields = {field: value for field, value in fields.items() if field in evidence_ids}
+        fields = {field: value for field, value in fields.items()
+                  if field in evidence_ids and not is_ephemeral_utterance(value)}
         evidence = {field: quote for field, quote in evidence.items() if field in evidence_ids}
-        corrections = [
-            item["text"] for item in corrections if isinstance(item, dict)
-            and isinstance(item.get("text"), str)
-            and isinstance(item.get("evidence"), str)
-            and " ".join(item["evidence"].split()).strip("。！？!? ") in quotes]
+        verified_corr: list[str] = []
+        for item in corrections:
+            if not (isinstance(item, dict) and isinstance(item.get("text"), str)
+                    and isinstance(item.get("evidence"), str)):
+                continue
+            norm_ev = " ".join(item["evidence"].split()).strip("。！？!? ")
+            if norm_ev in quotes and not is_ephemeral_utterance(item["text"]):
+                norm_txt = normalize_correction(item["text"])
+                if norm_txt:
+                    verified_corr.append(norm_txt)
+                    corr_prov.append({
+                        "item": norm_txt,
+                        "quote": item["evidence"],
+                        "source_msg_id": quotes[norm_ev],
+                    })
+        corrections = verified_corr
     # 老格式（一段自由文本）仍然收下，写进 md；json 这边就当这轮没给
     legacy = ""
     if evidence_sources is None and not fields and isinstance(raw_profile, str):
@@ -363,9 +484,9 @@ def apply_review(data: dict, day: str | None = None, *,
         PROFILE.write_text(legacy, encoding="utf-8")
 
     corr = [normalize_correction(str(c)) for c in corrections]
-    corr = [c for c in corr if c]
+    corr = [c for c in corr if c and not is_ephemeral_utterance(c)]
     if corr:
-        merge_list(CORRECTIONS, "他纠正过我的", corr)
+        merge_list(CORRECTIONS, "他纠正过我的", corr, provenance=corr_prov or None)
     out["corrections"] = len(corr)
 
     cur = [str(c).strip() for c in (data.get("curious") or []) if str(c).strip()]

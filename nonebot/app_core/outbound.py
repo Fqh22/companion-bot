@@ -12,11 +12,12 @@ _draw_later 33/30 行、_deliver_voice_reply 32/31 行、_read_aloud_requested �
 """
 from __future__ import annotations
 
+import inspect
 import logging
 from typing import Awaitable, Callable
 
 from app_core import pacing
-from app_core.delivery import Receipt, is_buffered
+from app_core.delivery import DELIVERY_UNKNOWN, Receipt, is_buffered, is_delivered
 
 log = logging.getLogger("qqbot.outbound")
 
@@ -59,19 +60,26 @@ async def speak_later(*, text: str, synth: Synth, send_voice: Sender,
     if not segments:
         return False
     ok = False
+    unknown = False
     for seg in segments:
         audio = await synth(seg)
         if not audio:
             continue
         try:
-            if await send_voice(str(audio)):
+            res = await send_voice(str(audio))
+            if res is DELIVERY_UNKNOWN:
+                unknown = True
+                break
+            if is_delivered(res):
                 ok = True
         finally:
             try:
                 audio.unlink(missing_ok=True)  # type: ignore[attr-defined]
             except Exception:  # noqa: BLE001
                 pass
-    log.info("%s voice sent=%s %s 字 / %s 段", tag, ok, len(say), len(segments))
+    log.info("%s voice sent=%s unknown=%s %s 字 / %s 段", tag, ok, unknown, len(say), len(segments))
+    if unknown:
+        return ok
     if not ok:
         try:
             await send_text("（语音没发出去，文字顶上）")
@@ -136,14 +144,23 @@ async def deliver_voice_reply(*, buffered: list[str], synth: Synth, send_voice: 
             break
         cursor = i + len(seg)
     remainder = say[cursor:].strip()
+    unknown = False
+    accepts_seg = False
+    try:
+        accepts_seg = len(inspect.signature(send_voice).parameters) >= 2
+    except Exception:  # noqa: BLE001
+        accepts_seg = False
     try:
         for seg in segments:
             audio = await synth(seg)
             sent = False
             if audio:
                 try:
-                    result = await send_voice(str(audio))
-                    sent = bool(result)
+                    result = await (send_voice(str(audio), seg) if accepts_seg else send_voice(str(audio)))
+                    if result is DELIVERY_UNKNOWN:
+                        unknown = True
+                        break
+                    sent = is_delivered(result)
                     if isinstance(result, Receipt) and result.reference:
                         references.append((result.reference, seg))
                 finally:
@@ -161,16 +178,20 @@ async def deliver_voice_reply(*, buffered: list[str], synth: Synth, send_voice: 
         log.warning("%s 语音发送失败，退回文字：%s", tag, e)
         seen = len(voiced) + len(failed)
         failed.extend(segments[seen:])
-    if remainder:
+    if remainder and not unknown:
         failed.append(remainder)
 
     text_ok: list[str] = []
     text_bad: list[str] = []
 
     async def _send_text_parts(parts: list[str]) -> None:
+        nonlocal unknown
         for seg in parts:
             try:
                 result = await send_text(seg)
+                if result is DELIVERY_UNKNOWN:
+                    unknown = True
+                    break
                 if result and not is_buffered(result):
                     delivered = result.text if isinstance(result, Receipt) and result.text is not None else seg
                     text_ok.append(delivered)
@@ -183,9 +204,11 @@ async def deliver_voice_reply(*, buffered: list[str], synth: Synth, send_voice: 
             except Exception:  # noqa: BLE001
                 text_bad.append(seg)
 
-    # 有一段语音成功就不再把全文重发一遍：失败段单独补文字。
-    # 历史只记实际送达的内容，没送到的结尾不能让下一轮以为用户听到了。
-    if mode == "voice_then_text":
+    # 未知送达停在断点：绝不把状态不明的语音段再用文字补发一遍。
+    if unknown:
+        spoken = "".join(voiced)
+        ok = False
+    elif mode == "voice_then_text":
         await _send_text_parts(list(buffered))
         if text_ok and not text_bad:
             spoken = "".join(text_ok).strip()

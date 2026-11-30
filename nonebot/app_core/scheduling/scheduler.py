@@ -183,21 +183,50 @@ class Scheduler:
         return f"⏰ {t}"
 
     async def _run_reminders(self) -> None:
-        """先抢占再发送。发不出去就把抢占还回去，下一分钟重试。"""
+        """先抢占(sent=2)再记账发送：已送达置 1，结果未知置 -1，明确拒收退回 0 等待重试。"""
         if not self.send:
             return
+        from app_core import turn_journal
+
+        db_path = _chat_db()
+        async with aiosqlite.connect(db_path, timeout=5) as db:
+            await turn_journal.init_schema(db)
+            await db.commit()
+        session = ""
+        try:
+            session = self.core.private_session()
+        except Exception:  # noqa: BLE001
+            session = ""
         for r in remind.due_now():
-            if not remind.claim(r["id"]):
+            rid = int(r["id"])
+            if not remind.claim(rid):
                 continue
             text = await self._reminder_text(r["text"])
-            result = await self.send(text) if text else False
+            if not text:
+                remind.release(rid)
+                continue
+            turn_id = f"reminder-{rid}-{int(time.time())}"
+            await turn_journal.start(turn_id, session, "schedule", db_path=db_path)
+            try:
+                result = await turn_journal.deliver(
+                    turn_id, f"reminder:{rid}", lambda: self.send(text), db_path=db_path,
+                )
+            except Exception:
+                remind.mark_unknown(rid)
+                await turn_journal.finish(turn_id, "unknown", db_path=db_path)
+                raise
             if result:
-                log.info("提醒 %s 已发送：%s", r["id"], text[:40])
+                remind.mark_sent(rid)
+                await turn_journal.finish(turn_id, "delivered", db_path=db_path)
+                log.info("提醒 %s 已发送：%s", rid, text[:40])
                 continue
             if result is DELIVERY_UNKNOWN:
-                log.warning("提醒 %s 的送达状态未知，保留抢占避免重发", r["id"])
+                remind.mark_unknown(rid)
+                await turn_journal.finish(turn_id, "unknown", db_path=db_path)
+                log.warning("提醒 %s 的送达状态未知，置为 unknown 避免重发", rid)
                 continue
-            remind.release(r["id"])
+            remind.release(rid)
+            await turn_journal.finish(turn_id, "rejected", db_path=db_path)
 
     async def _report_handled(self, text: str) -> bool:
         result = await self.send(text)

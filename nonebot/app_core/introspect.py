@@ -14,20 +14,41 @@ NL = chr(10)
 
 
 async def forget_text(core, arg: str) -> str:
-    """忘记一条记忆：先列候选，再用编号真删。
-
-    不做「关键词直接删」——召回的 top1 可能是同主题的另一条，
-    删错不可恢复。两步是刻意的。
+    """分级遗忘入口：
+    - `/forget 关键词`：列出记忆与原话候选
+    - `/forget mute:关键词`：停止引用（保留原话与底层存档）
+    - `/forget id:编号` 或 `/forget derived:编号`：清除派生记忆、纪要/画像/跟进残留并落防复活墓碑
+    - `/forget raw:消息号`：删除原话、附件及全部派生资料
     """
     q = (arg or "").strip()
     if not q:
-        return "用法：/forget 关键词 → 列出候选；/forget id:编号 → 删除"
+        return (
+            "用法：/forget 关键词 → 列出候选；"
+            "/forget mute:词 → 停止引用；"
+            "/forget id:编号 → 清除派生记忆；"
+            "/forget raw:消息号 → 删除原话"
+        )
     port = core._memory_port() if hasattr(core, "_memory_port") else None
     if port is None:
         return "记忆契约未启用（chat.memory_port=false）"
 
-    if q.lower().startswith("id:"):
-        prefix = q[3:].strip()
+    lower = q.lower()
+    if lower.startswith("mute:"):
+        term = q[5:].strip()
+        if len(term) < 2:
+            return "禁提关键词至少给 2 个字"
+        ok = await port.forget(term, tier="mute")
+        return f"已设为不再引用：「{term[:30]}」（原话与存档保留）。" if ok else "设置失败"
+
+    if lower.startswith("raw:"):
+        raw_id = q[4:].strip()
+        if not raw_id.isdigit():
+            return "用法：/forget raw:消息号（数字编号来自 /forget 关键词）"
+        ok = await port.forget(raw_id, tier="raw")
+        return f"已删掉原话 #{raw_id} 及关联派生资料。" if ok else f"没找到消息 #{raw_id}"
+
+    if lower.startswith(("id:", "derived:")):
+        prefix = q.split(":", 1)[1].strip()
         if len(prefix) < 4:
             return "编号至少给 4 位（候选里方括号内的前几位）"
         ids = await port.resolve(prefix)
@@ -36,15 +57,24 @@ async def forget_text(core, arg: str) -> str:
         if len(ids) > 1:
             return "编号不唯一，再多给几位"
         ok = await port.forget(ids[0])
-        return ("已删掉这条长期记忆。原始聊天和已有纪要仍保留。"
+        return ("已删掉这条派生记忆，并同步清理关联跟进、纪要与画像残留。"
                 if ok else "删除失败（可能已经被清理）")
 
     items = await port.recall(q, ("fact",), 3)
-    if not items:
-        return "没找到相关记忆。"
-    lines = ["要忘掉哪一条？用 /forget id:编号 确认："]
+    raw_hits = []
+    if hasattr(core, "search_user_messages"):
+        try:
+            session = core.private_session() if hasattr(core, "private_session") else ""
+            raw_hits = await core.search_user_messages(session, q, limit=3)
+        except Exception:  # noqa: BLE001
+            raw_hits = []
+    if not items and not raw_hits:
+        return f"没找到相关记忆（可用 /forget mute:{q[:20]} 直接停止引用该词）。"
+    lines = ["要忘掉哪一条？（/forget id:编号 清派生 · /forget raw:消息号 删原话 · /forget mute:词 禁提）"]
     for it in items:
         lines.append(f"[{it.ref[:8]}] {it.text[:40]}")
+    for row in raw_hits:
+        lines.append(f"[raw:{row['id']}] {row['content'][:40]}")
     return NL.join(lines)
 
 

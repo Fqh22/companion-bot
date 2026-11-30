@@ -15,10 +15,11 @@ from app_core import paths as _paths
 from app_core import profile as profile_mod
 from app_core.learn_store import (  # noqa: F401
     CHAT_DB, CORRECTIONS, CURIOUS, LEARN, MEM_DB, NOTES, PROFILE,
-    PROFILE_JSON, RAW, SKILLS, _CURIOUS_BAD, _clean_key, _grams, _list_key,
-    apply_review, curious_ok, dedupe_items, merge_list, normalize_correction,
-    note_list, profile_conf, profile_fields, profile_path, profile_previous,
-    profile_seen, read_list, recent_corrections, resolve_curious, save_profile,
+    PROFILE_JSON, PROVENANCE, RAW, SKILLS, _CURIOUS_BAD, _clean_key, _grams, _list_key,
+    apply_review, contradicts_rule, curious_ok, dedupe_items, is_ephemeral_utterance,
+    merge_list, normalize_correction, note_list, profile_conf, profile_fields,
+    profile_path, profile_previous, profile_seen, read_list, read_provenance,
+    recent_corrections, record_provenance, resolve_curious, save_profile,
     too_similar, write_list,
 )
 from app_core.learn_constants import (  # noqa: F401

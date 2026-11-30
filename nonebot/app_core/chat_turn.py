@@ -33,9 +33,10 @@ from app_core.chat_turn_commit import CommitMixin
 TURN_DEPS = {
     "_affect_port", "_memory_port", "_recall_context", "_run_tools",
     "_select_model_for_turn", "_thinking_for", "build_messages", "caption_images",
-    "first_token_budget", "get_digest", "history", "history_max_chars", "image_history", "interpret_intent",
-    "history_evidence", "history_evidence_images", "last_user_ts", "max_tokens", "memory", "persist_inbound", "persona_for",
-    "recalled_image", "save_image_references", "trailing_unanswered_images",
+    "existing_message_ids", "first_token_budget", "get_digest", "history", "history_max_chars",
+    "image_history", "interpret_intent", "history_evidence", "history_evidence_images",
+    "last_user_ts", "max_tokens", "memory", "persist_inbound", "persona_for",
+    "recalled_image", "resolve_reference_speaker", "save_image_references", "trailing_unanswered_images",
     "recall_query_items", "reply_deadline", "reply_min_tokens", "fallback_lines", "seg_max",
 }
 
@@ -155,6 +156,12 @@ class ChatTurnMixin(CommitMixin):
         # 先读历史、后写本轮：否则刚写进去的这句会被 history() 读回来，
         # 再在 build_messages 末尾追加一次 —— 同一句话在 prompt 里出现两遍。
         turn.history = await self.history(session, max_chars=hist_budget)
+        turn.reply_to_ref = str(reply_to or "")
+        if reply_to and hasattr(self, "resolve_reference_speaker"):
+            try:
+                turn.quote_speaker = await self.resolve_reference_speaker(session, reply_to)
+            except (sqlite3.Error, OSError, ValueError):
+                turn.quote_speaker = ""
         recalled = None
         if reply_to and not turn.images:
             try:
@@ -471,6 +478,7 @@ class ChatTurnMixin(CommitMixin):
                 selected = await method(
                     turn.session, text, kind, before=turn.user_msg_id, reference=reply_to,
                     semantic=semantic, now=time.time())
+                turn.history_selection = selected
                 block = selected.render() if mode != "shadow" else ""
                 turn.history_evidence_block = block
                 if (block and not selected.ambiguous and not turn.images and not turn.recalled_image_paths
@@ -538,12 +546,7 @@ class ChatTurnMixin(CommitMixin):
         """拼 prompt：风格块、待办、相处状态、画像、知识合成一条 system 消息。"""
         turn.stage = RENDER_SLOTS
         # 取数与渲染分离：PREFETCH/READ_HISTORY 只写 turn.prefetch，
-        # 到这里按 SLOTS 的固定顺序落槽位。
-        for _k in ("weather", "search", "followup"):
-            for _o, _v in turn.prefetch.get(_k) or ():
-                turn.set_slot(_k, _v, _o)
-
-        # 当前轮就能"看见"图：先给一次图注，再进 prompt。
+        # 到这里先统一证据选材，再按 SLOTS 的固定顺序落槽位。
         _cap = ""
         if turn.images:
             turn.calls["caption"] = turn.calls.get("caption", 0) + 1
@@ -554,13 +557,77 @@ class ChatTurnMixin(CommitMixin):
                     else:
                         _cap = await self.caption_images(turn.images)
                 if _cap:
-                    turn.set_slot("caption",
-                                  "[图注] " + _cap + "（机器人生成，图中发言人未核实；细节不确定就别硬说）")
                     # 只生成文本。**写回历史留到 POST_WRITE**：RENDER_SLOTS 不许写库，
                     # 否则「POST_WRITE 唯一写库」这条不变量在 S1a 之后一直是被违反的。
                     turn.caption_text = _cap
             except Exception as e:  # noqa: BLE001
                 log.debug("当前轮图注失败：%s", e)
+
+        from app_core import evidence as evidence_mod, forget_policy
+
+        all_sids = [
+            int(s) for m in (turn.memories or ())
+            for s in (m.get("source_msg_ids") or ()) if str(s).isdigit()
+        ]
+        existing_ids = None
+        if all_sids and hasattr(self, "existing_message_ids"):
+            try:
+                existing_ids = await self.existing_message_ids(all_sids, session=turn.session)
+            except Exception:  # noqa: BLE001
+                existing_ids = None
+        sel = turn.history_selection
+        bundle = evidence_mod.select_evidence(
+            turn_window=turn.window,
+            quote_text=turn.quote_text,
+            quote_speaker=turn.quote_speaker,
+            quote_ref=turn.reply_to_ref,
+            history_messages=getattr(sel, "messages", ()) if sel else (),
+            state_id=int(getattr(sel, "state_id", 0) or 0) if sel else 0,
+            caption_text=_cap,
+            prior_images=turn.prior_images,
+            memories=turn.memories,
+            existing_msg_ids=existing_ids,
+            digest=turn.digest,
+            lessons=turn.lessons,
+            profile_block=turn.profile_block,
+            search_blocks=turn.prefetch.get("search") or (),
+            suppressed_fn=forget_policy.is_suppressed,
+            now=time.time(),
+        )
+        turn.memories = bundle.memories
+        turn.lessons = bundle.lessons
+        turn.profile_block = bundle.profile_block
+        turn.digest = bundle.digest
+        turn.prior_images = bundle.prior_images
+        turn.evidence_items = bundle.items
+        if bundle.search_blocks:
+            turn.prefetch["search"] = bundle.search_blocks
+        else:
+            turn.prefetch.pop("search", None)
+
+        for _k in ("weather", "search", "followup"):
+            for _o, _v in turn.prefetch.get(_k) or ():
+                turn.set_slot(_k, _v, _o)
+        if _cap:
+            turn.set_slot("caption",
+                          "[图注] " + _cap + "（机器人生成，图中发言人未核实；细节不确定就别硬说）")
+
+        timing = current_timing.get()
+        if timing is not None and timing.journal and (sel is not None or bundle.items):
+            try:
+                from app_core import turn_journal
+
+                await turn_journal.record_evidence(
+                    turn.rid,
+                    getattr(sel, "kind", "") if sel else "turn",
+                    getattr(sel, "candidates", ()) if sel else (),
+                    tuple(m.id for m in getattr(sel, "messages", ())) if (sel and turn.history_evidence_block) else (),
+                    int(getattr(sel, "state_id", 0) or 0) if sel else 0,
+                    bool(getattr(sel, "ambiguous", False)) if sel else False,
+                    items=[it.to_dict() for it in bundle.items],
+                )
+            except Exception:  # noqa: BLE001
+                log.debug("记录统一证据明细失败", exc_info=True)
 
         # 此刻：他最近在聊什么、还挂着什么、情绪如何——状态，不是事实。
         try:
@@ -623,7 +690,8 @@ class ChatTurnMixin(CommitMixin):
             turn.msgs.insert(-1, {"role": "system", "content": turn.history_evidence_block})
         turn.msgs[-1:-1] = grounding.evidence(
             turn.history, turn.store_text if turn.store_text is not None else turn.user_text,
-            quote=turn.quote_text, images=bool(turn.images), now=time.time())
+            quote=turn.quote_text, images=bool(turn.images), now=time.time(),
+            quote_speaker=turn.quote_speaker)
         if timing := current_timing.get():
             timing.mark("prepare_finish")
         turn.prepare_ms = (time.perf_counter() - turn.t0) * 1000.0

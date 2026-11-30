@@ -26,6 +26,7 @@ SUITES = {
     "test-response-flow.py": "pre all ci".split(),
     "test-grounding.py": "pre all ci".split(),
     "test-history-evidence.py": "pre all ci".split(),
+    "test-overhaul-acceptance.py": "pre all ci".split(),
     "test-provider-routes.py": "pre all ci".split(),
     "test-dates.py": "pre all ci".split(),
     "test-restore-drill.py": "pre all".split(),

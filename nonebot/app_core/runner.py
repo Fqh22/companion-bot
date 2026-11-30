@@ -148,10 +148,10 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             await deliver_voice_reply(
                 buffered=list(channel.buffered),
                 synth=lambda seg: synthesize(seg, mood=core.mood.load(), rewrite=rewrite),
-                send_voice=lambda path: turn_journal.deliver(
-                    timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path))),
+                send_voice=lambda path, seg="": turn_journal.deliver(
+                    timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
                 send_text=lambda part: turn_journal.deliver(
-                    timing.rid, "text", lambda: channel.send_text(session, part)),
+                    timing.rid, "text", lambda: channel.send_text(session, part), text=part),
                 record_delivery=lambda part, refs: core.record_delivery(
                     session, part, references=refs, turn_id=timing.rid),
                 mode=voice_mode, tag=f"[{platform}]",

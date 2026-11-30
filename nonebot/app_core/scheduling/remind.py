@@ -15,6 +15,7 @@ from app_core import paths as _paths
 from app_core.kernel import db as _db
 
 DB = _paths.DATA / "chat.db"
+_INIT_READY: dict[str, int] = {}
 
 MAX_DAYS = 180          # 最远只接受半年内的提醒
 MAX_TEXT = 200
@@ -29,7 +30,13 @@ def _conn() -> sqlite3.Connection:
 
 
 def init() -> None:
+    target = Path(_db_path())
+    key = str(target)
     c = _conn()
+    if target.exists() and _INIT_READY.get(key) == target.stat().st_ino:
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reminders'").fetchone():
+            c.close()
+            return
     with c:
         c.execute(
             "CREATE TABLE IF NOT EXISTS reminders ("
@@ -41,6 +48,8 @@ def init() -> None:
         c.execute(
             "CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(sent, due_ts)")
     c.close()
+    if target.exists():
+        _INIT_READY[key] = target.stat().st_ino
 
 
 _CN_NUM = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
@@ -211,20 +220,17 @@ def due_now(now: float | None = None) -> list[dict]:
 
 
 def claim(rid: int) -> bool:
-    """先抢占再发送：UPDATE 带 sent=0 条件，只有真正改到行的那一方才发。
-
-    这样即使重启后同一分钟重跑、或者以后跑多实例，也不会重复发同一条提醒。
-    """
+    """先抢占为发送中（sent=2）：重启时按回执区分已发(1)、未知(-1)与未发出的可重试项(0)。"""
     c = _conn()
     with c:
-        cur = c.execute("UPDATE reminders SET sent=1 WHERE id=? AND sent=0", (rid,))
+        cur = c.execute("UPDATE reminders SET sent=2 WHERE id=? AND sent=0", (rid,))
         n = cur.rowcount
     c.close()
     return n > 0
 
 
 def release(rid: int) -> None:
-    """发送失败就把抢占还回去，下一分钟继续试。"""
+    """明确未送达时把抢占还回去，下一分钟继续试。"""
     c = _conn()
     with c:
         c.execute("UPDATE reminders SET sent=0 WHERE id=?", (rid,))
@@ -235,6 +241,14 @@ def mark_sent(rid: int) -> None:
     c = _conn()
     with c:
         c.execute("UPDATE reminders SET sent=1 WHERE id=?", (rid,))
+    c.close()
+
+
+def mark_unknown(rid: int) -> None:
+    """送达结果未知时置为 -1：既不重发造成重复打扰，也与确认送达(1)区分。"""
+    c = _conn()
+    with c:
+        c.execute("UPDATE reminders SET sent=-1 WHERE id=?", (rid,))
     c.close()
 
 

@@ -34,6 +34,7 @@
 | 范围 | 在项目根用 Python 运行的脚本 |
 |---|---|
 | 基础八项 | `ops/lint-plugins.py`、`ops/lint-layers.py`、`ops/test-nonebot-offline.py`、`ops/smoke-all.py`、`ops/test-runner.py`、`ops/test-commands.py`、`ops/link-check.py`、`ops/smoke-plugins.py` |
+| 回合、证据与恢复验收 | `ops/test-response-flow.py`、`ops/test-delivery-ledger.py`、`ops/test-history-evidence.py`、`ops/test-overhaul-acceptance.py` |
 | 静态检查与守门员 | `ops/scan-secrets.py`、`ops/check-links.py`、`ops/test-guards.py`、`ops/test-lint-layers.py`、`ops/test-check-links.py`、`ops/test-embed-guard.py` |
 | 配置、记忆端口和审批护栏 | `ops/test-batch2-guards.py`、`ops/test-batch3-guards.py`、`ops/test-batch4-guards.py` |
 | 独立的线上观测 | 观察期用 `ops/memory-report.py 7` 和 `ops/latency-report.py` 汇总记忆与耗时 |

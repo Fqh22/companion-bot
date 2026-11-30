@@ -306,7 +306,8 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
             await db.execute(
                 "CREATE TRIGGER IF NOT EXISTS delete_inbound_event_refs AFTER DELETE ON messages "
                 "BEGIN DELETE FROM inbound_event_refs WHERE message_id=OLD.id; END")
-            from app_core import turn_journal
+            from app_core import forget_policy, turn_journal
+            await forget_policy.init_schema(db)
             await turn_journal.init_schema(db)
             await turn_journal.recover(db)
             recovered = await turn_journal.recover_inbound(db)
@@ -390,11 +391,27 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
         kb.init()
         remind.init()
         followup.init(DB)
+        await turn_journal.recover_reminders(DB)
         repaired = await turn_journal.recover_deliveries(DB, self._is_owner)
+        try:
+            from app_core import audit as _audit_mod
+            _audit_mod.recover()
+        except Exception as e:  # noqa: BLE001
+            log.warning("审批恢复检查失败：%s", e)
+        try:
+            await asyncio.to_thread(forget_policy.reconcile_sync, self, chat_db=DB)
+        except Exception as e:  # noqa: BLE001
+            log.warning("遗忘墓碑对齐失败：%s", e)
         if recovered:
             log.info("恢复 %s 条尚未聚合的私聊输入", recovered)
         if repaired:
             log.info("补记 %s 个已确认送达的私聊回合", repaired)
+
+    @staticmethod
+    def register_media_fetcher(platform: str, fetcher) -> None:
+        from app_core import turn_journal
+
+        turn_journal.register_media_fetcher(platform, fetcher)
 
     async def caption_images(self, paths: list, limit: int = 2, *, text_first: bool = False) -> str:
         """提取当前图片的文字或描述，并复用到历史。"""

@@ -83,13 +83,22 @@ class CoreMemoryPort:
         tr: list[dict] = []
 
         if "fact" in types:
+            from app_core import forget_policy
+
             rows = await self.core.memory.recall(query, limit, qv=qv, touch=touch)
+            kept_rows = 0
             for r in rows:
                 meta = r.get("meta") or {}
+                doc_id = str(r.get("doc_id") or "")
+                text = str(r.get("text") or "")
+                sids = [int(x) for x in (meta.get("source_msg_ids") or ()) if str(x).isdigit()]
+                if forget_policy.is_suppressed(doc_id=doc_id, msg_ids=sids, text=text):
+                    continue
+                kept_rows += 1
                 out.append(MemoryItem(
                     type="fact",
-                    text=str(r.get("text") or ""),
-                    ref=str(r.get("doc_id") or ""),
+                    text=text,
+                    ref=doc_id,
                     source="memory",
                     created=float(meta.get("create_time") or 0.0),
                     last_used=float(meta.get("last_access_time") or 0.0),
@@ -99,7 +108,7 @@ class CoreMemoryPort:
                              "source_msg_ids": meta.get("source_msg_ids") or (),
                              "source_range": meta.get("source_range") or ""},
                 ))
-            tr.append({"type": "fact", "n": len(rows), "limit": limit,
+            tr.append({"type": "fact", "n": kept_rows, "limit": limit,
                        "lexical": sum(r.get("recall_kind") == "lexical" for r in rows)})
 
         if "knowledge" in types:
@@ -210,12 +219,20 @@ class CoreMemoryPort:
         """把一条记忆标成「被推翻」。软删，可恢复；和 forget 的区别是不删原文。"""
         return self.core.memory.supersede(ref, by, why)
 
-    async def forget(self, ref: str, type: str = "fact") -> bool:
-        """真删一条 fact（ref = doc_id）。用户要求忘记时走这里，不走归档。
+    async def forget(self, ref: str, type: str = "fact", *, tier: str = "derived") -> bool:
+        """分级遗忘：mute（仅禁提）/ derived（默认，清派生及防复活墓碑）/ raw（删原话及全部派生）。"""
+        from app_core import forget_policy
 
-        type 只支持 fact；传其它类型显式报错，而不是返回 False——
-        "没找到"和"这类型不支持"必须能区分。
-        """
+        if tier == "mute":
+            res = await forget_policy.suppress(self.core, ref)
+            return bool(res.get("ok"))
+        if tier == "raw":
+            try:
+                mid = int(ref)
+            except ValueError:
+                return False
+            res = await forget_policy.purge_raw(self.core, mid)
+            return bool(res.get("ok"))
         if type == "task":
             kind, _, sid = ref.partition(":")
             try:
@@ -235,7 +252,8 @@ class CoreMemoryPort:
 
         if type != "fact":
             raise NotImplementedError(f"forget 只支持 fact / task，收到 {type}")
-        return bool(self.core.memory.delete(ref))
+        res = await forget_policy.purge_derived(self.core, ref)
+        return bool(res.get("ok"))
 
     async def remember_profile(self, fields: dict, conf: dict | None = None,
                                evidence: dict | None = None,

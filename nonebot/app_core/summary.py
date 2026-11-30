@@ -368,6 +368,16 @@ class SummaryMixin:
         if len(rows) < 4:
             return bool(retry_range)
         target = int(rows[-1][0])
+        from app_core import forget_policy
+
+        rows = [
+            r for r in rows
+            if not forget_policy.is_suppressed(msg_ids=(int(r[0]),), text=str(r[2] or ""), db_path=DB)
+        ]
+        if not rows:
+            if not retry_range:
+                await self._save_summary_state(session, n, target)
+            return True
         # 逐条带时间：一批对话可能横跨几天，同两句「明天」不是同一天（2026-11-22）。
         dialog = summarize.format_dialog([(r[1], r[2], r[3]) for r in rows])
         # 相对日期的换算基准 = 这段对话最后一条消息的时间（最接近模型眼里的「现在」）

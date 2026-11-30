@@ -17,14 +17,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sqlite3
 import sys
 import time
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
-sys.path.insert(0, "/opt/nonebot")
+_CODE = Path(os.environ.get("QQBOT_CODE_DIR", str(Path(__file__).resolve().parent.parent / "nonebot")))
+sys.path.insert(0, str(_CODE if (_CODE / "app_core").is_dir() else Path("/opt/nonebot")))
 
+from app_core import forget_policy  # noqa: E402
 from app_core.memory import Memory  # noqa: E402
 from app_core.vec import pack  # noqa: E402
 
@@ -43,6 +47,7 @@ async def main() -> int:
         return 1
     if args.apply:
         m.init()
+        forget_policy.reconcile_sync(SimpleNamespace(memory=m))
     c: sqlite3.Connection = m._conn()
     has_space = "space" in {row[1] for row in c.execute("PRAGMA table_info(memory_vectors)")}
     space_expr = "COALESCE(v.space,'')" if has_space else "''"

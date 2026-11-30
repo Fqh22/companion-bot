@@ -32,6 +32,7 @@ log = logging.getLogger("qqbot.audit")
 
 AUDIT_LOG = _paths.DATA / "audit.jsonl"
 PENDING_FILE = _paths.DATA / "audit-pending.json"
+EXECUTING_FILE = _paths.DATA / "audit-executing.json"
 PENDING_TTL = 600.0            # 10 分钟：没人批准就作废
 MAX_PENDING = 50
 
@@ -180,27 +181,44 @@ def _load_pending(path: Path) -> dict:
         return {}
 
 
+def _executing_path(pending_path: Path | None = None) -> Path:
+    p = Path(pending_path) if pending_path else PENDING_FILE
+    return p.with_name(p.stem + "-executing.json")
+
+
 def propose(name: str, args: dict, session: str = "",
             pending_path: Path | None = None,
-            log_path: Path | None = None) -> str:
-    """登记一个待授权请求，返回 `/approve` 用的 id。"""
+            log_path: Path | None = None, *, turn_id: str = "") -> str:
+    """登记一个待授权请求，返回 `/approve` 用的 id，并记录发起回合与参数摘要。"""
     p = Path(pending_path) if pending_path else PENDING_FILE
+    lp = Path(log_path) if log_path else AUDIT_LOG
     now = time.time()
+    expired_items: list[tuple[str, dict]] = []
     # 与 decide 共用一把锁：并发 propose 会互相覆盖待授权条目。
     with _DECIDE_LOCK:
-        items = {k: v for k, v in _load_pending(p).items()
-                 if now - float(v.get("ts") or 0) < PENDING_TTL}
+        loaded = _load_pending(p)
+        items = {}
+        for k, v in loaded.items():
+            if now - float(v.get("ts") or 0) < PENDING_TTL:
+                items[k] = v
+            else:
+                expired_items.append((k, v))
         rid = uuid.uuid4().hex[:8]
         items[rid] = {"ts": now, "name": name,
-                      "args": dict(args or {}), "session": session}
+                      "args": dict(args or {}), "session": session,
+                      "turn_id": str(turn_id or "")}
         # 只留最近 MAX_PENDING 条，别让没人管的请求一直堆着
         items = dict(sorted(items.items(), key=lambda kv: -float(kv[1].get("ts") or 0))
                      [:MAX_PENDING])
         # 登记必须落盘成功才算数：落盘失败还返回 id，主人会拿到一个不存在的
         # 授权号。让异常上抛，由 tools.execute 拒绝本次写操作。
         _write(p, json.dumps(items, ensure_ascii=False, indent=1))
+    for exp_id, exp in expired_items:
+        record(str(exp.get("name") or ""), target=target_of(str(exp.get("name") or ""), exp.get("args") or {}),
+               actor="system", status="expired", request_id=exp_id,
+               session=str(exp.get("session") or ""), note=f"turn={exp.get('turn_id', '')}", path=lp)
     record(name, target=target_of(name, args), actor="model", status="pending",
-           request_id=rid, session=session, path=log_path)
+           request_id=rid, session=session, note=(f"turn={turn_id}" if turn_id else ""), path=lp)
     return rid
 
 
@@ -213,13 +231,10 @@ _DECIDE_LOCK = threading.Lock()
 def decide(request_id: str, approved: bool, by: str = "",
            pending_path: Path | None = None,
            log_path: Path | None = None) -> dict | None:
-    """批准 / 拒绝；返回原来的请求（供调用方重放执行），过期或不存在的返回 None。
-
-    **先原子领取再执行**：把请求从 pending 里删掉并落盘成功之后才返回 item。
-    落盘失败就返回 None——调用方不会执行；同一 ID 也不会因为"删失败但仍返回"
-    被重放。返回之后即使执行失败，请求也不会回到 pending（at-most-once）。
-    """
+    """批准 / 拒绝；批准时同时写入 executing 账本，执行中断重启后标记为 unknown。"""
     p = Path(pending_path) if pending_path else PENDING_FILE
+    lp = Path(log_path) if log_path else AUDIT_LOG
+    ep = _executing_path(pending_path)
     rid = str(request_id or "").strip()
     with _DECIDE_LOCK:
         items = _load_pending(p)
@@ -231,15 +246,89 @@ def decide(request_id: str, approved: bool, by: str = "",
             status = "expired"
         try:
             _write(p, json.dumps(items, ensure_ascii=False, indent=1))
+            if status == "approved":
+                exec_items = _load_pending(ep)
+                exec_items[rid] = {**item, "approved_at": time.time(), "approved_by": by or "owner"}
+                _write(ep, json.dumps(exec_items, ensure_ascii=False, indent=1))
         except Exception as e:  # noqa: BLE001
             # 没删掉就不能执行：否则下次批准还能再执行一遍。
             log.error("待授权记录落盘失败，拒绝执行 %s：%s", rid, e)
             return None
+        turn_note = f"turn={item.get('turn_id')}" if item.get("turn_id") else ""
         record(str(item.get("name") or ""), target=target_of(
             str(item.get("name") or ""), item.get("args") or {}),
             actor=by or "owner", status=status, request_id=rid,
-            session=str(item.get("session") or ""), path=log_path)
-    return item if status == "approved" else None
+            session=str(item.get("session") or ""), note=turn_note, path=lp)
+    return {**item, "request_id": rid} if status == "approved" else None
+
+
+def finish_execution(request_id: str, status: str, *, before: str = "", after: str = "",
+                     note: str = "", pending_path: Path | None = None,
+                     log_path: Path | None = None) -> None:
+    """结束已批准操作的执行期追踪，把确认结果关联回同一 request_id 与发起回合。"""
+    rid = str(request_id or "").strip()
+    if not rid:
+        return
+    ep = _executing_path(pending_path)
+    lp = Path(log_path) if log_path else AUDIT_LOG
+    with _DECIDE_LOCK:
+        exec_items = _load_pending(ep)
+        item = exec_items.pop(rid, None)
+        if item is not None:
+            try:
+                _write(ep, json.dumps(exec_items, ensure_ascii=False, indent=1))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("清理 executing 审批账本失败 %s：%s", rid, exc)
+    if item is not None:
+        t_note = f"turn={item.get('turn_id')}" if item.get("turn_id") else ""
+        merged_note = " ".join(x for x in (t_note, note) if x)
+        record(str(item.get("name") or ""), target=target_of(str(item.get("name") or ""), item.get("args") or {}),
+               actor=str(item.get("approved_by") or "owner"), status=status,
+               before=before, after=after, request_id=rid,
+               session=str(item.get("session") or ""), note=merged_note, path=lp)
+
+
+def recover(pending_path: Path | None = None, log_path: Path | None = None) -> int:
+    """进程重启恢复：将批准后执行到一半中断的操作标记为 unknown，绝不盲目重放写副作用。"""
+    p = Path(pending_path) if pending_path else PENDING_FILE
+    lp = Path(log_path) if log_path else AUDIT_LOG
+    ep = _executing_path(pending_path)
+    now = time.time()
+    interrupted: list[tuple[str, dict]] = []
+    expired_items: list[tuple[str, dict]] = []
+    with _DECIDE_LOCK:
+        if ep.exists():
+            exec_items = _load_pending(ep)
+            for rid, item in exec_items.items():
+                interrupted.append((rid, item))
+            if exec_items:
+                try:
+                    _write(ep, "{}")
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("清空中断审批账本失败：%s", exc)
+        if p.exists():
+            pend = _load_pending(p)
+            kept = {}
+            for rid, item in pend.items():
+                if now - float(item.get("ts") or 0) < PENDING_TTL:
+                    kept[rid] = item
+                else:
+                    expired_items.append((rid, item))
+            if expired_items:
+                try:
+                    _write(p, json.dumps(kept, ensure_ascii=False, indent=1))
+                except Exception:  # noqa: BLE001
+                    pass
+    for rid, item in interrupted:
+        t_note = f"turn={item.get('turn_id')} interrupted_during_execution".strip()
+        record(str(item.get("name") or ""), target=target_of(str(item.get("name") or ""), item.get("args") or {}),
+               actor=str(item.get("approved_by") or "owner"), status="unknown",
+               request_id=rid, session=str(item.get("session") or ""), note=t_note, path=lp)
+    for rid, item in expired_items:
+        record(str(item.get("name") or ""), target=target_of(str(item.get("name") or ""), item.get("args") or {}),
+               actor="system", status="expired", request_id=rid,
+               session=str(item.get("session") or ""), path=lp)
+    return len(interrupted)
 
 
 def target_of(name: str, args: dict) -> str:

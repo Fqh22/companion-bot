@@ -399,7 +399,17 @@ async def _handle(data) -> None:
         # 在共享会话和平台会话两种布局下都能找到 chat_id。
         session = config.owner_session() or f"feishu:{open_id}"
         media = "语音" if voice_loader else "图片" if loaders else ""
-        if not await core.stage_inbound(session, f"feishu:{msg.chat_id}", mid, text, media=media):
+        spec = None
+        if media:
+            spec = {
+                "platform": "feishu",
+                "chat_id": str(msg.chat_id),
+                "message_id": mid,
+                "image_keys": list(parsed["image_keys"]),
+                "audio_key": parsed["audio_key"],
+            }
+        if not await core.stage_inbound(session, f"feishu:{msg.chat_id}", mid, text,
+                                        media=media, attachment_spec=spec):
             return
         try:
             core.note_user_active(session)
@@ -416,6 +426,31 @@ async def _handle(data) -> None:
                       voice_loader=voice_loader)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[feishu] 接收失败：{e!r}")
+
+
+async def _recover_feishu_media(spec: dict) -> dict | None:
+    mid = str(spec.get("message_id") or spec.get("event_id") or "")
+    if not mid:
+        return None
+    img_keys = spec.get("image_keys") or []
+    if img_keys:
+        saved = []
+        for k in img_keys[:3]:
+            p = await _load_image(mid, str(k))
+            if p:
+                saved.append(p)
+        if saved:
+            ref = str(spec.get("platform_ref") or f"feishu:{mid}")
+            return {"images": {ref: saved}}
+    audio_key = str(spec.get("audio_key") or "")
+    if audio_key:
+        txt = await _load_voice(mid, audio_key)
+        if txt:
+            return {"transcript": txt}
+    return None
+
+
+core.register_media_fetcher("feishu", _recover_feishu_media)
 
 
 async def _run_turn(key: tuple[str, str], turn: Turn) -> None:

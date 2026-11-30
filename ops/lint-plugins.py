@@ -204,7 +204,7 @@ CORE_API = {
     "memory_embed", "memory_restore",
     # 写历史（插件发消息后必须回写，否则机器人不记得自己说过什么）
     "record_assistant", "record_delivery", "append_to_message", "note_user_active",
-    "stage_inbound",
+    "stage_inbound", "register_media_fetcher",
     "note_followup_asked",
     # 兼容入口
     "remember_safe", "catch_up_summary", "complete_raw", "init_db", "interpret_intent",
@@ -306,7 +306,7 @@ _MEM_MODULES = frozenset({"memory", "profile", "wiki", "kb", "diary", "learn"})
 _MEM_EXEMPT = frozenset({
     # summary.py 是 chat.py 拆出的同一批代码（2026-11-16）：操作的是 self.memory 实例，
     # 和 chat.py 一样属于装配点，不是绕过 MemoryPort 的第三方直连。
-    "app_core/chat.py", "app_core/summary.py",
+    "app_core/chat.py", "app_core/summary.py", "app_core/forget_policy.py",
     "app_core/memory_port.py", "app_core/memory.py",
     "app_core/memory_store.py", "app_core/memory_index.py", "app_core/kb.py",
     "app_core/plugin_api.py",  # 插件门面的装配点：只 import 不调用

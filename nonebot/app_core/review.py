@@ -177,8 +177,13 @@ def _recent_user_sources(session: str) -> dict[int, str]:
 async def review(core) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
     session = _session_of(core)
-    memories = _documents_since(1, session)
-    sources = {row_id: text for row_id, text in _recent_user_sources(session).items() if text}
+    from app_core import forget_policy
+
+    memories = [m for m in _documents_since(1, session) if not forget_policy.is_suppressed(text=m)]
+    sources = {
+        row_id: text for row_id, text in _recent_user_sources(session).items()
+        if text and not forget_policy.is_suppressed(msg_ids=(int(row_id),), text=text)
+    }
     if not (memories or sources):
         return f"{today} 没有新的对话材料，跳过复盘"
     profile = _profile_block_for_review()

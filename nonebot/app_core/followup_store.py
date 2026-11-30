@@ -19,14 +19,46 @@ from app_core.followup_domain import (  # noqa: F401
 log = logging.getLogger("qqbot.followup")
 
 DB = _paths.DATA / "chat.db"
+_INIT_READY: dict[str, int] = {}
 
 
 def _conn() -> sqlite3.Connection:
     return _db.connect(DB, timeout=15.0)
 
+
+def _ensure_proactive_log(c: sqlite3.Connection) -> None:
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS proactive_log ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "ts REAL NOT NULL,"
+        "topic_key TEXT NOT NULL,"
+        "topic TEXT NOT NULL,"
+        "text TEXT NOT NULL,"
+        "settled_ts REAL NOT NULL DEFAULT 0,"
+        "ignored INTEGER NOT NULL DEFAULT 0,"
+        "session TEXT NOT NULL DEFAULT '',"
+        "assistant_msg_id INTEGER NOT NULL DEFAULT 0,"
+        "answered_ts REAL NOT NULL DEFAULT 0,"
+        "platform_ref TEXT NOT NULL DEFAULT '')")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_proactive_ts ON proactive_log(ts)")
+
+
 def init(db_path=None) -> None:
-    c = _db.connect(db_path, timeout=15.0) if db_path is not None else _conn()
+    from pathlib import Path as _P
+
+    target = _P(db_path) if db_path is not None else _P(DB)
+    key = str(target)
+    c = _db.connect(target, timeout=15.0)
+    if target.exists() and _INIT_READY.get(key) == target.stat().st_ino:
+        ready = c.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+            "AND name IN ('followups','delivery_refs','proactive_log')"
+        ).fetchone()[0]
+        if ready == 3:
+            c.close()
+            return
     with c:
+        _ensure_proactive_log(c)
         c.execute(
             "CREATE TABLE IF NOT EXISTS followups ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -79,9 +111,11 @@ def init(db_path=None) -> None:
             c.execute(
                 "CREATE TRIGGER IF NOT EXISTS delete_delivery_refs AFTER DELETE ON messages "
                 "BEGIN DELETE FROM delivery_refs WHERE assistant_msg_id=OLD.id; END")
-        c.execute("UPDATE followups SET status='done' "
-                  "WHERE done=1 AND status='todo'")
+        if c.execute("SELECT 1 FROM followups WHERE done=1 AND status='todo' LIMIT 1").fetchone():
+            c.execute("UPDATE followups SET status='done' WHERE done=1 AND status='todo'")
     c.close()
+    if target.exists():
+        _INIT_READY[key] = target.stat().st_ino
 
 def add(text: str, source: str = "memory", ref_id: str = "",
         source_ts: float | None = None, *, source_msg_id: int = 0,
@@ -175,8 +209,12 @@ def due_for_asking(limit: int = 5, cooldown_days: float = COOLDOWN_DAYS) -> list
         (cutoff, now, ASK_MAX_TIMES, answer_cutoff,
          max(limit * 6, limit))).fetchall()
     c.close()
+    from app_core import forget_policy
+
     out = []
     for r in rows:
+        if forget_policy.is_suppressed(text=str(r[1] or ""), db_path=DB):
+            continue
         if not askable(r[1]):
             continue
         if not_before_epoch(r[1], now) > now:
@@ -188,6 +226,19 @@ def due_for_asking(limit: int = 5, cooldown_days: float = COOLDOWN_DAYS) -> list
                     "created": r[3], "asks": r[4], "status": r[5],
                     "source_ts": src})
     return out[:limit]
+
+
+def defer_unknown(fid: int, cooldown_seconds: float = 14400.0) -> None:
+    """主动消息送达状态未知时静默冷却该跟进，避免重复追问且不伪造已送达记录。"""
+    if not fid:
+        return
+    init()
+    until = time.time() + max(60.0, float(cooldown_seconds))
+    with closing(_conn()) as c, c:
+        c.execute(
+            "UPDATE followups SET quiet_until=MAX(quiet_until, ?) WHERE id=? AND done=0 AND quiet_until>=0",
+            (until, int(fid)),
+        )
 
 def mark_asked(ids: list[int], msg_id: int = 0, asked_text: str = "") -> None:
     if not ids:
@@ -460,8 +511,12 @@ def pending(limit: int = 10) -> list[dict]:
         "AND quiet_until>=0 AND quiet_until<=? ORDER BY created_ts DESC LIMIT ?",
         (now, max(limit * 6, limit))).fetchall()
     c.close()
+    from app_core import forget_policy
+
     out = []
     for r in rows:
+        if forget_policy.is_suppressed(text=str(r[1] or ""), db_path=DB):
+            continue
         if not askable(r[1]):
             continue
         if float(r[7] or 0) > 0:
@@ -475,6 +530,8 @@ def pending(limit: int = 10) -> list[dict]:
 
 def for_prompt(user_text: str, limit: int = 3) -> list[str]:
     """普通回复注入：能问的只在聊到相关词时给；已回应/已搁置的带上状态，不当成没问过。"""
+    from app_core import forget_policy
+
     t = user_text or ""
     lines = [x["text"][:40] for x in pending(limit * 2)
              if shared_span(x.get("text") or "", t)]
@@ -487,6 +544,8 @@ def for_prompt(user_text: str, limit: int = 3) -> list[str]:
         "ORDER BY answered_ts DESC, status_ts DESC LIMIT 20", (time.time(),)).fetchall()
     c.close()
     for text, status, answered in rows:
+        if forget_policy.is_suppressed(text=str(text or ""), db_path=DB):
+            continue
         if not shared_span(text or "", t):
             continue
         label = "已搁置" if status == "postponed" else "已回应"
@@ -548,7 +607,7 @@ def record_delivery(db, session: str, text: str, *, track_followup: bool,
                     topic_key: str = "", topic: str = "", turn_id: str = "") -> int:
     """将已发送的正文、引用、跟进及主动日志写进同一个 SQLite 事务。"""
     references = tuple(dict(references).items())
-    with closing(sqlite3.connect(db, timeout=15)) as c, c:
+    with closing(_db.connect(db, timeout=15.0)) as c, c:
         # 先拿写锁，让重复平台回执的检查和插入串行。
         c.execute("BEGIN IMMEDIATE")
         for reference, _ in references:
@@ -570,6 +629,7 @@ def record_delivery(db, session: str, text: str, *, track_followup: bool,
             c.execute("INSERT INTO turn_deliveries(message_id,turn_id) VALUES (?,?)", (msg_id, turn_id))
             c.execute("DELETE FROM unprojected_delivery WHERE turn_id=?", (turn_id,))
         if topic_key:
+            _ensure_proactive_log(c)
             c.execute(
                 "INSERT INTO proactive_log(ts,topic_key,topic,text,session,assistant_msg_id,platform_ref) "
                 "VALUES(?,?,?,?,?,?,?)",

@@ -2,9 +2,9 @@
 
 # companion
 
-**It serves exactly one person. It remembers you across months — and knows when to say nothing.**
+**It serves exactly one person. It remembers you across months, knows which window you spoke from, and knows when to say nothing.**
 
-Self-hosted · single process · local SQLite · swap the model, the channel or the memory engine — it is still *it*.
+Self-hosted · single process · local SQLite · shared relationship with per-window isolation · swap model or channel and it is still *it*
 
 [![CI](https://github.com/Fqh22/companion-bot/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/Fqh22/companion-bot/actions/workflows/lint.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -12,13 +12,12 @@ Self-hosted · single process · local SQLite · swap the model, the channel or 
 
 [Quick start](#five-minute-quick-start) · [How it works](#how-it-works) · [Add a channel](#add-a-channel) · [Docs](#docs)
 
-> This English version may lag behind the Chinese [README.md](README.md); the Chinese one is authoritative.
+> This English overview mirrors the authoritative Chinese [README.md](README.md).
 
 </div>
 
 > **Unofficial project**: not affiliated with Tencent, Feishu/Lark or any IM platform.
-> The QQ channel relies on third-party OneBot implementations, which can break or get accounts flagged —
-> use a throwaway account for personal use only. Personal WeChat is not supported.
+> The QQ channel relies on third-party OneBot implementations — use a secondary account for personal use only. Personal WeChat is not supported.
 
 ---
 
@@ -26,76 +25,44 @@ Self-hosted · single process · local SQLite · swap the model, the channel or 
 
 **Not "a chatbot with an LLM bolted on", and not role-play.**
 
-The usual "AI companion" recipe is: retrieve on every turn, stuff ten memories into the prompt,
-make the model sound more like it knows you. Measured on real companion traffic, that is the wrong recipe —
-only about **3.4%** of messages actually need recall, and recall gating performs near chance (AUROC 0.530).
-**Better retrieval does not fix "when not to retrieve".**
+On real companion traffic, only about **3.4%** of messages actually need cross-turn recall; stuffing ten memories into every prompt causes topic drift and over-interpretation. Its first pillar is **judgement and deterministic boundaries**, not retrieval volume:
 
-So judgement is the first pillar, not memory:
-
-| | A chatbot | companion |
+| Dimension | Typical chatbot | companion |
 |---|---|---|
-| Every turn | retrieve → stuff context → answer | decide first: does this need recall, a follow-up, speaking at all? |
-| Where memory lives | material for the prompt | a resource called when needed; facts traceable, conflicts adjudicated |
-| Talk vs silence | say more | sometimes the right move is not to answer |
+| **Every turn** | retrieve → stuff context → answer | batch burst inputs, gauge intent, retrieve or verify only when warranted |
+| **Multi-device & quotes** | either siloed per app or mixed blindly | QQ & Feishu share one relationship/memory while isolating per-window media and quotes |
+| **Delivery & crashes** | silently drop or double-send after timeouts | 3-state receipts (`delivered / rejected / unknown`) + turn journal; `unknown` never auto-resends |
+| **Memory & forgetting** | append-only or delete vector while leaving digest residue | source-weighted evidence + 3-tier `/forget` (`mute`, `derived`, `raw` with hash-only tombstones) |
 
-Three commitments:
+Plus two hard engineering guarantees:
 
-- **Judgement** — did it hear you, is there anything to act on, is the dose right.
-- **Memory** — expression never contaminates recorded facts; it is looked up only when needed.
-- **Presence** — text / voice / image / sticker are *forms*, and form carries intent.
-
-Plus two engineering constraints:
-
-- **Carryable** — persona, memory and relationship state export to human-readable, diffable files; change the model, channel or memory engine and it is still *it*.
-- **Authorizable** — small tasks (reminders, lookups, tidying up, sending messages) can be completed, but every side effect is traceable, reversible and needs approval. No unsupervised multi-step execution.
-
-It does **not** do: multi-tenant hosting, a plugin marketplace, a public web UI, unsupervised autonomous planning,
-or "more human" silent forgetting and distortion. Full definition and trade-offs: [docs/01-定义与决策.md](docs/01-定义与决策.md) (Chinese).
+- **Carryable** — persona, memories, profile, relations, corrections, follow-ups and forget tombstones export to a human-readable, diffable bundle (`ops/export-subject.py`) with SHA-256 verification; vector spaces are version-tagged and rebuildable.
+- **Authorizable** — side-effecting tools write to a hash-chained audit log (`audit.jsonl`) and `turn_effects`; optional `/approve` gate tracks expiry and mid-execution interruptions.
 
 ---
 
 ## How it works
 
-### One turn
-
 ```mermaid
 flowchart TD
-    P[platform<br/>QQ / Feishu / terminal] --> A[adapters<br/>platform fields → InboundMessage]
-    A --> E[engine<br/>turn facade]
-    E --> T[chat_turn<br/>gather → compose → generate → commit]
-    T --> M[(memory<br/>facts / profile / knowledge)]
-    T --> L[LLM + tool loop]
-    T --> R[runner<br/>typing / streaming / deadlines / pacing]
-    R --> C[Channel<br/>text / image / voice]
-    C --> P
+    P[Platform<br/>QQ / Feishu / Terminal] -->|stage_inbound & dedup| I[inbound_turns<br/>per-window batching / media staging / supersede]
+    I --> R[runner & turn_journal<br/>turn ledger / intent / delivery watchdog]
+    R --> T[chat_turn<br/>gather → unified evidence → model-first compose]
+    T --> M[(Memory & Raw Evidence<br/>space-tagged vectors / profile / notes)]
+    T --> L[Fast/Strong LLM + bounded tool loop]
+    R -->|3-state Receipt / Unknown| J[(turn_effects & unprojected_delivery<br/>atomic projection / crash resume)]
+    J --> P
 ```
 
-- **Gather**: weather, search, follow-ups and recall run in parallel under a first-token budget.
-- **Compose**: stable prefix (profile) first, history in the middle, background block (memory / notes / corrections) last —
-  for cache hits, and so the prefix does not change every turn.
-- **Generate**: model-first, rules only as fallback; at most 6 tool rounds, budget derived from the first-token budget.
-- **Commit**: write history, side-notes ("I just sent a voice message"), shadow samples, summary watermark — order matters.
-
-Deadlines are an implementation detail, not the definition: the 90s ceiling only stops "never finishes";
-what you feel is the 10s first-token budget plus the 30s no-progress timeout.
-
-### Memory
-
-Two write paths: **explicit self-statements land immediately**, batch summaries every 8 turns / 40 messages / 30 idle minutes.
-Facts carry source and time; conflicts **soft-delete the old fact** instead of overwriting. Old items are archived, never hard-deleted.
-A weekly reflection compresses scattered facts into one *understanding* the user can contradict — the only correction path memory has.
-
-### Channels are an adapter layer
-
-There is no `import nonebot` inside `app_core`. A channel declares supported forms and two send primitives;
-turn loop, memory, affect, pacing, deadlines, commands and scheduling are all reused.
+- **Pre-aggregation staging & supersede**: raw user text and attachment specs are persisted before batching (`staged_inbound`) to deduplicate redeliveries and resume media downloads after restarts; short text supplements cleanly supersede unstarted replies in the same window.
+- **Unified evidence selection**: reconciles direct user statements, speaker-verified platform quotes, window-scoped captions/OCR, long-term facts, digests and web search while keeping emotional or banter turns lightweight.
+- **Crash recovery & step-wise compensation**: acknowledged text, voice and proactive sends recover into history on boot; failed summary sub-steps (`batch / followup / contradiction / digest`) retry independently in `summary_derivations` without advancing past lost data.
 
 ---
 
 ## Five-minute quick start
 
-No chat platform needed — talk to it in the terminal. **Python 3.12** (CI only tests this).
+Talk to it locally in the terminal — no chat platform required (**Python 3.12**):
 
 ```bash
 git clone https://github.com/Fqh22/companion-bot.git
@@ -104,122 +71,59 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -r nonebot/requirements.txt
 
 export QQBOT_CODE_DIR=$PWD/nonebot
-python ops/lint-plugins.py           # layering / style, seconds
-python ops/drill-console.py          # terminal channel, temp root, touches no production data
+python ops/lint-plugins.py           # layering & facade checks, seconds
+python ops/drill-console.py          # isolated temp root, touches no production data
 ```
-
-To keep it running, see [Deploy](#deploy); to plug in your own platform, see the next section.
 
 ---
 
 ## Add a channel
 
-Implement "capability declaration + send primitives", convert platform events into `InboundMessage`,
-and hand the rest to `TurnRunner`:
+`app_core` has zero `import nonebot`. A channel declares supported `forms` and returns a 3-state delivery result (`Receipt` / `False` / `DELIVERY_UNKNOWN`):
 
 ```python
+from app_core.delivery import DELIVERY_UNKNOWN, Receipt
+
 class MyChannel:
-    forms = {"text", "image", "voice"}            # what this platform supports
+    forms = {"text", "image", "voice"}
 
-    async def send_part(self, session: str, part) -> bool: ...
+    async def send_text(self, session: str, text: str):
+        try:
+            mid = await sdk.send(session, text)
+            return Receipt("myplat", str(mid), text)
+        except ExplicitRejectError:
+            return False               # rejected: eligible for single retry / fallback
+        except TimeoutError:
+            return DELIVERY_UNKNOWN    # unknown: halt without faking history or resending
+
+    async def send_part(self, session: str, part): ...
     async def typing(self, session: str, on: bool) -> None: ...
-
-async def on_message(platform_msg):
-    msg = InboundMessage(session=f"myplat:{platform_msg.user_id}",
-                         text=platform_msg.text, images=platform_msg.images,
-                         platform="myplat")
-    await TurnRunner(engine, MyChannel(), deadline=90).run(msg)
 ```
 
-QQ (OneBot v11), Feishu (self-built app, long connection) and the terminal all share the same memory and persona.
-Full steps: [docs/02-系统与扩展.md](docs/02-系统与扩展.md); channel setup: [docs/03-运维与通道.md](docs/03-运维与通道.md) (both Chinese).
-
 ---
 
-## Changing it
+## Verification & Deploy
 
-Layering is enforced by `ops/lint-layers.py`, not by discipline:
-
-| Layer | Responsibility | Examples |
-|---|---|---|
-| **domain** | pure rules, no IO | `prompt` `pacing` `delivery` `intent` |
-| **orchestration** | turn loop, commands, scheduling | `engine` `runner` `chat` `chat_turn` |
-| **infra** | paths, config, files, clock | `paths` `config` `files` `kernel/*` |
-
-Four hard constraints, each machine-checked: `app_core` never imports a platform framework;
-domain never depends on orchestration; plugins only call the `core.<ns>.<func>` facade;
-every new module must declare its layer.
-
-There are exactly five extension points: business module, channel, command, LLM tool, scheduled job —
-see [AGENTS.md](AGENTS.md) and [docs/02-系统与扩展.md](docs/02-系统与扩展.md) (Chinese).
-
----
-
-## Deploy
-
-One Linux box, systemd + local SQLite, no GPU (production runs on 2 vCPU / 4 GB).
+CI runs **35 suites** on every push, including static layering (`lint-layers.py`), offline regression, mutation-checked prompt golden baselines (`test-prompt-golden.py --mutate`), full-lifecycle fault injection & data-bearing rollback drills (`test-overhaul-acceptance.py`), and real plugin boot:
 
 ```bash
-ops/verify.sh --pre    # pre-restart: style / layering / config sync / offline / review baseline / harness / wiring
-ops/verify.sh          # full: plus end-to-end and plugin boot
-
-export QQBOT_HOST=ubuntu@<server>
-export QQBOT_KEY=/path/to/key.pem
-bash ops/deploy.sh     # cloud snapshot → upload → pre-verify gate → restart → full verify
+python ops/verify.py --profile static
+python ops/verify.py --profile ci
+python ops/deploy.py --host <ssh-host> --key /path/to/key.pem
 ```
 
-Secrets are never committed and never transferred by the deploy script. Backup, restore drills and troubleshooting:
-[docs/03-运维与通道.md](docs/03-运维与通道.md) and [SECURITY.md](SECURITY.md).
-
----
-
-## Testing
-
-No "feels fine" — only "ran it". CI runs every suite on each push:
-
-| Suite | What it covers | Size |
-|---|---|---|
-| style / layering | syntax, dependency direction, plugin facade, config sync | seconds |
-| offline regression | behaviour, fully mocked, no network, no production data | 735 checks |
-| review baseline | byte-level diff of review output | 7 files |
-| wiring check | plugin ↔ kernel call contracts | seconds |
-| end-to-end | every module exercised at least once | 288 checks |
-| plugin boot | really load all plugins | 7 plugins |
-
-`ops/verify.sh` chains them into 9 suites in the cloud; `ops/test-guards.py` proves the guards themselves still fire.
+`ops/deploy.py` archives `HEAD`, snapshots production, runs pre-switch verification in `/opt/nonebot-releases/<sha>-<ts>`, atomically swaps `/opt/nonebot` via `renameat2`, and verifies post-switch health with instant rollback support.
 
 ---
 
 ## Docs
 
-Four documents, each answering "what can I do after reading this":
+Four evergreen Chinese architecture documents under [docs/](docs/README.md):
+- [01-定义与决策](docs/01-定义与决策.md) — identity, contracts and trade-offs
+- [02-系统与扩展](docs/02-系统与扩展.md) — turn journal, unified evidence, recovery state machines and extension points
+- [03-运维与通道](docs/03-运维与通道.md) — atomic deploy, data-bearing rollback, compensation, vector rebuild and channels
+- [04-评测与实验](docs/04-评测与实验.md) — full-chain acceptance, conversational feel benchmarks and truth sources
 
-| Goal | Read |
-|---|---|
-| What it is, where the boundaries are, why these trade-offs | [01-定义与决策](docs/01-定义与决策.md) |
-| Change code: message flow, three layers, extension points | [02-系统与扩展](docs/02-系统与扩展.md) |
-| Deploy, back up, troubleshoot, add a channel | [03-运维与通道](docs/03-运维与通道.md) |
-| Evaluation: how to know a change helped, shadow experiments | [04-评测与实验](docs/04-评测与实验.md) |
-
-Map and reading paths: [docs/README.md](docs/README.md). Per-batch history: [CHANGELOG.md](CHANGELOG.md)
-(a log — you are not expected to read it).
-
----
-
-## Known limits
-
-- Single user, single process: turns are serialized per session by a lock; no multi-tenancy.
-- The QQ channel relies on third-party protocol implementations that may break at any time; personal WeChat is not supported.
-- Voice is spoken only, no singing.
-- Embedding is a single point (Zhipu); voice already has two providers with fallback.
-- Feishu proactive messages work, but only after you have talked to it once (chat id mapping).
-
----
-
-## License & notices
+## License
 
 [MIT](LICENSE) © companion-bot contributors
-
-- Not affiliated with Tencent, Feishu/Lark or any IM platform; platform names only describe compatibility.
-- QQ access depends on third-party OneBot implementations; risk and compliance are the user's responsibility.
-- Conversations and memory live on your own server; back them up and control access yourself.

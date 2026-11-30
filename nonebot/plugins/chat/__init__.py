@@ -334,6 +334,32 @@ async def _load_image(bot, segment) -> str | None:
     return str(path) if path else None
 
 
+async def _recover_qq_media(spec: dict) -> dict | None:
+    from types import SimpleNamespace
+
+    bot = _bot()
+    imgs = spec.get("images") or []
+    if imgs:
+        saved = []
+        for item in imgs[:MAX_IMAGES]:
+            if isinstance(item, dict):
+                p = await save_image(bot, SimpleNamespace(data=item))
+                if p:
+                    saved.append(str(p))
+        if saved:
+            ref = str(spec.get("platform_ref") or "")
+            return {"images": {ref or "qq:recovered": saved}}
+    rec = spec.get("record")
+    if isinstance(rec, dict):
+        txt = await _load_voice(SimpleNamespace(data=rec))
+        if txt:
+            return {"transcript": txt}
+    return None
+
+
+core.register_media_fetcher("qq", _recover_qq_media)
+
+
 @chat.handle()
 async def _handle(event: MessageEvent):
     received = time.monotonic()
@@ -375,7 +401,21 @@ async def _handle(event: MessageEvent):
     media = "文件" if file_segs else "语音" if rec_segs else "图片" if img_segs else ""
     if not media and (not text or text.startswith("/")):
         return
-    if not await core.stage_inbound(sid, f"qq:{event.user_id}", meta["event_id"], text, media=media):
+    spec = None
+    if media:
+        spec = {
+            "platform": "qq",
+            "images": [
+                {"url": str(s.data.get("url") or ""), "file": str(s.data.get("file") or "")}
+                for s in img_segs[:MAX_IMAGES]
+            ],
+            "record": (
+                {"url": str(rec_segs[0].data.get("url") or ""), "file": str(rec_segs[0].data.get("file") or "")}
+                if rec_segs else None
+            ),
+        }
+    if not await core.stage_inbound(sid, f"qq:{event.user_id}", meta["event_id"], text,
+                                    media=media, attachment_spec=spec):
         return
     if file_segs:
         await _collect_file(sid, file_segs[0], text, owner=_owner, meta=meta)

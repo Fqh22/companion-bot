@@ -140,6 +140,7 @@ from app_core import (  # noqa: E402
     chat_turn_base as chat_turn_base_mod,
     chat_turn_commit as chat_turn_commit_mod, chat_reply as chat_reply_mod,
     outbound as outbound_mod,
+    evidence as evidence_mod, forget_policy as forget_policy_mod,
     engine as engine_mod,
     approval as approval_mod, delivery as delivery_mod,
     identity as identity_mod,
@@ -813,6 +814,12 @@ async def main() -> None:
         await call("web.web_open", web_mod.web_open, core, "https://example.com")
 
         # ---------- chat 补充 ----------
+        ev_bundle = evidence_mod.select_evidence(
+            turn_window="qq:owner", quote_text="前句", quote_speaker="user",
+        )
+        check("evidence.select_evidence", len(ev_bundle.items) == 1 and ev_bundle.items[0].accepted)
+        await call("forget_policy.suppress", forget_policy_mod.suppress, core, "测试禁提词")
+        check("forget_policy.is_suppressed", forget_policy_mod.is_suppressed(text="聊到测试禁提词"))
         check("chat_turn 流水线",
           hasattr(chat_turn_mod.ChatTurnMixin, "_turn_prepare")
           and bool(getattr(chat_turn_mod.Turn, "__dataclass_fields__", None)))

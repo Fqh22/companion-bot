@@ -124,9 +124,16 @@ class HistoryMixin:
                     cur = await db.execute(select + f" AND m.id{op}? ORDER BY m.id {order} LIMIT 3",
                                            (*args, mid))
                     found.update((row[0], row) for row in await cur.fetchall())
-        rows = [recall_context.Message(int(mid), role, body, float(ts), bool(image) or
-                                       CAPTION_MARK in body or "附了" in body and "张图" in body)
-                for mid, role, body, ts, image in (found[k] for k in sorted(found))]
+        from app_core import forget_policy
+
+        rows = [
+            recall_context.Message(
+                int(mid), role, body, float(ts),
+                bool(image) or CAPTION_MARK in body or "附了" in body and "张图" in body,
+            )
+            for mid, role, body, ts, image in (found[k] for k in sorted(found))
+            if not forget_policy.is_suppressed(msg_ids=(int(mid),), text=body, db_path=DB)
+        ]
         return recall_context.select(rows, text, kind, reference=ref_id, semantic=semantic,
                                      now=now, bounds=bounds)
 
@@ -147,14 +154,91 @@ class HistoryMixin:
 
     async def image_history(self, session: str, limit: int = 12, *, window: str = "") -> list[dict]:
         """回查本会话近期有图注的原消息，独立于普通上下文窗口。"""
+        from app_core import forget_policy
+
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
-                "SELECT id, content, ts FROM messages WHERE session=? AND role='user' "
-                "AND ts>=? AND instr(content, '｜图注：')>0 "
-                "AND (?='' OR id IN (SELECT message_id FROM inbound_image_windows WHERE window=?)) "
-                "ORDER BY id DESC LIMIT ?",
+                "SELECT m.id, m.content, m.ts, COALESCE(w.window, '') FROM messages m "
+                "LEFT JOIN inbound_image_windows w ON w.message_id=m.id "
+                "WHERE m.session=? AND m.role='user' "
+                "AND m.ts>=? AND instr(m.content, '｜图注：')>0 "
+                "AND (?='' OR w.window=?) "
+                "ORDER BY m.id DESC LIMIT ?",
                 (session, time.time() - 30 * 86400, window, window, limit))
-            return [{"id": row[0], "content": row[1], "ts": row[2]} for row in await cur.fetchall()]
+            rows = await cur.fetchall()
+        return [
+            {"id": row[0], "content": row[1], "ts": row[2], "window": row[3]}
+            for row in rows
+            if not forget_policy.is_suppressed(msg_ids=(int(row[0]),), text=row[1], db_path=DB)
+        ]
+
+    async def resolve_reference_speaker(self, session: str, reference: str | None) -> str:
+        """核实平台引用是否指向本会话已登记的用户入站或机器人送达记录。"""
+        if not (session and reference):
+            return ""
+        plat, _, raw_evt = reference.partition(":")
+        evt = raw_evt or reference
+        async with aiosqlite.connect(DB, timeout=2) as db:
+            cur = await db.execute(
+                "SELECT 1 FROM delivery_refs WHERE session=? AND platform_ref=? LIMIT 1",
+                (session, reference),
+            )
+            if await cur.fetchone():
+                return "assistant"
+            cur = await db.execute(
+                "SELECT 1 FROM inbound_image_refs WHERE session=? AND platform_ref=? LIMIT 1",
+                (session, reference),
+            )
+            if await cur.fetchone():
+                return "user"
+            cur = await db.execute(
+                "SELECT 1 FROM inbound_event_refs r JOIN messages m ON m.id=r.message_id "
+                "WHERE m.session=? AND r.event_id=? AND (?='' OR r.window LIKE ? || ':%') LIMIT 1",
+                (session, evt, plat, plat),
+            )
+            if await cur.fetchone():
+                return "user"
+        return ""
+
+    async def existing_message_ids(self, ids: tuple[int, ...] | list[int], *, session: str = "") -> set[int] | None:
+        clean = sorted({int(x) for x in (ids or ()) if str(x).isdigit() and int(x) > 0})
+        if not clean:
+            return None
+        placeholders = ",".join("?" for _ in clean)
+        async with aiosqlite.connect(DB, timeout=2) as db:
+            if session:
+                cur = await db.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE session=?", (session,))
+            else:
+                cur = await db.execute("SELECT COALESCE(MAX(id), 0) FROM messages")
+            max_row = await cur.fetchone()
+            max_id = int((max_row or [0])[0] or 0)
+            if max_id <= 0:
+                return None
+            cur = await db.execute(f"SELECT id FROM messages WHERE id IN ({placeholders})", clean)
+            found = {int(r[0]) for r in await cur.fetchall()}
+            found.update(x for x in clean if x > max_id)
+            return found
+
+    async def search_user_messages(self, session: str, query: str, limit: int = 3) -> list[dict]:
+        """按关键词查本会话用户原话候选（供 /forget raw:<id> 两步确认）。"""
+        from app_core import forget_policy
+
+        q = (query or "").strip().lower()
+        if not (session and q):
+            return []
+        async with aiosqlite.connect(DB, timeout=5) as db:
+            cur = await db.execute(
+                "SELECT id, content, ts FROM messages WHERE session=? AND role='user' "
+                "AND instr(lower(content), ?)>0 ORDER BY id DESC LIMIT ?",
+                (session, q, max(1, int(limit) * 2)),
+            )
+            rows = await cur.fetchall()
+        out = [
+            {"id": int(r[0]), "content": str(r[1]), "ts": float(r[2] or 0.0)}
+            for r in rows
+            if not forget_policy.is_suppressed(msg_ids=(int(r[0]),), text=str(r[1]), db_path=DB)
+        ]
+        return out[:max(1, int(limit))]
 
     async def recalled_image(self, session: str, reference: str, *, window: str = "") -> dict | None:
         if window and reference.partition(":")[0] != window.partition(":")[0]:
@@ -314,16 +398,17 @@ class HistoryMixin:
             return await cur.fetchone() is not None
 
     async def stage_inbound(self, session: str, window: str, event_id: str, text: str,
-                            *, media: str = "") -> bool:
-        """在等待连发、下载和转写之前持久化可恢复的最小输入。"""
+                            *, media: str = "", attachment_spec: dict | None = None) -> bool:
+        """在等待连发、下载和转写之前持久化可恢复的最小输入与附件续传描述。"""
         if not event_id:
             return True
+        spec_json = json.dumps(attachment_spec, ensure_ascii=False) if attachment_spec else ""
         async with aiosqlite.connect(DB, timeout=2) as db:
             cur = await db.execute(
-                "INSERT OR IGNORE INTO staged_inbound(window,event_id,session,text,media,received_at) "
-                "SELECT ?,?,?,?,?,? WHERE NOT EXISTS "
+                "INSERT OR IGNORE INTO staged_inbound(window,event_id,session,text,media,received_at,attachment_spec) "
+                "SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS "
                 "(SELECT 1 FROM inbound_event_refs WHERE window=? AND event_id=?)",
-                (window, event_id, session, text, media, time.time(), window, event_id))
+                (window, event_id, session, text, media, time.time(), spec_json, window, event_id))
             await db.commit()
             return cur.rowcount == 1
 

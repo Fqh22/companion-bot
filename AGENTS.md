@@ -60,7 +60,7 @@
 | 记忆放历史之后、画像作稳定前缀（缓存） | `docs/01-定义与决策.md` |
 | 回复默认 model-first + 信号包，规则只兜底 | `prompt.py` / `chat.py` |
 | 主动消息只在「有 followup 话头」时开口 | `proactive.py` |
-| 思考常开（`llm.thinking_casual=false`） | `config.py` |
+| 日常默认开思考（`llm.thinking_casual=true`），主动/提取显式关思考 | `config.py` |
 | 引用回复默认关（`chat.quote_reply=false`） | `config.py` |
 | 分层不物理搬家，用 docstring 标记 + lint | `docs/02-系统与扩展.md` |
 

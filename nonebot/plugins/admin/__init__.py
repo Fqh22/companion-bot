@@ -59,8 +59,11 @@ async def _approve(event: MessageEvent):
     if not item:
         await approve_cmd.finish("没有这个待授权请求（可能已过期或已处理）。")
     images: list[str] = []
-    out = await core.tools.execute(core, str(item["name"]),
-                                 dict(item.get("args") or {}), images=images, approved=True)
+    out = await core.tools.execute(
+        core, str(item["name"]), dict(item.get("args") or {}),
+        images=images, approved=True,
+        request_id=rid, session=str(item.get("session") or ""),
+    )
     for img in images:
         p = Path(img)
         if p.exists():

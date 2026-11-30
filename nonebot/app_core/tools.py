@@ -1,6 +1,7 @@
 """[orchestration] LLM 工具定义与执行（OpenAI function calling 格式）。"""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from app_core import audit, diary, kb, learn, meme, remind, turn_journal, web, wiki
@@ -209,7 +210,7 @@ HANDLERS = {
 
 
 async def execute(core, name: str, args: dict, images: list[str] | None = None,
-                  approved: bool = False) -> str:
+                  approved: bool = False, *, request_id: str = "", session: str = "") -> str:
     """执行一个工具。images 是本轮回复要附带的图片，由调用方持有，避免跨会话串图。
 
     `approved=True` 只由 `/approve <id>` 重放时传入：开了 `tools.require_approval`
@@ -247,7 +248,9 @@ async def execute(core, name: str, args: dict, images: list[str] | None = None,
                 except Exception as e:  # noqa: BLE001
                     log.debug("提醒时间冻结失败（照原样登记）：%s", e)
             try:
-                rid = audit.propose(name, args)
+                timing_now = current.get()
+                t_id = timing_now.rid if timing_now is not None else ""
+                rid = audit.propose(name, args, session=session, turn_id=t_id)
             except Exception as e:  # noqa: BLE001
                 log.warning("授权登记失败，写操作已阻止：%s", e)
                 return "授权登记失败，这次没有执行（见日志）。"
@@ -287,9 +290,15 @@ async def execute(core, name: str, args: dict, images: list[str] | None = None,
         if not side:
             return
         try:
-            audit.record(name, target=audit.target_of(name, args),
-                         actor=("owner" if approved else "model"),
-                         status=status, before=before, after=after)
+            if approved and request_id:
+                audit.finish_execution(request_id, status, before=before, after=after)
+            else:
+                timing_now = current.get()
+                t_note = f"turn={timing_now.rid}" if timing_now is not None else ""
+                audit.record(name, target=audit.target_of(name, args),
+                             actor=("owner" if approved else "model"),
+                             status=status, before=before, after=after,
+                             request_id=request_id, session=session, note=t_note)
         except Exception:  # noqa: BLE001
             pass
 
@@ -300,13 +309,17 @@ async def execute(core, name: str, args: dict, images: list[str] | None = None,
                 timing.rid, name, lambda: handler(core, args, images))
         else:
             out = await handler(core, args, images)
+    except asyncio.CancelledError:
+        _log("unknown", "cancelled")
+        raise
     except (ValueError, TypeError, KeyError) as e:
         # 参数错要能自我纠正：告诉它「格式不对」，不是「执行失败」。
         _log("failed", str(e))
         return f"参数不对：{e}（检查格式再试一次）"
     except Exception as e:  # noqa: BLE001
-        _log("failed", f"{type(e).__name__}: {e}")
-        if "Timeout" in type(e).__name__:
+        is_timeout = "Timeout" in type(e).__name__
+        _log("unknown" if is_timeout else "failed", f"{type(e).__name__}: {e}")
+        if is_timeout:
             return f"工具超时：{name}（换种说法或稍后再试）"
         return f"工具执行失败：{type(e).__name__}: {e}"
     _log("done", str(out)[:200])

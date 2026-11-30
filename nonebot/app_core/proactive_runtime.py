@@ -16,8 +16,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from app_core import followup, mood, paths, perception
-from app_core.delivery import ConfirmedText
+from app_core import followup, followup_store, mood, paths, perception, turn_journal
+from app_core.delivery import ConfirmedText, DELIVERY_UNKNOWN
 from app_core import proactive as decide
 from app_core import proactive_sources as sources
 
@@ -159,12 +159,38 @@ class ProactiveRuntime:
             return None
 
     async def _deliver(self, key: str, topic: str, text: str) -> bool:
+        import aiosqlite
+        import uuid
+
+        session = self._session()
+        turn_id = f"proactive-{uuid.uuid4().hex[:10]}"
+        async with aiosqlite.connect(self.db, timeout=5) as db:
+            await turn_journal.init_schema(db)
+            await db.commit()
+        await turn_journal.start(turn_id, session, "proactive", db_path=self.db)
+        try:
+            result = await turn_journal.deliver(
+                turn_id, f"proactive:{key}", lambda: self.send(text),
+                text=text, topic_key=key, topic=topic, db_path=self.db,
+            )
+        except Exception:
+            await turn_journal.finish(turn_id, "unknown", db_path=self.db)
+            if key.startswith("fu:") and key[3:].isdigit():
+                followup_store.defer_unknown(int(key[3:]))
+            raise
+        if result is DELIVERY_UNKNOWN:
+            await turn_journal.finish(turn_id, "unknown", db_path=self.db)
+            if key.startswith("fu:") and key[3:].isdigit():
+                followup_store.defer_unknown(int(key[3:]))
+            return False
         delivery = ConfirmedText()
-        if not delivery.add(text, await self.send(text)):
+        if not delivery.add(text, result):
+            await turn_journal.finish(turn_id, "rejected", db_path=self.db)
             return False
         await self.core.record_delivery(
-            self._session(), delivery.parts[0], references=tuple(delivery.references),
-            topic_key=key, topic=topic)
+            session, delivery.parts[0], references=tuple(delivery.references),
+            topic_key=key, topic=topic, turn_id=turn_id)
+        await turn_journal.finish(turn_id, "delivered", db_path=self.db)
         return True
 
     # ---------- 生成 ----------
