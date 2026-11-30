@@ -70,6 +70,13 @@ def hash_clause(text: str) -> str:
     return hashlib.sha256(n.encode("utf-8")).hexdigest()[:24]
 
 
+def _raw_fingerprint(session: str, role: str, text: str, ts: float) -> str:
+    """身份包括存储时间与会话。图注可以晚于备份补写，指纹以正文为准。"""
+    original = str(text or "").split(CAPTION_MARK, 1)[0]
+    packed = json.dumps([session, role, original, float(ts)], ensure_ascii=False)
+    return "raw:" + hashlib.sha256(packed.encode("utf-8")).hexdigest()
+
+
 def clause_hashes(text: str, *, extra_texts: list[str] | tuple[str, ...] = ()) -> list[str]:
     out: list[str] = []
     shingles: list[str] = []
@@ -282,7 +289,8 @@ def is_suppressed(
     for rec in recs:
         if doc_id and rec["doc_id"] and rec["doc_id"] == doc_id:
             return True
-        if mset and rec["msg_ids"] and (mset & set(rec["msg_ids"])):
+        if (mset and rec["msg_ids"] and (mset & set(rec["msg_ids"]))
+                and (rec["tier"] != "raw" or not text or hash_clause(text) in rec["hashes"])):
             return True
         if norm_text and rec["mute_term"]:
             mt = _norm(rec["mute_term"])
@@ -329,12 +337,17 @@ def _clean_profile_and_corrections(msg_ids: set[int], hashes: set[str], mute_ter
         for item in existing:
             mt_hit = bool(mute_term and _norm(mute_term) and _norm(mute_term) in _norm(item))
             if _matches_hashes(item, hashes) or mt_hit:
-                learn_store.record_provenance("behavior_correction", "corrections", item, status="retracted")
+                learn_store.record_provenance("behavior_correction", "corrections", "", status="retracted")
                 continue
             kept.append(item)
         if len(kept) != len(existing):
             learn_store.write_list(c_path, "他纠正过我的", kept)
             learn_store._CORR_CACHE.clear()
+    provenance_ids = {str(mid) for mid in msg_ids}
+    learn_store.redact_provenance(
+        lambda row: str(row.get("source_msg_id", "")) in provenance_ids
+        or any(_matches_hashes(str(row.get(field) or ""), hashes)
+               for field in ("key", "value", "quote", "supersedes")))
 
 
 def _scrub_digest_text(digest: str, hashes: set[str], mute_term: str = "") -> str:
@@ -370,6 +383,11 @@ def _clean_chat_derivatives(
     hset = set(hashes or ())
     conn = _db.connect(chat_db, timeout=15.0)
     try:
+        source_sessions = {}
+        for mid in mset:
+            source = conn.execute("SELECT session FROM messages WHERE id=?", (mid,)).fetchone()
+            if source:
+                source_sessions.setdefault(source[0], set()).add(mid)
         has_fu = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='followups'"
         ).fetchone()
@@ -397,7 +415,7 @@ def _clean_chat_derivatives(
             drop_sd = []
             for ses, lo, hi, step, ikey, payload in srows:
                 hit_doc = bool(doc_id and doc_id in (payload or ""))
-                hit_msg = any(int(lo) < mid <= int(hi) for mid in mset)
+                hit_msg = any(int(lo) < mid <= int(hi) for mid in source_sessions.get(ses, ()))
                 hit_hash = _matches_hashes(payload or "", hset)
                 if hit_doc or hit_msg or hit_hash:
                     drop_sd.append((ses, lo, hi, step, ikey))
@@ -416,7 +434,8 @@ def _clean_chat_derivatives(
             drows = conn.execute("SELECT session, digest, last_id FROM session_digest").fetchall()
             for ses, dtext, last_id in drows:
                 cleaned = _scrub_digest_text(dtext or "", hset, mute_term)
-                if mset and any(mid <= int(last_id or 0) for mid in mset) and cleaned == (dtext or ""):
+                if (any(mid <= int(last_id or 0) for mid in source_sessions.get(ses, ()))
+                        and cleaned == (dtext or "")):
                     # 若被删原话在纪要水位之内但字面被完全意译，用剩余未屏蔽的用户消息重拼简明纪要
                     rem = conn.execute(
                         "SELECT id, content FROM messages WHERE session=? AND role='user' "
@@ -635,13 +654,13 @@ async def purge_raw(core, msg_id: int) -> dict:
         return {"ok": False, "reason": "not_found"}
     conn = _db.connect(chat_db, timeout=10.0)
     try:
-        row = conn.execute("SELECT content FROM messages WHERE id=?", (mid,)).fetchone()
+        row = conn.execute("SELECT session,role,content,ts FROM messages WHERE id=?", (mid,)).fetchone()
     finally:
         conn.close()
     if not row:
         return {"ok": False, "reason": "not_found"}
-    content = str(row[0] or "")
-    hashes = clause_hashes(content)
+    session, role, content, ts = row
+    hashes = [*clause_hashes(content), _raw_fingerprint(session, role, content, ts)]
     rec = {
         "id": "fg-" + uuid.uuid4().hex[:10],
         "tier": "raw",
@@ -656,8 +675,8 @@ async def purge_raw(core, msg_id: int) -> dict:
     deleted_docs = _delete_memory_docs_matching(
         mem, doc_ids=set(), msg_ids={mid}, hashes=set(hashes),
     )
-    _delete_raw_messages(chat_db, {mid}, set(hashes))
     _clean_chat_derivatives(chat_db, msg_ids={mid}, hashes=set(hashes))
+    _delete_raw_messages(chat_db, {mid}, set(hashes))
     _clean_profile_and_corrections({mid}, set(hashes))
     return {"ok": True, "tier": "raw", "id": rec["id"], "deleted_docs": deleted_docs}
 
@@ -710,6 +729,40 @@ def reconcile_sync(core=None, *, chat_db: Path | None = None, file_path: Path | 
     derived_hashes: set[str] = set()
     raw_msgs: set[int] = set()
     raw_hashes: set[str] = set()
+    recorded_raw_ids = {mid for rec in merged if rec["tier"] == "raw" for mid in rec["msg_ids"]}
+    reused_raw_ids: set[int] = set()
+    if recorded_raw_ids:
+        conn = _db.connect(cdb, timeout=15.0)
+        try:
+            with conn:
+                schema = conn.execute("SELECT sql FROM sqlite_master WHERE name='messages' AND type='table'").fetchone()
+                # 旧快照的自增序列可能落后于墓碑，恢复后不能把这些编号发给新来信。
+                if schema and "AUTOINCREMENT" in schema[0].upper():
+                    conn.execute("UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name='messages'",
+                                 (max(recorded_raw_ids),))
+                    conn.execute(
+                        "INSERT INTO sqlite_sequence(name,seq) SELECT 'messages',? "
+                        "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='messages')",
+                        (max(recorded_raw_ids),))
+                for rec in merged:
+                    if not schema or rec["tier"] != "raw":
+                        continue
+                    hashes = rec["hashes"]
+                    fingerprints = {item for item in hashes if item.startswith("raw:")}
+                    for mid in rec["msg_ids"]:
+                        row = conn.execute(
+                            "SELECT session,role,content,ts FROM messages WHERE id=?", (mid,)).fetchone()
+                        if row is None:
+                            continue
+                        # 老墓碑没有身份指纹，只允许完整正文哈希匹配，片段命中不触发删原话。
+                        same = (_raw_fingerprint(*row) in fingerprints if fingerprints
+                                else bool(hashes and hash_clause(row[2]) == hashes[0]))
+                        if same:
+                            raw_msgs.add(mid)
+                        else:
+                            reused_raw_ids.add(mid)
+        finally:
+            conn.close()
     for rec in merged:
         if rec["tier"] in ("derived", "raw"):
             if rec["doc_id"]:
@@ -717,8 +770,11 @@ def reconcile_sync(core=None, *, chat_db: Path | None = None, file_path: Path | 
             derived_msgs.update(rec["msg_ids"])
             derived_hashes.update(rec["hashes"])
         if rec["tier"] == "raw":
-            raw_msgs.update(rec["msg_ids"])
             raw_hashes.update(rec["hashes"])
+
+    derived_msgs.difference_update(reused_raw_ids - raw_msgs)
+    if reused_raw_ids - raw_msgs:
+        log.warning("遗忘恢复：保留 %d 条编号相同但身份不匹配的消息", len(reused_raw_ids - raw_msgs))
 
     if derived_docs or derived_msgs or derived_hashes:
         _delete_memory_docs_matching(mem, doc_ids=derived_docs, msg_ids=derived_msgs, hashes=derived_hashes)
@@ -726,5 +782,4 @@ def reconcile_sync(core=None, *, chat_db: Path | None = None, file_path: Path | 
         _clean_profile_and_corrections(derived_msgs, derived_hashes)
     if raw_msgs:
         _delete_raw_messages(cdb, raw_msgs, raw_hashes)
-        _clean_chat_derivatives(cdb, msg_ids=raw_msgs, hashes=raw_hashes)
     return len(merged)

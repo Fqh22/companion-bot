@@ -13,6 +13,7 @@ import logging
 import math
 import re
 import sqlite3
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -33,6 +34,7 @@ PROFILE_JSON = LEARN / "profile.json"
 CORRECTIONS = LEARN / "corrections.md"
 CURIOUS = LEARN / "curious.md"
 PROVENANCE = LEARN / "provenance.jsonl"
+_PROVENANCE_LOCK = threading.RLock()
 SKILLS = LEARN / "skills"
 NOTES = LEARN / "notes"
 RAW = LEARN / "raw"          # 对话原文（原始材料，不加工）
@@ -99,10 +101,33 @@ def record_provenance(
     }
     try:
         PROVENANCE.parent.mkdir(parents=True, exist_ok=True)
-        with PROVENANCE.open("a", encoding="utf-8") as f:
+        with _PROVENANCE_LOCK, PROVENANCE.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception as exc:  # noqa: BLE001
         log.debug("写学习溯源失败：%s", exc)
+
+
+def redact_provenance(matches) -> None:
+    """原子重写学习溯源，关联记录只保留时间、类别和撤回状态。"""
+    with _PROVENANCE_LOCK:
+        if not PROVENANCE.is_file():
+            return
+        lines = PROVENANCE.read_text(encoding="utf-8").splitlines(keepends=True)
+        changed = False
+        for i, line in enumerate(lines):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and matches(row):
+                redacted = {"ts": row.get("ts"), "kind": row.get("kind"), "status": "retracted"}
+                if row != redacted:
+                    lines[i] = json.dumps(redacted, ensure_ascii=False) + "\n"
+                    changed = True
+        if changed:
+            candidate = PROVENANCE.with_suffix(".jsonl.redacting")
+            candidate.write_text("".join(lines), encoding="utf-8")
+            candidate.replace(PROVENANCE)
 
 
 def read_provenance(limit: int = 50) -> list[dict]:

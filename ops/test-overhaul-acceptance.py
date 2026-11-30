@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -288,6 +290,9 @@ async def _suite_forgetting_and_provenance(app) -> None:
           and all(mute_phrase not in m.text for m in hist_after_mute.messages)
           and raw_still_there[0] == 1)
 
+    await core._save_digest("private:other", "其他会话独立纪要", sec_mid + 10)
+    learn_store.record_provenance("profile", "遗忘测试", secret_phrase,
+                                  quote=secret_phrase, source_msg_id=sec_mid)
     # 备份当前两份数据库，用于稍后模拟「旧备份恢复后会不会诈尸」
     bak_dir = Path(tempfile.mkdtemp(prefix="forget-bak-"))
     shutil.copy2(history.DB, bak_dir / "chat.db")
@@ -324,6 +329,9 @@ async def _suite_forgetting_and_provenance(app) -> None:
           and secret_phrase not in raw_archive.read_text(encoding="utf-8")
           and secret_phrase not in tombstone_raw_txt
           and secret_phrase not in fg_blob)
+    check("遗忘撤回学习溯源明文且保留无关会话纪要",
+          secret_phrase not in learn_store.PROVENANCE.read_text(encoding="utf-8")
+          and await core.get_digest("private:other") == "其他会话独立纪要")
 
     # 备份恢复防复活验证：把删之前的旧 chat.db 与 livingmemory.db 拷回来，跑 reconcile_sync + export-subject
     shutil.copy2(bak_dir / "chat.db", history.DB)
@@ -336,6 +344,18 @@ async def _suite_forgetting_and_provenance(app) -> None:
     check("备份恢复防复活：旧库恢复后经墓碑对齐不会重新带回已删原话与派生项",
           resurrected_msg == 0 and resurrected_fu == 0
           and not core.memory.find_by_prefix(sec_doc[:8]))
+
+    async with aiosqlite.connect(history.DB) as db:
+        await db.execute("INSERT INTO messages(id,session,role,content,ts) VALUES (?,?,?,?,?)",
+                         (sec_mid, owner, "user", "与删除请求无关的新来信", time.time()))
+        await db.execute("UPDATE sqlite_sequence SET seq=0 WHERE name='messages'")
+        await db.commit()
+    forget_policy.reconcile_sync(core)
+    async with aiosqlite.connect(history.DB) as db:
+        reused = await (await db.execute("SELECT content FROM messages WHERE id=?", (sec_mid,))).fetchone()
+        seq = await (await db.execute("SELECT seq FROM sqlite_sequence WHERE name='messages'")).fetchone()
+    check("墓碑不会删除快照恢复后复用编号的其他消息",
+          reused == ("与删除请求无关的新来信",) and seq is not None and seq[0] >= sec_mid)
 
     es = _load_ops_module("export_subject_acc", "export-subject.py")
     persona_file = paths.DATA / "persona.json"
@@ -615,15 +635,11 @@ async def _suite_vector_migration_and_rollback(app, root: Path) -> None:
             cand = Path(override_old)
             old_code = cand / "nonebot" if (cand / "nonebot").is_dir() else cand
         else:
-            tar_proc = subprocess.Popen(
-                ["git", "-C", str(repo_root), "archive", "0526c3f", "nonebot"],
-                stdout=subprocess.PIPE,
-            )
-            assert tar_proc.stdout is not None
-            import tarfile
-            with tarfile.open(fileobj=tar_proc.stdout, mode="r|*") as tf:
-                tf.extractall(old_dir)
-            tar_proc.wait(timeout=15)
+            archive = subprocess.check_output(
+                ["git", "-C", str(repo_root), "archive", "--format=zip", "0526c3f", "nonebot"],
+                timeout=20)
+            with zipfile.ZipFile(io.BytesIO(archive)) as package:
+                package.extractall(old_dir)
             old_code = old_dir / "nonebot"
 
         probe_code = "\n".join([
