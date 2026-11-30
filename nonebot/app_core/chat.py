@@ -309,6 +309,7 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
             from app_core import turn_journal
             await turn_journal.init_schema(db)
             await turn_journal.recover(db)
+            recovered = await turn_journal.recover_inbound(db)
             await db.execute(
                 "CREATE TRIGGER IF NOT EXISTS delete_inbound_image_window AFTER DELETE ON messages "
                 "BEGIN DELETE FROM inbound_image_windows WHERE message_id=OLD.id; END")
@@ -388,7 +389,12 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
         self.memory.init()
         kb.init()
         remind.init()
-        followup.init()
+        followup.init(DB)
+        repaired = await turn_journal.recover_deliveries(DB, self._is_owner)
+        if recovered:
+            log.info("恢复 %s 条尚未聚合的私聊输入", recovered)
+        if repaired:
+            log.info("补记 %s 个已确认送达的私聊回合", repaired)
 
     async def caption_images(self, paths: list, limit: int = 2, *, text_first: bool = False) -> str:
         """提取当前图片的文字或描述，并复用到历史。"""

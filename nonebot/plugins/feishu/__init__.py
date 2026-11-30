@@ -384,8 +384,6 @@ async def _handle(data) -> None:
         mid = str(msg.message_id or "")
         if mid and not _seen.add(mid):
             return
-        if mid and await core.inbound_recorded(f"feishu:{msg.chat_id}", mid):
-            return
 
         parsed = parse_content(msg.message_type, msg.content)
         text = str(parsed["text"] or "")
@@ -400,6 +398,9 @@ async def _handle(data) -> None:
         # 主人消息的会话由 config 统一解析；映射同时记平台键，主动消息
         # 在共享会话和平台会话两种布局下都能找到 chat_id。
         session = config.owner_session() or f"feishu:{open_id}"
+        media = "语音" if voice_loader else "图片" if loaders else ""
+        if not await core.stage_inbound(session, f"feishu:{msg.chat_id}", mid, text, media=media):
+            return
         try:
             core.note_user_active(session)
         except Exception:  # noqa: BLE001

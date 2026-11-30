@@ -24,8 +24,8 @@ DB = _paths.DATA / "chat.db"
 def _conn() -> sqlite3.Connection:
     return _db.connect(DB, timeout=15.0)
 
-def init() -> None:
-    c = _conn()
+def init(db_path=None) -> None:
+    c = _db.connect(db_path, timeout=15.0) if db_path is not None else _conn()
     with c:
         c.execute(
             "CREATE TABLE IF NOT EXISTS followups ("
@@ -556,6 +556,8 @@ def record_delivery(db, session: str, text: str, *, track_followup: bool,
                 "SELECT assistant_msg_id FROM delivery_refs WHERE session=? AND platform_ref=?",
                 (session, reference)).fetchone()
             if existing:
+                if turn_id:
+                    c.execute("DELETE FROM unprojected_delivery WHERE turn_id=?", (turn_id,))
                 return int(existing[0])
         now = time.time()
         msg_id = c.execute(
@@ -566,6 +568,7 @@ def record_delivery(db, session: str, text: str, *, track_followup: bool,
             [(session, reference, msg_id, segment) for reference, segment in references])
         if turn_id:
             c.execute("INSERT INTO turn_deliveries(message_id,turn_id) VALUES (?,?)", (msg_id, turn_id))
+            c.execute("DELETE FROM unprojected_delivery WHERE turn_id=?", (turn_id,))
         if topic_key:
             c.execute(
                 "INSERT INTO proactive_log(ts,topic_key,topic,text,session,assistant_msg_id,platform_ref) "

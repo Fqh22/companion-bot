@@ -122,6 +122,38 @@ async def main():
           and state == ("interrupted",)
           and projection == ("journal-test",)
           and any(item["content"] == "两条聚合输入" for item in await core.history(owner)))
+
+    other = "private:restart"
+    window = "qq:restart"
+    check("聚合前先保存原话，同一事件只接受一次",
+          await core.stage_inbound(other, window, "queued", "我还没说完", media="图片")
+          and not await core.stage_inbound(other, window, "queued", "重复事件"))
+    await core.stage_inbound(other, window, "projected", "已经聚合")
+    await core.persist_inbound(other, "已经聚合", window=window, event_ids=("projected",), turn_id="persisted")
+    await turn_journal.start("interrupted-reply", other, window)
+    await turn_journal.deliver("interrupted-reply", "text",
+                              lambda: send(Receipt("qq", "confirmed", "实际收到的正文")), text="发送前正文")
+    await turn_journal.deliver("interrupted-reply", "text", lambda: send(True), text="无平台编号也已确认")
+    await turn_journal.deliver("interrupted-reply", "text", lambda: send(DELIVERY_UNKNOWN),
+                              text="送达未知的正文")
+    partial = "private:partial"
+    await turn_journal.start("partially-projected", partial, "qq:partial")
+    await turn_journal.deliver("partially-projected", "text",
+                              lambda: send(Receipt("qq", "ack-a")), text="已入账的第一段")
+    await turn_journal.deliver("partially-projected", "text",
+                              lambda: send(Receipt("qq", "ack-b")), text="待补记的第二段")
+    await core.record_delivery(partial, "已入账的第一段", references=(("qq:ack-a", "已入账的第一段"),))
+    await core.init_db()
+    await core.init_db()
+    contents = [item["content"] for item in await core.history(other)]
+    check("重启恢复原话与已确认正文，各只入账一次",
+          contents.count("已经聚合") == 1
+          and contents.count("我还没说完\n[重启前收到图片，内容未处理]") == 1
+          and contents.count("实际收到的正文无平台编号也已确认") == 1
+          and all("送达未知的正文" not in text for text in contents)
+          and not await core.stage_inbound(other, window, "queued", "旧平台重投"), str(contents))
+    check("已有一段旧回执时仍补记同轮其余段落",
+          [item["content"] for item in await core.history(partial)] == ["已入账的第一段", "待补记的第二段"])
     turn = Turn(owner, "昨天海报交付怎么定的？", [], None, True, "test", 0)
     turn.t0 = time.perf_counter()
     with patch.object(config, "load", return_value={"context": {"history_evidence": "shadow"}}):

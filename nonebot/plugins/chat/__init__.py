@@ -369,27 +369,26 @@ async def _handle(event: MessageEvent):
     # 外人版人格写着「0 点到 8 点不回复」。只对别人生效——主人半夜找它不该被晾着。
     if not _owner and core.relational.is_quiet_hour(datetime.now().hour):
         return
-    if meta["event_id"] and await core.inbound_recorded(f"qq:{event.user_id}", meta["event_id"]):
-        return
-
     file_segs = [s for s in event.message if getattr(s, "type", "") == "file"]
+    rec_segs = [s for s in event.message if getattr(s, "type", "") == "record"]
+    img_segs = [s for s in event.message if getattr(s, "type", "") == "image"]
+    media = "文件" if file_segs else "语音" if rec_segs else "图片" if img_segs else ""
+    if not media and (not text or text.startswith("/")):
+        return
+    if not await core.stage_inbound(sid, f"qq:{event.user_id}", meta["event_id"], text, media=media):
+        return
     if file_segs:
         await _collect_file(sid, file_segs[0], text, owner=_owner, meta=meta)
         return
 
-    rec_segs = [s for s in event.message if getattr(s, "type", "") == "record"]
     if rec_segs:
         _add(sid, text=text, meta=meta, voice_loader=partial(_load_voice, rec_segs[0]))
         return
 
-    img_segs = [s for s in event.message if getattr(s, "type", "") == "image"]
     if img_segs:
         bot = _bot()
         loaders = tuple(partial(_load_image, bot, seg) for seg in img_segs[:MAX_IMAGES])
         _add(sid, text=text, meta=meta, image_loaders=loaders)
-        return
-
-    if not text or text.startswith("/"):
         return
 
     _add(sid, text=text, meta=meta)

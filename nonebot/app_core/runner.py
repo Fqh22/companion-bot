@@ -106,8 +106,16 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         if turn.empty() and (image_failed or voice_failed):
             timing.status = "voice_unavailable" if voice_failed else "image_unavailable"
             message = "这段语音没转出来，可以重发或打字补一下。" if voice_failed else IMAGE_UNAVAILABLE
-            if is_delivered(await turn_journal.deliver(timing.rid, "text", lambda: notify(message))):
+            if event_ids := turn.meta.get("event_ids"):
+                media = "语音" if voice_failed else "图片"
+                await core.persist_inbound(session, f"[收到{media}，内容未读取]", window=inbound.window,
+                                           event_ids=event_ids, turn_id=timing.rid)
+            result = await turn_journal.deliver(timing.rid, "text", lambda: notify(message), text=message)
+            notice = ConfirmedText()
+            if notice.add(message, result):
                 timing.mark("first_sent")
+                await core.record_delivery(session, notice.parts[0], references=tuple(notice.references),
+                                           turn_id=timing.rid, track_followup=False)
             return
 
         timing.mark("intent_start")
@@ -206,7 +214,8 @@ class TurnRunner:
         """离整轮总上限还剩多少秒；用到 0 就停止一切平台调用。"""
         return max(0.0, self.deadline - (time.monotonic() - started))
 
-    async def _send_part(self, session: str, part, timeout: float | None = None) -> DeliveryResult:
+    async def _send_part(self, session: str, part, timeout: float | None = None, *,
+                         project_text: bool = False) -> DeliveryResult:
         """按形式发送；平台不支持的形式在这里降级。
 
         降级放在 runner 而不是 adapter：adapter 只回答「我会什么」，
@@ -220,7 +229,8 @@ class TurnRunner:
                 timing = current.get()
                 if timing is not None and timing.journal:
                     return await turn_journal.deliver(
-                        timing.rid, part.form, lambda: self.channel.send_part(session, part))
+                        timing.rid, part.form, lambda: self.channel.send_part(session, part),
+                        text=part.content if project_text else "")
                 return await self.channel.send_part(session, part)
 
             try:
@@ -283,7 +293,7 @@ class TurnRunner:
             return False
         # 首段立即投递。语音先缓冲，正文产生期间没有可见打字节奏。
         if sent == 0 or getattr(self.channel, "defer_text", False):
-            return await self._send_part(session, _Part("text", text), timeout=left)
+            return await self._send_part(session, _Part("text", text), timeout=left, project_text=True)
         try:
             m = mood.settle(mood.load())
         except Exception:  # noqa: BLE001
@@ -300,7 +310,7 @@ class TurnRunner:
         # 发送本身也吃时限：平台 API 挂住时，到点就放弃，别把会话锁拖死。
         return await self._send_part(
             session, _Part("text", text),
-            timeout=self._remaining(started))
+            timeout=self._remaining(started), project_text=True)
 
     async def _watchdog(self, handle: asyncio.Task, started: float,
                         state: dict) -> None:
@@ -414,7 +424,7 @@ class TurnRunner:
                 status = await self._pace_and_send(msg.session, part, len(confirmed), started)
                 if status is False and self._remaining(started) > 0:
                     status = await self._send_part(
-                        msg.session, _Part("text", part), timeout=self._remaining(started))
+                        msg.session, _Part("text", part), timeout=self._remaining(started), project_text=True)
                 if is_buffered(status):
                     continue
                 if not status:
@@ -422,7 +432,8 @@ class TurnRunner:
                     timing.status = "delivery_unknown" if status is DELIVERY_UNKNOWN else "delivery_failed"
                     part = "刚才的回复发送中断了，我可以接着说。"
                     status = await self._send_part(
-                        msg.session, _Part("text", part), timeout=min(2.0, self._remaining(started)))
+                        msg.session, _Part("text", part), timeout=min(2.0, self._remaining(started)),
+                        project_text=True)
                     if not is_delivered(status):
                         continue
                 if not delivery.add(part, status):

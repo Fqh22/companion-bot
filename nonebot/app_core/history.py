@@ -313,6 +313,20 @@ class HistoryMixin:
                                    (window, event_id))
             return await cur.fetchone() is not None
 
+    async def stage_inbound(self, session: str, window: str, event_id: str, text: str,
+                            *, media: str = "") -> bool:
+        """在等待连发、下载和转写之前持久化可恢复的最小输入。"""
+        if not event_id:
+            return True
+        async with aiosqlite.connect(DB, timeout=2) as db:
+            cur = await db.execute(
+                "INSERT OR IGNORE INTO staged_inbound(window,event_id,session,text,media,received_at) "
+                "SELECT ?,?,?,?,?,? WHERE NOT EXISTS "
+                "(SELECT 1 FROM inbound_event_refs WHERE window=? AND event_id=?)",
+                (window, event_id, session, text, media, time.time(), window, event_id))
+            await db.commit()
+            return cur.rowcount == 1
+
     async def persist_inbound(self, session: str, content: str, *, window: str = "",
                               event_ids: tuple[str, ...] = (), turn_id: str = "") -> int:
         """读完历史后、生成前落用户消息。
@@ -331,6 +345,8 @@ class HistoryMixin:
                 await db.executemany(
                     "INSERT INTO inbound_event_refs(window,event_id,message_id,turn_id) VALUES (?,?,?,?)",
                     [(window, event_id, message_id, turn_id) for event_id in event_ids])
+                await db.executemany("DELETE FROM staged_inbound WHERE window=? AND event_id=?",
+                                     [(window, event_id) for event_id in event_ids])
                 await db.commit()
                 return message_id
         try:
