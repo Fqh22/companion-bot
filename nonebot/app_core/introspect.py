@@ -36,7 +36,8 @@ async def forget_text(core, arg: str) -> str:
         if len(ids) > 1:
             return "编号不唯一，再多给几位"
         ok = await port.forget(ids[0])
-        return "已删掉这条记忆。" if ok else "删除失败（可能已经被清理）"
+        return ("已删掉这条长期记忆。原始聊天和已有纪要仍保留。"
+                if ok else "删除失败（可能已经被清理）")
 
     items = await port.recall(q, ("fact",), 3)
     if not items:

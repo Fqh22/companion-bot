@@ -545,7 +545,7 @@ def _note_asked(c, asked: str, msg_id: int, now: float) -> list[int]:
 
 def record_delivery(db, session: str, text: str, *, track_followup: bool,
                     references: tuple[tuple[str, str], ...] = (),
-                    topic_key: str = "", topic: str = "") -> int:
+                    topic_key: str = "", topic: str = "", turn_id: str = "") -> int:
     """将已发送的正文、引用、跟进及主动日志写进同一个 SQLite 事务。"""
     references = tuple(dict(references).items())
     with closing(sqlite3.connect(db, timeout=15)) as c, c:
@@ -564,6 +564,8 @@ def record_delivery(db, session: str, text: str, *, track_followup: bool,
         c.executemany(
             "INSERT INTO delivery_refs(session, platform_ref, assistant_msg_id, text) VALUES (?,?,?,?)",
             [(session, reference, msg_id, segment) for reference, segment in references])
+        if turn_id:
+            c.execute("INSERT INTO turn_deliveries(message_id,turn_id) VALUES (?,?)", (msg_id, turn_id))
         if topic_key:
             c.execute(
                 "INSERT INTO proactive_log(ts,topic_key,topic,text,session,assistant_msg_id,platform_ref) "

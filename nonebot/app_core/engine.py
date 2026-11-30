@@ -31,6 +31,12 @@ class InboundMessage:
     voice: bool = False        # 这条文字是语音转写来的（形式进数据，不进正文）
 
     image_sources: dict[str, list[str]] = field(default_factory=dict)
+    event_ids: tuple[str, ...] = ()
+
+    @property
+    def window(self) -> str:
+        """隐式媒体只能在同一平台窗口内沿用。"""
+        return f"{self.platform}:{self.external_chat_id or self.external_user_id or self.session}"
 
     @property
     def reply_reference(self) -> str | None:
@@ -98,6 +104,10 @@ class Engine:
         if msg.image_sources:
             kwargs["image_sources"] = {f"{msg.platform}:{event_id}": paths
                                        for event_id, paths in msg.image_sources.items() if paths}
+        if msg.external_chat_id or msg.external_user_id:
+            kwargs["window"] = msg.window
+            if msg.event_ids:
+                kwargs["event_ids"] = msg.event_ids
         if msg.reply_reference:
             kwargs["reply_to"] = msg.reply_reference
         if msg.intent is not None:

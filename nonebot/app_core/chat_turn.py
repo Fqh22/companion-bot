@@ -124,12 +124,13 @@ class ChatTurnMixin(CommitMixin):
     async def _turn_prepare(self, session: str, user_text: str,
                             images: list | None, store_text: str | None,
                             quote_text: str | None = None, reply_to: str | None = None,
-                            turn_intent=None, image_sources: dict[str, list[str]] | None = None) -> Turn:
+                            turn_intent=None, image_sources: dict[str, list[str]] | None = None,
+                            window: str = "", event_ids: tuple[str, ...] = ()) -> Turn:
         """取证：历史、记忆、知识、画像、情绪。"""
         turn = Turn(session=session, user_text=user_text, images=list(images or []),
                     store_text=store_text, owner=self._is_owner(session),
                     rid=(timing.rid if (timing := current_timing.get()) else uuid.uuid4().hex[:6]),
-                    t0=time.perf_counter(),
+                    t0=time.perf_counter(), window=window,
                     quote_text=(quote_text or "").strip())
         # 只有本人那一轮才动记忆/情绪/知识/工具。别人可以聊，但聊的是一个
         # 「不记得他、也不知道我」的版本——否则他一句话就能把我的记忆念出来，
@@ -157,14 +158,14 @@ class ChatTurnMixin(CommitMixin):
         recalled = None
         if reply_to and not turn.images:
             try:
-                recalled = await self.recalled_image(session, reply_to)
+                recalled = await self.recalled_image(session, reply_to, window=window)
             except (sqlite3.Error, OSError, ValueError):
                 log.debug("读取历史图片引用失败", exc_info=True)
         if recalled:
             turn.prior_images = [recalled]
             turn.recalled_image_paths = recalled["paths"]
         elif not turn.images and grounding.refers_to_image(user_text):
-            candidates = await self.image_history(session)
+            candidates = await self.image_history(session, window=window)
             if candidates:
                 if "最早" in user_text or "第一张" in user_text:
                     turn.prior_images = candidates[-1:] if len(candidates) < 12 else []
@@ -178,7 +179,7 @@ class ChatTurnMixin(CommitMixin):
             trailing_fn = getattr(self, "trailing_unanswered_images", None)
             if trailing_fn is not None:
                 try:
-                    _trailing = await trailing_fn(session)
+                    _trailing = await trailing_fn(session, window=window)
                     if _trailing:
                         turn.recalled_image_paths = _trailing
                 except (sqlite3.Error, OSError, ValueError):
@@ -197,14 +198,17 @@ class ChatTurnMixin(CommitMixin):
         # 历史已经读完，这时落库不会把本轮重复塞进 prompt。
         # 生成超时如果发生在提交之前，下一轮仍能读到这句。
         if turn.stored and not turn.user_msg_id:
-            turn.user_msg_id = await asyncio.shield(
-                self.persist_inbound(turn.session, turn.stored)) or 0
+            if window and event_ids:
+                turn.user_msg_id = await asyncio.shield(self.persist_inbound(
+                    turn.session, turn.stored, window=window, event_ids=event_ids, turn_id=turn.rid)) or 0
+            else:
+                turn.user_msg_id = await asyncio.shield(self.persist_inbound(turn.session, turn.stored)) or 0
         if timing and turn.user_msg_id:
             timing.mark("inbound_saved")
 
         if image_sources and turn.user_msg_id:
             try:
-                await self.save_image_references(session, turn.user_msg_id, image_sources)
+                await self.save_image_references(session, turn.user_msg_id, image_sources, window=window)
             except (sqlite3.Error, OSError, ValueError):
                 log.warning("保存入站图片引用失败", exc_info=True)
 
@@ -473,11 +477,17 @@ class ChatTurnMixin(CommitMixin):
                         and recall_context.wants_image(text)):
                     images = [message.id for message in selected.messages if message.image]
                     if len(images) == 1:
-                        turn.recalled_image_paths = await self.history_evidence_images(turn.session, images[0])
+                        turn.recalled_image_paths = await self.history_evidence_images(
+                            turn.session, images[0], window=turn.window)
+                used = tuple(m.id for m in selected.messages) if block else ()
                 log.info("[history_evidence] turn=%s mode=%s kind=%s candidates=%s prompt=%s state=%s ambiguous=%s",
                          turn.rid, mode, kind, selected.candidates,
-                         tuple(m.id for m in selected.messages) if block else (),
-                         selected.state_id, selected.ambiguous)
+                         used, selected.state_id, selected.ambiguous)
+                timing = current_timing.get()
+                if timing is not None and timing.journal:
+                    from app_core import turn_journal
+                    await turn_journal.record_evidence(turn.rid, kind, selected.candidates, used,
+                                                       selected.state_id, selected.ambiguous)
         except (TimeoutError, OSError, ValueError, sqlite3.Error) as exc:
             log.info("[history_evidence] turn=%s kind=%s unavailable=%s", turn.rid, kind, type(exc).__name__)
 

@@ -130,35 +130,42 @@ class HistoryMixin:
         return recall_context.select(rows, text, kind, reference=ref_id, semantic=semantic,
                                      now=now, bounds=bounds)
 
-    async def history_evidence_images(self, session: str, message_id: int) -> list[str]:
+    async def history_evidence_images(self, session: str, message_id: int, *, window: str = "") -> list[str]:
         """重新校验同一会话的图片指针与本地文件。"""
         if not self._is_owner(session):
             return []
         async with aiosqlite.connect(DB, timeout=1) as db:
             cur = await db.execute(
-                "SELECT platform_ref FROM inbound_image_refs WHERE session=? AND message_id=?",
-                (session, message_id))
+                "SELECT platform_ref FROM inbound_image_refs WHERE session=? AND message_id=? "
+                "AND (?='' OR message_id IN (SELECT message_id FROM inbound_image_windows WHERE window=?))",
+                (session, message_id, window, window))
             for reference, in await cur.fetchall():
                 image = await self.recalled_image(session, reference)
                 if image and image["paths"]:
                     return image["paths"][:2]
         return []
 
-    async def image_history(self, session: str, limit: int = 12) -> list[dict]:
+    async def image_history(self, session: str, limit: int = 12, *, window: str = "") -> list[dict]:
         """回查本会话近期有图注的原消息，独立于普通上下文窗口。"""
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
                 "SELECT id, content, ts FROM messages WHERE session=? AND role='user' "
-                "AND ts>=? AND instr(content, '｜图注：')>0 ORDER BY id DESC LIMIT ?",
-                (session, time.time() - 30 * 86400, limit))
+                "AND ts>=? AND instr(content, '｜图注：')>0 "
+                "AND (?='' OR id IN (SELECT message_id FROM inbound_image_windows WHERE window=?)) "
+                "ORDER BY id DESC LIMIT ?",
+                (session, time.time() - 30 * 86400, window, window, limit))
             return [{"id": row[0], "content": row[1], "ts": row[2]} for row in await cur.fetchall()]
 
-    async def recalled_image(self, session: str, reference: str) -> dict | None:
+    async def recalled_image(self, session: str, reference: str, *, window: str = "") -> dict | None:
+        if window and reference.partition(":")[0] != window.partition(":")[0]:
+            return None
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
                 "SELECT m.id, m.content, m.ts, r.paths FROM inbound_image_refs r JOIN messages m "
-                "ON m.id=r.message_id AND m.session=r.session WHERE r.session=? AND r.platform_ref=?",
-                (session, reference))
+                "ON m.id=r.message_id AND m.session=r.session "
+                "LEFT JOIN inbound_image_windows w ON w.message_id=r.message_id "
+                "WHERE r.session=? AND r.platform_ref=? AND (?='' OR w.window IS NULL OR w.window=?)",
+                (session, reference, window, window))
             row = await cur.fetchone()
         if not row:
             return None
@@ -169,7 +176,8 @@ class HistoryMixin:
         return {"id": row[0], "content": row[1], "ts": row[2],
                 "paths": [str(path) for path in paths if path.is_relative_to(base) and path.is_file()]}
 
-    async def trailing_unanswered_images(self, session: str, max_age: float = 90.0) -> list[str]:
+    async def trailing_unanswered_images(self, session: str, max_age: float = 90.0, *,
+                                         window: str = "") -> list[str]:
         """若最新一条消息是刚发不久且未回复的用户发图，返回其有效本地图片路径。"""
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
@@ -179,8 +187,9 @@ class HistoryMixin:
             if not last or last[1] != "user" or time.time() - float(last[2] or 0) > max_age:
                 return []
             cur = await db.execute(
-                "SELECT paths FROM inbound_image_refs WHERE session=? AND message_id=?",
-                (session, int(last[0])))
+                "SELECT paths FROM inbound_image_refs WHERE session=? AND message_id=? "
+                "AND (?='' OR message_id IN (SELECT message_id FROM inbound_image_windows WHERE window=?))",
+                (session, int(last[0]), window, window))
             rows = await cur.fetchall()
         if not rows:
             return []
@@ -195,7 +204,8 @@ class HistoryMixin:
                     out.append(str(path))
         return out
 
-    async def save_image_references(self, session: str, row_id: int, sources: dict[str, list[str]]) -> None:
+    async def save_image_references(self, session: str, row_id: int, sources: dict[str, list[str]], *,
+                                    window: str = "") -> None:
         from app_core import files
 
         base = files.SAVE_DIR.resolve()
@@ -209,6 +219,9 @@ class HistoryMixin:
             async with aiosqlite.connect(DB, timeout=15) as db:
                 await db.executemany("INSERT OR IGNORE INTO inbound_image_refs "
                                      "(session, platform_ref, message_id, paths) VALUES (?, ?, ?, ?)", rows)
+                if window:
+                    await db.execute("INSERT OR IGNORE INTO inbound_image_windows VALUES (?, ?)",
+                                     (row_id, window))
                 await db.commit()
 
     async def message_ts(self, row_id: int) -> float:
@@ -292,7 +305,16 @@ class HistoryMixin:
             return f"private:{uid}"
         return getattr(self, "platform_owner_session", "") or ""
 
-    async def persist_inbound(self, session: str, content: str) -> int:
+    async def inbound_recorded(self, window: str, event_id: str) -> bool:
+        if not (window and event_id):
+            return False
+        async with aiosqlite.connect(DB, timeout=2) as db:
+            cur = await db.execute("SELECT 1 FROM inbound_event_refs WHERE window=? AND event_id=?",
+                                   (window, event_id))
+            return await cur.fetchone() is not None
+
+    async def persist_inbound(self, session: str, content: str, *, window: str = "",
+                              event_ids: tuple[str, ...] = (), turn_id: str = "") -> int:
         """读完历史后、生成前落用户消息。
 
         生成超时如果发生在 POST_WRITE 之前，下一轮会读不到这句。
@@ -300,6 +322,17 @@ class HistoryMixin:
         """
         if not (session and (content or "").strip()):
             return 0
+        if window and event_ids:
+            async with aiosqlite.connect(DB, timeout=15) as db:
+                cur = await db.execute(
+                    "INSERT INTO messages(session, role, content, ts) VALUES (?,'user',?,?)",
+                    (session, content, time.time()))
+                message_id = int(cur.lastrowid or 0)
+                await db.executemany(
+                    "INSERT INTO inbound_event_refs(window,event_id,message_id,turn_id) VALUES (?,?,?,?)",
+                    [(window, event_id, message_id, turn_id) for event_id in event_ids])
+                await db.commit()
+                return message_id
         try:
             return await self.remember_safe(session, "user", content) or 0
         except Exception:  # noqa: BLE001
@@ -324,7 +357,7 @@ class HistoryMixin:
     async def record_delivery(self, session: str, text: str, *,
                               references: tuple[tuple[str, str], ...] = (),
                               topic_key: str = "", topic: str = "",
-                              track_followup: bool = True) -> int:
+                              track_followup: bool = True, turn_id: str = "") -> int:
         """统一写入一条已经送达的回复或主动消息。"""
         from app_core import followup_store
 
@@ -334,7 +367,7 @@ class HistoryMixin:
             return await asyncio.to_thread(
                 followup_store.record_delivery, DB, session, text,
                 track_followup=track_followup and self._is_owner(session), references=references,
-                topic_key=topic_key, topic=topic)
+                topic_key=topic_key, topic=topic, turn_id=turn_id)
         except Exception as e:  # noqa: BLE001
             log.warning("已送达消息入账失败：%s", e)
             return 0

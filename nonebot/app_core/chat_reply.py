@@ -324,7 +324,8 @@ class ReplyMixin:
                     defer_history: bool = False,
                     reply_to: str | None = None,
                     quote_text: str | None = None, turn_intent=None,
-                    image_sources: dict[str, list[str]] | None = None) -> tuple[list[str], list[str]]:
+                    image_sources: dict[str, list[str]] | None = None,
+                    window: str = "", event_ids: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
         """返回 (分段后的回复, 待发送的图片路径)。
 
         images：本轮用户发来的图片本地路径。只注入当前这轮，历史里只留文字标记。
@@ -345,7 +346,7 @@ class ReplyMixin:
             turn = await self._turn_prepare(
                 session, user_text, images, store_text,
                 quote_text=quote_text, reply_to=reply_to, turn_intent=turn_intent,
-                image_sources=image_sources)
+                image_sources=image_sources, window=window, event_ids=event_ids)
             control_reply = getattr(turn, "followup_control_reply", None)
             if control_reply:
                 if not defer_history:

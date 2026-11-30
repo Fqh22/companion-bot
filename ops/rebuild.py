@@ -129,8 +129,8 @@ async def write_back(core, did: int, doc_id: str, old_text: str, meta: dict,
                  "active", 0, "exponential", meta.get("session_id"),
                  meta.get("persona_id"), "{}"))
         if vec:
-            c.execute("INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts) VALUES (?,?,?)",
-                      (doc_id, memory_mod._pack(vec), time.time()))
+            c.execute("INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts, space) VALUES (?,?,?,?)",
+                      (doc_id, memory_mod._pack(vec), time.time(), core.memory.vector_space))
     c.close()
     core.memory._mat = None
 

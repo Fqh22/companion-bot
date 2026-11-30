@@ -91,6 +91,7 @@ class Turn:
     owner: bool
     rid: str
     t0: float
+    window: str = ""
     degraded: int = 0
     m: dict = field(default_factory=dict)
     stored: str = ""

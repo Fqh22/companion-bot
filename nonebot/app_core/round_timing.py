@@ -28,6 +28,8 @@ class TurnTiming:
     input_count: int = 1
     checking: int = 0
     status: str = "ok"
+    journal: bool = False
+    window: str = ""
 
     def mark(self, phase: str) -> None:
         self.marks.setdefault(phase, time.monotonic())

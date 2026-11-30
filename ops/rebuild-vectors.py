@@ -41,16 +41,25 @@ async def main() -> int:
     if not m.dim:
         print("FAIL：embedding.dim 未配置，先补 config.yaml 再跑")
         return 1
+    if args.apply:
+        m.init()
     c: sqlite3.Connection = m._conn()
+    has_space = "space" in {row[1] for row in c.execute("PRAGMA table_info(memory_vectors)")}
+    space_expr = "COALESCE(v.space,'')" if has_space else "''"
+    if has_space:
+        legacy = c.execute("SELECT value FROM vector_metadata WHERE key='legacy_space'").fetchone()
+        if legacy:
+            m.legacy_vector_space = legacy[0]
     rows = c.execute(
-        "SELECT v.doc_id, v.vec, d.text FROM memory_vectors v "
-        "LEFT JOIN documents d ON d.doc_id = v.doc_id").fetchall()
+        f"SELECT d.doc_id, v.vec, d.text, {space_expr} FROM documents d "
+        "LEFT JOIN memory_vectors v ON d.doc_id = v.doc_id WHERE length(trim(d.text)) > 0").fetchall()
     lens = Counter(len(r[1]) // 4 for r in rows if r[1])
-    stale = [r for r in rows if not r[1] or len(r[1]) // 4 != m.dim or not r[2]]
+    stale = [r for r in rows if not r[1] or len(r[1]) // 4 != m.dim
+             or (r[3] or m.legacy_vector_space) != m.vector_space]
     print(f"向量 {len(rows)} 条；维度分布 {dict(lens)}；配置维度 {m.dim}")
-    print(f"维度不符或缺正文：{len(stale)} 条")
+    print(f"缺向量、向量空间或维度不符：{len(stale)} 条")
     if not args.apply:
-        for doc_id, vec, text in stale[:args.limit]:
+        for doc_id, vec, text, _ in stale[:args.limit]:
             print(f"  {str(doc_id)[:12]}  {len(vec) // 4 if vec else 0} 维  "
                   f"{(text or '')[:44]!r}")
         print("dry-run：未写库。换家后需要重算全部向量，确认后加 --apply")
@@ -60,15 +69,15 @@ async def main() -> int:
     for i in range(0, len(rows), BATCH):
         batch = rows[i:i + BATCH]
         vecs = await m.embed([(r[2] or "") for r in batch])
-        for (doc_id, _, _), vec in zip(batch, vecs):
+        for (doc_id, _, _, _), vec in zip(batch, vecs):
             if not vec:
                 continue
             if len(vec) != m.dim:
                 print(f"FAIL：重算得到 {len(vec)} 维，配置为 {m.dim} 维；已停止，未继续写")
                 return 1
             c.execute(
-                "INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts) VALUES (?,?,?)",
-                (doc_id, pack(vec), time.time()))
+                "INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts, space) VALUES (?,?,?,?)",
+                (doc_id, pack(vec), time.time(), m.vector_space))
             done += 1
         c.commit()
         print(f"  已重建 {done}/{len(rows)}")

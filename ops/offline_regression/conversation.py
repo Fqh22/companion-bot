@@ -706,7 +706,7 @@ async def run(core, fake_embed, learn_store_mod, mem, relational_mod):
     check("重复取代不覆盖时间线", not mem.supersede(doc_a, "new-doc2", "again"))
 
 
-    # ---------- Q. 毒批次熔断：同一段连着失败就跳过，别堵死后续记忆 ----------
+    # ---------- Q. 毒批次熔断：后续可处理，失败范围可补偿 ----------
     poison = "private:poison"
     for i in range(6):
         await core.remember(poison, "user", f"脏数据{i}")
@@ -723,10 +723,22 @@ async def run(core, fake_embed, learn_store_mod, mem, relational_mod):
                       (poison,)).fetchone()
     max_msg = con.execute("SELECT MAX(id) FROM messages WHERE session=?",
                           (poison,)).fetchone()[0]
+    backlog = con.execute("SELECT hi,step FROM summary_derivations WHERE session=?",
+                          (poison,)).fetchall()
     con.close()
-    check("连续失败后跳过该段（水位推进）",
-          row is not None and int(row[0]) == int(max_msg), str(row))
+    check("连续失败仍保留范围，同时推进正常水位",
+          row is not None and int(row[0]) == int(max_msg) and backlog == [(max_msg, "batch")],
+          str((row, backlog)))
     check("跳过时把失败计数清零", row is not None and int(row[1]) == 0, str(row))
+    with sqlite3.connect(TMP / "chat.db") as con:
+        con.execute("UPDATE summary_derivations SET retry_at=0 WHERE session=?", (poison,))
+    core.complete_summary = fake_complete_summary
+    await core._maybe_summarize(poison)
+    with sqlite3.connect(TMP / "chat.db") as con:
+        pending = con.execute("SELECT COUNT(*) FROM summary_derivations WHERE session=?", (poison,)).fetchone()
+        after = con.execute("SELECT last_id FROM summaries WHERE session=?", (poison,)).fetchone()
+    check("失败批次恢复后清除作业且不移动正常水位",
+          pending == (0,) and after == (max_msg,), str((pending, after)))
 
     # ---------- R. 历史单条截断：文件正文不能每轮重发 ----------
     hs = "private:hist"

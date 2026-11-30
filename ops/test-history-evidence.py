@@ -17,8 +17,9 @@ from companion_core import EngineConfig, create_application
 async def main():
     app = create_application(EngineConfig(temp_root("history-evidence-")))
     await app.start()
-    from app_core import config, history, recall_context
+    from app_core import config, history, recall_context, turn_journal
     from app_core.chat_turn_base import Turn
+    from app_core.delivery import DELIVERY_UNKNOWN, Receipt
 
     core = app.core
     core.admin_uid = "owner"
@@ -70,10 +71,15 @@ async def main():
     picture = Path(files.SAVE_DIR) / "test-image.jpg"
     picture.write_bytes(b"test")
     img = await add(owner, "user", "海报原型截图｜图注：红框是预留二维码。", now + 30)
-    await core.save_image_references(owner, img, {"qq:old-image": [str(picture)]})
+    await core.save_image_references(owner, img, {"qq:old-image": [str(picture)]}, window="qq:owner-chat")
     result = await lookup("之前发过的海报截图", before=0)
     check("历史图注可定位原图", img in result.candidates
           and await core.history_evidence_images(owner, img) == [str(picture)])
+    check("同一窗口可接续未答图片，其他窗口不自动带图",
+          await core.trailing_unanswered_images(owner, 86400, window="qq:owner-chat") == [str(picture)]
+          and not await core.trailing_unanswered_images(owner, window="feishu:owner-chat")
+          and not await core.history_evidence_images(owner, img, window="feishu:owner-chat")
+          and not await core.recalled_image(owner, "qq:old-image", window="qq:other-chat"))
     picture.unlink()
     check("图过期后仍保留原话及图注，不提供失效路径",
           not await core.history_evidence_images(owner, img)
@@ -84,6 +90,38 @@ async def main():
         await db.commit()
     result = await lookup("之前发过的海报截图", before=0, semantic={img})
     check("原消息删除后旧语义指针不会恢复其原话", img not in result.candidates)
+    row_id = await core.persist_inbound(owner, "两条聚合输入", window="qq:owner-chat",
+                                       event_ids=("evt-a", "evt-b"), turn_id="test-turn")
+    check("聚合历史与两条平台事件一起落库",
+          row_id > 0 and await core.inbound_recorded("qq:owner-chat", "evt-a")
+          and await core.inbound_recorded("qq:owner-chat", "evt-b")
+          and not await core.inbound_recorded("feishu:owner-chat", "evt-a"))
+    await turn_journal.start("journal-test", owner, "qq:owner-chat")
+
+    async def send(value):
+        return value
+
+    await turn_journal.deliver("journal-test", "text", lambda: send(Receipt("qq", "42")))
+    delivery_id = await core.record_delivery(owner, "账本回执示例",
+                                             references=(("qq:42", "账本回执示例"),),
+                                             turn_id="journal-test")
+    await turn_journal.deliver("journal-test", "text", lambda: send(DELIVERY_UNKNOWN))
+    await turn_journal.begin_effect("journal-test", "image")
+    async with aiosqlite.connect(history.DB) as db:
+        await turn_journal.recover(db)
+        cur = await db.execute(
+            "SELECT status,reference FROM turn_effects WHERE turn_id=? ORDER BY id", ("journal-test",))
+        effects = await cur.fetchall()
+        cur = await db.execute("SELECT status FROM turn_records WHERE id=?", ("journal-test",))
+        state = await cur.fetchone()
+        cur = await db.execute("SELECT turn_id FROM turn_deliveries WHERE message_id=?", (delivery_id,))
+        projection = await cur.fetchone()
+        await db.commit()
+    check("中断收尾保留确认回执和未知发送，兼容历史仍可读取",
+          effects == [("delivered", "qq:42"), ("unknown", ""), ("unknown", "")]
+          and state == ("interrupted",)
+          and projection == ("journal-test",)
+          and any(item["content"] == "两条聚合输入" for item in await core.history(owner)))
     turn = Turn(owner, "昨天海报交付怎么定的？", [], None, True, "test", 0)
     turn.t0 = time.perf_counter()
     with patch.object(config, "load", return_value={"context": {"history_evidence": "shadow"}}):

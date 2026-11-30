@@ -295,6 +295,24 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
                 "PRIMARY KEY(session, platform_ref))")
             await db.execute("CREATE INDEX IF NOT EXISTS idx_inbound_image_message ON inbound_image_refs(message_id)")
             await db.execute(
+                "CREATE TABLE IF NOT EXISTS inbound_image_windows ("
+                "message_id INTEGER PRIMARY KEY, window TEXT NOT NULL)")
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS inbound_event_refs ("
+                "window TEXT NOT NULL, event_id TEXT NOT NULL, message_id INTEGER NOT NULL,"
+                "turn_id TEXT NOT NULL, PRIMARY KEY(window, event_id))")
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_inbound_event_message ON inbound_event_refs(message_id)")
+            await db.execute(
+                "CREATE TRIGGER IF NOT EXISTS delete_inbound_event_refs AFTER DELETE ON messages "
+                "BEGIN DELETE FROM inbound_event_refs WHERE message_id=OLD.id; END")
+            from app_core import turn_journal
+            await turn_journal.init_schema(db)
+            await turn_journal.recover(db)
+            await db.execute(
+                "CREATE TRIGGER IF NOT EXISTS delete_inbound_image_window AFTER DELETE ON messages "
+                "BEGIN DELETE FROM inbound_image_windows WHERE message_id=OLD.id; END")
+            await db.execute(
                 "CREATE TRIGGER IF NOT EXISTS delete_inbound_image_refs AFTER DELETE ON messages "
                 "BEGIN DELETE FROM inbound_image_refs WHERE message_id=OLD.id; END")
             # 按角色扫时间的查询（主动消息的「他上次说话是什么时候」）现在走全表扫。
@@ -304,6 +322,12 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
             await db.execute(
                 "CREATE TABLE IF NOT EXISTS summaries ("
                 "session TEXT PRIMARY KEY, last_count INTEGER NOT NULL, ts REAL NOT NULL)")
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS summary_derivations ("
+                "session TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL,"
+                "step TEXT NOT NULL, item_key TEXT NOT NULL, payload TEXT NOT NULL,"
+                "attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL NOT NULL,"
+                "PRIMARY KEY(session,lo,hi,step,item_key))")
             # usage 表必须先建出来，下面补列的 ALTER 才有对象可改
             # （之前 CREATE 在 ALTER 之后：全新库上四条 ALTER 全被 except 吞掉，
             #  表里永远缺 latency_ms/cache_hit/cache_miss/purpose，/usage 直接崩）

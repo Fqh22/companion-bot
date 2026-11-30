@@ -51,6 +51,9 @@ class Memory(StoreMixin, IndexMixin, EmbedMixin):
         self.api = _spec["api"] or EMBED_API
         self.model = _spec["model"] or EMBED_MODEL
         self.dim = _spec["dim"]
+        self.vector_space = hashlib.sha256(
+            json.dumps((prov, self.api, self.model, self.dim), ensure_ascii=True).encode()).hexdigest()
+        self.legacy_vector_space = self.vector_space
         key_ref = provider_routes.embedding_key_ref(
             prov, str(cfg.get("key_ref") or ""), self.api)
         self.key = keys.get(key_ref) if key_ref != "zhipu" else _zhipu_key()
@@ -94,8 +97,14 @@ class Memory(StoreMixin, IndexMixin, EmbedMixin):
         with c:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS memory_vectors ("
-                "doc_id TEXT PRIMARY KEY, vec BLOB NOT NULL, ts REAL NOT NULL)"
+                "doc_id TEXT PRIMARY KEY, vec BLOB NOT NULL, ts REAL NOT NULL, space TEXT NOT NULL DEFAULT '')"
             )
+            if "space" not in {r[1] for r in c.execute("PRAGMA table_info(memory_vectors)")}:
+                c.execute("ALTER TABLE memory_vectors ADD COLUMN space TEXT NOT NULL DEFAULT ''")
+            c.execute("CREATE TABLE IF NOT EXISTS vector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            c.execute("INSERT OR IGNORE INTO vector_metadata VALUES ('legacy_space',?)", (self.vector_space,))
+            self.legacy_vector_space = c.execute(
+                "SELECT value FROM vector_metadata WHERE key='legacy_space'").fetchone()[0]
             # 幂等键：一段对话只固化一次。崩溃在「写完记忆、还没推水位」之间时，
             # 重跑会撞上这个主键，直接返回已有 doc_id。
             c.execute(
@@ -136,6 +145,9 @@ class Memory(StoreMixin, IndexMixin, EmbedMixin):
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA busy_timeout=15000")
         return c
+
+    def vector_space_params(self) -> tuple[str, int]:
+        return self.vector_space, int(self.vector_space == self.legacy_vector_space)
 
     def _lexical_recall(self, query: str, top_k: int, *, touch: bool) -> list[dict]:
         terms = memory_score.lexical_terms((query or "")[-400:])

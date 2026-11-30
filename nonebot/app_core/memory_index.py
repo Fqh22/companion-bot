@@ -28,13 +28,16 @@ class IndexMixin:
         import numpy as np
 
         c = self._conn()
-        n = c.execute("SELECT COUNT(*) FROM memory_vectors").fetchone()[0]
+        params = self.vector_space_params()
+        n = c.execute("SELECT COUNT(*) FROM memory_vectors WHERE space=? OR (space='' AND ?)",
+                      params).fetchone()[0]
         if self._mat is not None and self._mat_n == n:
             c.close()
             return self._mat, self._ids
         rows = c.execute(
             "SELECT v.doc_id, v.vec, d.metadata "
-            "FROM memory_vectors v LEFT JOIN documents d ON d.doc_id = v.doc_id"
+            "FROM memory_vectors v LEFT JOIN documents d ON d.doc_id = v.doc_id "
+            "WHERE v.space=? OR (v.space='' AND ?)", params
         ).fetchall()
         c.close()
         if not rows:
@@ -81,7 +84,8 @@ class IndexMixin:
     def _all_vectors(self) -> list[tuple[str, list[float]]]:
         """兼容旧调用：返回未归一化的 (doc_id, list)。召回已不再用它。"""
         c = self._conn()
-        rows = c.execute("SELECT doc_id, vec FROM memory_vectors").fetchall()
+        rows = c.execute("SELECT doc_id, vec FROM memory_vectors WHERE space=? OR (space='' AND ?)",
+                         self.vector_space_params()).fetchall()
         c.close()
         return [(d, _unpack(v)) for d, v in rows]
 

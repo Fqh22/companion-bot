@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Protocol
 
-from app_core import mood, pacing
+from app_core import mood, pacing, turn_journal
 from app_core.delivery import (BUFFERED, DELIVERY_UNKNOWN, Capability, ConfirmedText,
                                DeliveryPolicy, DeliveryResult, Receipt, is_buffered, is_delivered)
 from app_core.engine import Engine, InboundMessage, OutboundMessage
@@ -55,26 +55,26 @@ _TYPING_TASKS: dict[tuple[type, str], asyncio.Task] = {}
 _ACTIVE_RUNS: dict[str, dict] = {}
 
 
-def request_supersede(session: str, *, platform: str | None = None) -> bool:
+def request_supersede(session: str, *, platform: str | None = None, window: str = "") -> str:
     """旧来信已存档、尚未开始投递或提交操作时，把回复让给补充消息。"""
     active = _ACTIVE_RUNS.get(session)
     if not active:
-        return False
+        return ""
     state = active["state"]
     timing = active["timing"]
-    if ((platform is not None and platform != timing.platform)
+    if ((platform is not None and platform != timing.platform) or (window and window != timing.window)
             or "inbound_saved" not in timing.marks or "side_effect" in timing.marks
             or "commit_start" in timing.marks
             or "progress_attempt" in timing.marks or "progress_sent" in timing.marks
             or state.get("sent") or state.get("sending") or state.get("why")):
-        return False
+        return ""
     handle = active.get("handle")
     if handle is None or handle.done():
-        return False
+        return ""
     state["why"] = "superseded"
     handle.cancel()
     log.info("[runner] 新消息到达，抢占未发出的旧轮次：%s", session)
-    return True
+    return timing.rid
 
 
 def voice_reply_mode(settings: dict) -> str:
@@ -91,6 +91,7 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
     session = inbound.session
     platform = inbound.platform
     timing = TurnTiming(platform, received=turn.meta.get("received_at", time.monotonic()))
+    timing.window = inbound.window
     timing.input_count = turn.meta["input_count"]
     timing.mark("batch_start")
     timing.marks["input_ready"] = turn.meta.get("ready_at", timing.received)
@@ -98,12 +99,14 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
     raw = "\n".join(turn.texts)
     log.info("[%s] recv %s: %r (%d images)", platform, session, text[:60], len(inbound.images))
     try:
+        await turn_journal.start(timing.rid, session, inbound.window, turn.meta.get("replaces", ""))
+        timing.journal = True
         voice_failed = turn.meta.get("voice_unavailable")
         image_failed = turn.meta.get("image_unavailable")
         if turn.empty() and (image_failed or voice_failed):
             timing.status = "voice_unavailable" if voice_failed else "image_unavailable"
             message = "这段语音没转出来，可以重发或打字补一下。" if voice_failed else IMAGE_UNAVAILABLE
-            if is_delivered(await notify(message)):
+            if is_delivered(await turn_journal.deliver(timing.rid, "text", lambda: notify(message))):
                 timing.mark("first_sent")
             return
 
@@ -119,7 +122,8 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             prompt = READ_ALOUD_DIRECTIVE + prompt
         if store_composed or (image_failed and stored is None):
             stored = text
-        msg = replace(inbound, text=prompt, store_text=stored, intent=decision)
+        msg = replace(inbound, text=prompt, store_text=stored, intent=decision,
+                      event_ids=turn.meta.get("event_ids", ()))
         runner = TurnRunner(engine, channel, caps=caps, deadline=core.reply_deadline,
                             stall_seconds=getattr(core, "reply_stall_seconds", 30), timing=timing)
         out = await runner.run(msg)
@@ -136,9 +140,12 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             await deliver_voice_reply(
                 buffered=list(channel.buffered),
                 synth=lambda seg: synthesize(seg, mood=core.mood.load(), rewrite=rewrite),
-                send_voice=lambda path: channel.send_part(session, _Part("voice", path)),
-                send_text=lambda part: channel.send_text(session, part),
-                record_delivery=lambda part, refs: core.record_delivery(session, part, references=refs),
+                send_voice=lambda path: turn_journal.deliver(
+                    timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path))),
+                send_text=lambda part: turn_journal.deliver(
+                    timing.rid, "text", lambda: channel.send_text(session, part)),
+                record_delivery=lambda part, refs: core.record_delivery(
+                    session, part, references=refs, turn_id=timing.rid),
                 mode=voice_mode, tag=f"[{platform}]",
                 on_delivery=lambda: timing.mark("first_sent"))
         elif decision.voice and channel.sent_text:
@@ -156,6 +163,11 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         timing.status = "error"
         raise
     finally:
+        if timing.journal:
+            try:
+                await asyncio.shield(turn_journal.finish(timing.rid, timing.status))
+            except Exception:
+                log.exception("私聊回合状态写入失败")
         timing.emit()
 
 
@@ -204,14 +216,20 @@ class TurnRunner:
         """
         forms = getattr(self.channel, "forms", None) or {"text", "image"}
         if part.form in forms:
+            async def send():
+                timing = current.get()
+                if timing is not None and timing.journal:
+                    return await turn_journal.deliver(
+                        timing.rid, part.form, lambda: self.channel.send_part(session, part))
+                return await self.channel.send_part(session, part)
+
             try:
                 if timeout is None:
-                    result = await self.channel.send_part(session, part)
+                    result = await send()
                 else:
                     if timeout <= 0:
                         return False
-                    result = await asyncio.wait_for(
-                        self.channel.send_part(session, part), timeout=timeout)
+                    result = await asyncio.wait_for(send(), timeout=timeout)
             except asyncio.TimeoutError:
                 log.warning("[runner] 发送 %s 超时（>%.1fs）", part.form, timeout or 0)
                 return DELIVERY_UNKNOWN
@@ -346,7 +364,9 @@ class TurnRunner:
         record = getattr(core, "record_delivery", None)
         try:
             if record is not None:
-                await asyncio.shield(record(msg.session, text, references=tuple(references)))
+                timing = current.get()
+                kwargs = {"turn_id": timing.rid} if timing is not None and timing.journal else {}
+                await asyncio.shield(record(msg.session, text, references=tuple(references), **kwargs))
             elif remember := getattr(core, "remember_safe", None):
                 # 兼容只实现历史接口的旧宿主。
                 await asyncio.shield(remember(msg.session, "assistant", text))

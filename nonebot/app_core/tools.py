@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import logging
 
-from app_core import audit, diary, kb, learn, meme, remind, web, wiki
+from app_core import audit, diary, kb, learn, meme, remind, turn_journal, web, wiki
+from app_core.round_timing import current
 from app_core.tool_policy import BUILTIN_POLICIES, PUBLIC_TOOLS, READ_ONLY_TOOLS
 
 log = logging.getLogger("qqbot.tools")
@@ -293,7 +294,12 @@ async def execute(core, name: str, args: dict, images: list[str] | None = None,
             pass
 
     try:
-        out = await handler(core, args, images)
+        timing = current.get()
+        if side and timing is not None and timing.journal:
+            out = await turn_journal.run_tool(
+                timing.rid, name, lambda: handler(core, args, images))
+        else:
+            out = await handler(core, args, images)
     except (ValueError, TypeError, KeyError) as e:
         # 参数错要能自我纠正：告诉它「格式不对」，不是「执行失败」。
         _log("failed", str(e))

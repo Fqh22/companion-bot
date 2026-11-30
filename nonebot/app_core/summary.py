@@ -78,8 +78,10 @@ class SummaryMixin:
         """写纪要。调用方负责保证 text 已经是最终版本。"""
         async with aiosqlite.connect(DB, timeout=15) as db:
             await db.execute(
-                "INSERT OR REPLACE INTO session_digest(session, digest, last_id, updated_ts)"
-                " VALUES (?,?,?,?)", (session, text, last_id, time.time()))
+                "INSERT INTO session_digest(session,digest,last_id,updated_ts) VALUES (?,?,?,?) "
+                "ON CONFLICT(session) DO UPDATE SET digest=excluded.digest,last_id=excluded.last_id,"
+                "updated_ts=excluded.updated_ts WHERE excluded.last_id >= session_digest.last_id",
+                (session, text, last_id, time.time()))
             await db.commit()
 
     async def _update_digest(self, session: str, dialog: str, last_id: int) -> str:
@@ -105,6 +107,7 @@ class SummaryMixin:
         if not await self._claim(lock):
             return
         try:
+            await self._retry_summary_step(session)
             await self._summarize_once(session)
         finally:
             await self._release(lock)
@@ -317,7 +320,8 @@ class SummaryMixin:
                     break
         return out
 
-    async def _summarize_once(self, session: str, force: bool = False) -> None:
+    async def _summarize_once(self, session: str, force: bool = False,
+                              retry_range: tuple[int, int] | None = None) -> bool:
         """按消息 id 水位增量固化记忆。
 
         用 id 而不是消息条数当水位：条数水位在工具调用、分段回复、文件消息
@@ -326,7 +330,7 @@ class SummaryMixin:
         三个边界：
         - 写记忆成功、推水位失败 → 重跑时 range_key 幂等，不会写第二条
         - 推水位成功、写记忆失败 → 不会发生（先写后推，写失败就 return）
-        - 同一段反复失败 → 熔断跳过并报错，不让它把后续记忆全堵死
+        - 同一段反复失败 → 保存补偿作业，让后续记忆继续处理
         """
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
@@ -350,16 +354,19 @@ class SummaryMixin:
             last_id = max_id
         enough_rounds = (n - last) >= SUMMARY_EVERY
         idle_long = (time.time() - last_ts) >= self.summary_idle_seconds
-        if not (force or enough_rounds or idle_long):
-            return
+        if not (retry_range or force or enough_rounds or idle_long):
+            return False
+        if retry_range:
+            last_id = retry_range[0]
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
                 "SELECT id, role, content, ts FROM messages "
-                "WHERE session=? AND id>? ORDER BY id LIMIT ?",
-                (session, last_id, SUMMARY_BATCH))
+                "WHERE session=? AND id>? AND (?=0 OR id<=?) ORDER BY id LIMIT ?",
+                (session, last_id, retry_range[1] if retry_range else 0,
+                 retry_range[1] if retry_range else 0, SUMMARY_BATCH))
             rows = await cur.fetchall()
         if len(rows) < 4:
-            return
+            return bool(retry_range)
         target = int(rows[-1][0])
         # 逐条带时间：一批对话可能横跨几天，同两句「明天」不是同一天（2026-11-22）。
         dialog = summarize.format_dialog([(r[1], r[2], r[3]) for r in rows])
@@ -400,18 +407,21 @@ class SummaryMixin:
         if data.get("topics"):
             data["topics"] = vocab_mod.canonicalize(data["topics"], topic_vocab)
         if not data.get("summary"):
+            if retry_range:
+                return False
             # 计数基准必须是**不移动的 last_id**：target 随每条新消息后移，
             # 用它当代号会让 fail_id 永远对不上，熔断永远数不到 SUMMARY_MAX_FAILS。
             same = (fails + 1) if fail_id == last_id else 1
             if same >= SUMMARY_MAX_FAILS:
-                log.error("总结连续失败 %d 次，跳过 %s 到 id=%s 这一段（会丢这段记忆）",
+                log.error("总结连续失败 %d 次，转入补偿队列 %s 到 id=%s",
                           same, session, target)
+                await self._queue_summary_step(session, last_id, target, "batch")
                 await self._save_summary_state(session, n, target)
             else:
                 await self._save_fail(session, last, last_id, same, last_id)
-            return
+            return False
         # 整段对话「解决了没有」：比逐条余弦更全局，折算进情绪
-        if data.get("progress"):
+        if data.get("progress") and not retry_range:
             mood.apply_progress(data["progress"])
         try:
             vec = (await self.memory.embed([data["summary"]]))[0]
@@ -442,28 +452,28 @@ class SummaryMixin:
                 await self._check_contradictions(doc_id, data, vec)
             except Exception as e:  # noqa: BLE001
                 log.warning("矛盾检测失败：%s", e)
+                await self._queue_summary_step(session, last_id, target, "contradiction",
+                                               payload=(doc_id, data))
             # followup 单独存一份：记忆会被清理归档，跟进事项不该跟着消失
             for _t, _mid, _ts, _key in verified_followups:
                 try:
-                    await port.remember(MemoryItem(
-                        type="task", text=str(_t), source="memory",
-                        payload={"kind": "followup", "source": "memory",
-                                 "ref": doc_id, "source_ts": _ts, "source_msg_id": _mid,
-                                 "source_key": _key}))
+                    await self._remember_summary_followup(doc_id, _t, _mid, _ts, _key)
                 except Exception as e:  # noqa: BLE001
-                    log.debug("跟进写入跳过（%s）：%s", type(e).__name__, _t)
+                    log.warning("跟进写入待补偿：%s", type(e).__name__)
+                    await self._queue_summary_step(session, last_id, target, "followup",
+                                                   _key, (doc_id, _t, _mid, _ts, _key))
             # 滚动纪要：历史原文只留最近 2500 字，更早的靠这段纪要接住。
             # 优先用同一次调用带回来的 digest；模型没给（或太短）再退回单独一次调用，
             # 保证旧行为可用，不会因为一次 JSON 缺字段就把纪要停更。
+            new_digest = (data.get("digest") or "").strip()
             try:
-                new_digest = (data.get("digest") or "").strip()
-                if len(new_digest) >= 20:
-                    await self._save_digest(session, new_digest[:DIGEST_MAX], target)
-                else:
-                    await self._update_digest(session, dialog, target)
+                await self._write_summary_digest(session, target, new_digest, dialog)
             except Exception as e:  # noqa: BLE001
                 log.warning("更新滚动纪要失败：%s", e)
+                await self._queue_summary_step(session, last_id, target, "digest")
         except Exception as e:  # noqa: BLE001
+            if retry_range:
+                return False
             log.warning("写记忆失败，水位不动：%s", e)
             # 这条必须进 alerts：它是「记忆停止写入」的唯一信号，
             # 2026-11-15 凌晨欠费就是在这里静默了一整晚。
@@ -472,13 +482,16 @@ class SummaryMixin:
             # 毒批次（例如 embedding 维度变了）会每轮重跑一次完整总结。
             same = (fails + 1) if fail_id == last_id else 1
             if same >= SUMMARY_MAX_FAILS:
-                log.error("写记忆连续失败 %d 次，跳过 %s 到 id=%s 这一段（会丢这段记忆）",
+                log.error("写记忆连续失败 %d 次，转入补偿队列 %s 到 id=%s",
                           same, session, target)
+                await self._queue_summary_step(session, last_id, target, "batch")
                 await self._save_summary_state(session, n, target)
             else:
                 await self._save_fail(session, last, last_id, same, last_id)
-            return
-        await self._save_summary_state(session, n, target)
+            return False
+        if not retry_range:
+            await self._save_summary_state(session, n, target)
+        return True
 
     async def _save_summary_state(self, session: str, count: int, last_id: int) -> None:
         async with aiosqlite.connect(DB, timeout=15) as db:
@@ -487,6 +500,86 @@ class SummaryMixin:
                 "(session, last_count, last_id, ts, fail_count, fail_id) "
                 "VALUES (?,?,?,?,0,0)", (session, count, last_id, time.time()))
             await db.commit()
+
+    async def _queue_summary_step(self, session: str, lo: int, hi: int, step: str,
+                                  item_key: str = "", payload=None) -> None:
+        packed = json.dumps(payload, ensure_ascii=False)
+        async with aiosqlite.connect(DB, timeout=15) as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO summary_derivations"
+                "(session,lo,hi,step,item_key,payload,retry_at) VALUES (?,?,?,?,?,?,?)",
+                (session, lo, hi, step, item_key, packed, time.time() + 60))
+            await db.commit()
+
+    async def _retry_summary_step(self, session: str) -> None:
+        """每轮最多补一项，失败范围保留并独立退避。"""
+        async with aiosqlite.connect(DB, timeout=15) as db:
+            cur = await db.execute(
+                "SELECT lo,hi,step,item_key,payload,attempts FROM summary_derivations "
+                "WHERE session=? AND retry_at<=? ORDER BY retry_at,lo,hi LIMIT 1",
+                (session, time.time()))
+            row = await cur.fetchone()
+        if row is None:
+            return
+        lo, hi, step, item_key, packed, attempts = row
+        key = (session, lo, hi, step, item_key)
+        try:
+            payload = json.loads(packed)
+            if step == "batch":
+                if not await self._summarize_once(session, retry_range=(lo, hi)):
+                    raise ValueError("总结批次仍不可用")
+            elif step == "followup":
+                await self._remember_summary_followup(*payload)
+            elif step == "contradiction":
+                doc_id, data = payload
+                vec = (await self.memory.embed([data["summary"]]))[0]
+                await self._check_contradictions(doc_id, data, vec)
+            elif step == "digest":
+                async with aiosqlite.connect(DB, timeout=15) as db:
+                    cur = await db.execute("SELECT last_id FROM session_digest WHERE session=?", (session,))
+                    state = await cur.fetchone()
+                    cur = await db.execute(
+                        "SELECT role,content,ts FROM messages WHERE session=? AND id>? AND id<=? ORDER BY id",
+                        (session, lo, hi))
+                    rows = await cur.fetchall()
+                if rows and (not state or int(state[0]) < hi):
+                    await self._write_summary_digest(session, hi, "", summarize.format_dialog(rows))
+            else:
+                raise ValueError("未知总结步骤")
+        except Exception as exc:
+            log.warning("总结补偿仍待处理 step=%s %s", step, type(exc).__name__)
+            async with aiosqlite.connect(DB, timeout=15) as db:
+                await db.execute(
+                    "UPDATE summary_derivations SET attempts=attempts+1,retry_at=? "
+                    "WHERE session=? AND lo=? AND hi=? AND step=? AND item_key=?",
+                    (time.time() + min(86400, 60 * 2 ** min(attempts, 11)), *key))
+                await db.commit()
+            return
+        async with aiosqlite.connect(DB, timeout=15) as db:
+            await db.execute(
+                "DELETE FROM summary_derivations WHERE session=? AND lo=? AND hi=? AND step=? AND item_key=?",
+                key)
+            await db.commit()
+
+    async def _remember_summary_followup(self, doc_id, task, mid, source_ts, source_key):
+        from app_core.memory_port import MemoryItem
+
+        port, _ = self._memory_backend()
+        await port.remember(MemoryItem(
+            type="task", text=str(task), source="memory",
+            payload={"kind": "followup", "source": "memory", "ref": doc_id,
+                     "source_ts": source_ts, "source_msg_id": mid, "source_key": source_key}))
+
+    async def _write_summary_digest(self, session, target, new_digest, dialog):
+        if len(new_digest) >= 20:
+            await self._save_digest(session, new_digest[:DIGEST_MAX], target)
+            return
+        await self._update_digest(session, dialog, target)
+        async with aiosqlite.connect(DB, timeout=15) as db:
+            cur = await db.execute("SELECT last_id FROM session_digest WHERE session=?", (session,))
+            found = await cur.fetchone()
+        if not found or int(found[0]) < target:
+            raise ValueError("纪要未更新")
 
     async def _save_fail(self, session: str, count: int, last_id: int,
                          fails: int, fail_id: int) -> None:

@@ -170,8 +170,8 @@ class StoreMixin:
                 )
             if vec:
                 c.execute(
-                    "INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts) VALUES (?,?,?)",
-                    (doc_id, _pack(vec), now),
+                    "INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts, space) VALUES (?,?,?,?)",
+                    (doc_id, _pack(vec), now, self.vector_space),
                 )
         c.close()
         self._mat = None          # 向量变了，下次召回重建矩阵
@@ -293,7 +293,8 @@ class StoreMixin:
 
     async def ensure_vectors(self, batch: int = 16) -> int:
         c = self._conn()
-        have = {r[0] for r in c.execute("SELECT doc_id FROM memory_vectors").fetchall()}
+        have = {r[0] for r in c.execute("SELECT doc_id FROM memory_vectors WHERE space=? OR (space='' AND ?)",
+                                        self.vector_space_params()).fetchall()}
         rows = c.execute("SELECT doc_id, text FROM documents").fetchall()
         c.close()
         todo = [(d, t or "") for d, t in rows if d not in have and (t or "").strip()]
@@ -308,8 +309,8 @@ class StoreMixin:
                 for (doc_id, _), v in zip(chunk, vecs):
                     if v:
                         c.execute(
-                            "INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts) VALUES (?,?,?)",
-                            (doc_id, _pack(v), time.time()),
+                            "INSERT OR REPLACE INTO memory_vectors(doc_id, vec, ts, space) VALUES (?,?,?,?)",
+                            (doc_id, _pack(v), time.time(), self.vector_space),
                         )
                         done += 1
             c.close()
@@ -506,7 +507,8 @@ class StoreMixin:
                 (config.load().get("memory") or {}).get("recall_min_score", 0.35))
         c = self._conn()
         rows = c.execute("SELECT id, doc_id, text, metadata FROM documents").fetchall()
-        vecs = dict(c.execute("SELECT doc_id, vec FROM memory_vectors").fetchall())
+        vecs = dict(c.execute("SELECT doc_id, vec FROM memory_vectors WHERE space=? OR (space='' AND ?)",
+                             self.vector_space_params()).fetchall())
         cands: list[tuple] = []
         now = time.time()
         for doc_row, doc_id, text, meta in rows:

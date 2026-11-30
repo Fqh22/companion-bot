@@ -204,6 +204,7 @@ CORE_API = {
     "memory_embed", "memory_restore",
     # 写历史（插件发消息后必须回写，否则机器人不记得自己说过什么）
     "record_assistant", "record_delivery", "append_to_message", "note_user_active",
+    "inbound_recorded",
     "note_followup_asked",
     # 兼容入口
     "remember_safe", "catch_up_summary", "complete_raw", "init_db", "interpret_intent",

@@ -243,9 +243,11 @@ def build_harness():
 
 
 async def dynamic_checks(chat_mod) -> None:
+    from itertools import count
     from nonebot.adapters.onebot.v11 import Message, MessageSegment, PrivateMessageEvent
     from app_core import pacing
 
+    await chat_mod.core.init_db()
     # 这些用例测的是主人私聊链路：把 10001 配成主人。否则凌晨跑测试时
     # 会被「非主人 0-8 点不回复」挡掉，失败原因和被测接线完全无关。
     chat_mod.core.admin_uid = "10001"
@@ -295,11 +297,13 @@ async def dynamic_checks(chat_mod) -> None:
     chat_mod.save_from_segment = fake_file
     chat_mod.parse = fake_parse
 
-    def ev(segs, text="", mid=1, reply=None):
+    event_ids = count(100)
+
+    def ev(segs, text="", mid=None, reply=None):
         msg = Message(segs) if segs else Message(text)
         return PrivateMessageEvent(
             time=0, self_id=10000, post_type="message", sub_type="friend",
-            user_id=10001, message_type="private", message_id=mid, reply=reply,
+            user_id=10001, message_type="private", message_id=next(event_ids) if mid is None else mid, reply=reply,
             message=msg, raw_message=text, font=0,
             sender={"user_id": 10001, "nickname": "x"}, to_me=True)
 
@@ -331,7 +335,7 @@ async def dynamic_checks(chat_mod) -> None:
     # 开关打开时才引用：配置 chat.quote_reply
     chat_mod.QUOTE_REPLY = True
     calls.clear(); sent.clear()
-    await chat_mod._handle(ev([], "在吗"))
+    await chat_mod._handle(ev([], "在吗", mid=1))
     await drain()
     check("开启后第一段引用他的消息",
           bool(sent) and "[CQ:reply,id=1]" in sent[0], str(sent[:1])[:80])

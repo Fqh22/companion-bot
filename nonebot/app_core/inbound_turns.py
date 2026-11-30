@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Generic, TypeVar
 
 from app_core.turn import Turn, expects_more
+from app_core.seen import BoundedSeen
 
 log = logging.getLogger("app_core")
 Key = TypeVar("Key", bound=Hashable)
@@ -66,6 +67,8 @@ class _Batch:
             }
         result.meta["ready_at"] = ready_at
         result.meta["input_count"] = len(self.parts)
+        result.meta["event_ids"] = tuple(dict.fromkeys(
+            str(part.meta["event_id"]) for part in self.parts if part.meta.get("event_id")))
         return result
 
 
@@ -85,7 +88,7 @@ class InboundTurns(Generic[Key]):
     def __init__(self, handler: Callable[[Key, Turn], Awaitable[None]], *,
                  text_gap: float = 2.0, media_gap: float = 1.5,
                  media_only_gap: float | None = None, image_timeout: float = 8.0,
-                 on_text_supplement: Callable[[Key], bool] | None = None) -> None:
+                 on_text_supplement: Callable[[Key], str] | None = None) -> None:
         self.handler = handler
         self.on_text_supplement = on_text_supplement
         self.text_gap = max(0.0, min(10.0, text_gap))
@@ -95,6 +98,7 @@ class InboundTurns(Generic[Key]):
                                else max(self.media_gap, self.text_gap))
         self.image_timeout = image_timeout
         self._sessions: dict[Key, _Session] = {}
+        self._seen = BoundedSeen(1000)
         self._image_slots = asyncio.Semaphore(4)
         self._image_refs: OrderedDict[tuple[Key, str], tuple[float, list[asyncio.Task[_Download]]]] = OrderedDict()
 
@@ -133,6 +137,9 @@ class InboundTurns(Generic[Key]):
     def submit(self, key: Key, part: Turn, *, image_loaders: tuple[ImageLoad, ...] = (),
                voice_loader: VoiceLoad | None = None) -> asyncio.Task | None:
         if part.empty() and not image_loaders and voice_loader is None:
+            return None
+        event_id = part.meta.get("event_id")
+        if event_id and not self._seen.add((key, str(event_id))):
             return None
         now = time.monotonic()
         received = part.meta.setdefault("received_at", now)
@@ -183,7 +190,8 @@ class InboundTurns(Generic[Key]):
                 and not batch.has_file and not batch.voice
                 and (not reply_to or reply_to == active.reply_to)
                 and 0 <= received - active.last <= self.text_gap):
-            self.on_text_supplement(key)
+            if replaced := self.on_text_supplement(key):
+                part.meta["replaces"] = replaced
         session.changed.set()
         if session.task is None:
             session.task = asyncio.create_task(self._drain(key, session))

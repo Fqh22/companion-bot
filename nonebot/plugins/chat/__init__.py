@@ -369,6 +369,8 @@ async def _handle(event: MessageEvent):
     # 外人版人格写着「0 点到 8 点不回复」。只对别人生效——主人半夜找它不该被晾着。
     if not _owner and core.relational.is_quiet_hour(datetime.now().hour):
         return
+    if meta["event_id"] and await core.inbound_recorded(f"qq:{event.user_id}", meta["event_id"]):
+        return
 
     file_segs = [s for s in event.message if getattr(s, "type", "") == "file"]
     if file_segs:

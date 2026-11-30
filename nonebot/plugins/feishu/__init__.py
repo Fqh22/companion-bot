@@ -384,6 +384,8 @@ async def _handle(data) -> None:
         mid = str(msg.message_id or "")
         if mid and not _seen.add(mid):
             return
+        if mid and await core.inbound_recorded(f"feishu:{msg.chat_id}", mid):
+            return
 
         parsed = parse_content(msg.message_type, msg.content)
         text = str(parsed["text"] or "")
@@ -444,7 +446,8 @@ async def _run_turn(key: tuple[str, str], turn: Turn) -> None:
 
 
 _turns = InboundTurns(_run_turn,
-                     on_text_supplement=lambda key: request_supersede(key[0], platform="feishu"),
+                     on_text_supplement=lambda key: request_supersede(
+                         key[0], platform="feishu", window=f"feishu:{key[1]}"),
                      text_gap=float(_CHAT_CFG.get("text_settle_seconds", 2.4)),
                      media_gap=float(_CHAT_CFG.get("media_settle_seconds", 1.5)),
                      media_only_gap=float(_CHAT_CFG.get("media_only_settle_seconds", 4.5)))

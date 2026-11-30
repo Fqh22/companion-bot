@@ -451,6 +451,10 @@ async def run():
         check("召回 golden：重要性保底 > 新近 > 久远",
               _gids == ["dddd0004", "aaaa0001", "bbbb0002"], str(_gids))
         check("召回 golden：低于阈值的不进结果", "cccc0003" not in _gids, str(_gids))
+        g.vector_space = "同维度但不同模型的空间"
+        g._mat = None
+        _matrix, _ids = g._matrix()
+        check("更换同维度模型后不混用历史向量", _matrix is None and not _ids)
     finally:
         memory_mod.DB = _old_mem_db
 
