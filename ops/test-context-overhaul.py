@@ -179,11 +179,43 @@ def test_tools_and_profile_defaults() -> None:
           "当前项目" in prof_mod.STATE_FIELDS and "明确讨厌" in prof_mod.CORE_FIELDS)
 
 
+def test_video_proactive_and_pacing() -> None:
+    from app_core import proactive as pro_mod, video as vid_mod
+
+    # 1. 视频感知基础功能
+    check("video.format_duration 格式化正确",
+          vid_mod.format_duration(125) == "2分05秒" and vid_mod.format_duration(9) == "9秒")
+    check("video.probe 不存在文件返回空 dict", vid_mod.probe(ROOT / "missing.mp4") == {})
+
+    # 3. 主动生活共鸣门控
+    ok_res, why_res = pro_mod.gate(
+        14, since_sent=40 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
+        mood=None, rolls=[0.5, 0.5, 0.5], threads=0, day_key="2026-12-08", resonance=True,
+    )
+    check("无待办但有生活共鸣且满足冷却时允许开口", ok_res and why_res == "轻量生活共鸣", why_res)
+    no_res_night, _ = pro_mod.gate(
+        22, since_sent=40 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
+        mood=None, rolls=[0.5, 0.5, 0.5], threads=0, day_key="2026-12-08", resonance=True,
+    )
+    check("生活共鸣在 22 点后不打扰", not no_res_night)
+    no_res_cool, _ = pro_mod.gate(
+        14, since_sent=20 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
+        mood=None, rolls=[0.5, 0.5, 0.5], threads=0, day_key="2026-12-08", resonance=True,
+    )
+    check("生活共鸣 36 小时冷却内不重复开口", not no_res_cool)
+
+    # 4. 表达节奏：尊重模型主动空行分段
+    segs = prompt_mod.split_reply("第一句短接\n\n第二句补个吐槽\n\n第三句收尾", max_len=48, max_parts=6)
+    check("split_reply 优先保留模型主动空行分段",
+          segs == ["第一句短接", "第二句补个吐槽", "第三句收尾"], str(segs))
+
+
 def main() -> int:
     asyncio.run(test_sticky_history_and_fold())
     test_clean_prompt_layout()
     test_pull_recall_gate()
     test_tools_and_profile_defaults()
+    test_video_proactive_and_pacing()
     if FAILS:
         print(f"FAIL ({len(FAILS)}): {', '.join(FAILS)}")
         return 1

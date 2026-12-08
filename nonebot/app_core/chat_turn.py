@@ -200,8 +200,19 @@ class ChatTurnMixin(CommitMixin):
         turn.query = " ".join(recent_user + [user_text])[-400:]
 
         if turn_intent is None and turn.owner:
-            turn_intent = await self.interpret_intent(
-                session, store_text or user_text, quote_text=quote_text, reply_to=reply_to)
+            # 内核减法：没有任何活跃待办且非引用回复/显式控制词时，跳过热路径额外意图分类器。
+            _raw_in = store_text or user_text
+            _need_intent = bool(reply_to or quote_text)
+            if not _need_intent:
+                try:
+                    _need_intent = bool(followup._candidates(1))
+                except Exception:  # noqa: BLE001
+                    _need_intent = True
+            if not _need_intent and re.search(r"别问|别提|不用问|办完|搞定|算了|不弄了|取消|暂停|放几天", _raw_in):
+                _need_intent = True
+            if _need_intent:
+                turn_intent = await self.interpret_intent(
+                    session, _raw_in, quote_text=quote_text, reply_to=reply_to)
 
         # gap 用「上一条用户消息的时间」冻结。历史读完后再落本轮，避免 prompt 里出现两遍。
         turn.gap_basis = await self.last_user_ts(session)
@@ -684,16 +695,17 @@ class ChatTurnMixin(CommitMixin):
         except Exception:  # noqa: BLE001
             turn.open_items = ""
 
-        # 相处状态：说「他那边怎么样、这一轮该做什么」，不说「我心情如何」。
-        try:
-            _gap = turn.gap if turn.owner else 0.0
-            # 这里要的是**他**说要做还没做的事，不是「我答应过他、还没跟进的事」。
-            # 两者都存在 followup 里，但方向相反：一个是他自己欠着，一个是我欠他。
-            _his = followup.due_for_asking(3) if turn.owner else []
-            _mood_text = relational.describe(
-                turn.m, _gap, len(_his), _his[0]["text"] if _his else "")
-        except Exception:  # noqa: BLE001
-            _mood_text = mood.describe(turn.m)
+        # clean 布局下不再把机械情绪数值描述塞进每轮正文提示词，让模型直接顺着对话语境走。
+        if getattr(self, "context_layout", "clean") == "clean":
+            _mood_text = ""
+        else:
+            try:
+                _gap = turn.gap if turn.owner else 0.0
+                _his = followup.due_for_asking(3) if turn.owner else []
+                _mood_text = relational.describe(
+                    turn.m, _gap, len(_his), _his[0]["text"] if _his else "")
+            except Exception:  # noqa: BLE001
+                _mood_text = mood.describe(turn.m)
         turn.msgs = self.build_messages(turn.history, turn.user_text, turn.memories,
                                         _mood_text, turn.knowledge, turn.skills,
                                         turn.images or turn.recalled_image_paths, turn.extra_system, turn.digest,

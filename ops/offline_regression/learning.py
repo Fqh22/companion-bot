@@ -879,10 +879,10 @@ async def run(core, mem, wiki_mod):
     finally:
         config_mod._cache = saved_cache
 
-    # 情绪影响分段长度
-    check("累了分段更碎", core.seg_max({"energy": 0.2, "valence": 0.0}) == 18)
-    check("有精神时句子更长", core.seg_max({"energy": 0.9, "valence": 0.5}) == 32)
-    check("普通状态默认 25", core.seg_max({"energy": 0.6, "valence": 0.0}) == 25)
+    # 情绪影响分段长度（放宽后的自然口语段长：32 / 48 / 64）
+    check("累了分段更碎", core.seg_max({"energy": 0.2, "valence": 0.0}) == 32)
+    check("有精神时句子更长", core.seg_max({"energy": 0.9, "valence": 0.5}) == 64)
+    check("普通状态默认 48", core.seg_max({"energy": 0.6, "valence": 0.0}) == 48)
 
     # 对话原文归档：从 messages 表还原成 markdown
     con = sqlite3.connect(TMP / "chat.db")

@@ -852,6 +852,10 @@ async def main() -> None:
         remind_mod.add("喝水", "2030-01-01 09:00")
         await call("scheduler._run_reminders", sch._run_reminders)
         check("scheduler.missing_jobs", isinstance(await sch.missing_jobs(day), list))
+        from app_core import video as video_mod
+
+        check("video.format_duration", video_mod.format_duration(125) == "2分05秒")
+        check("video.probe missing", video_mod.probe(TMP / "no-such.mp4") == {})
         sch.start()
         await asyncio.sleep(0.3)
         await sch.stop()

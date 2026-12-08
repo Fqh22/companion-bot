@@ -8,6 +8,14 @@
 > 2026-11-16 收敛：156 条 → 20 条。被删的日常记录在提交 `abe8234` 之前的 git 历史里。
 > 文档总量的教训：流水账越详细，越没人读——它只需要在「想查某一批」时能被搜到。
 
+## 2026-12-08 · 短视频感知、内核减法、生活共鸣主动陪伴与表达节奏放权
+
+- **短视频感知（1 · 基于现有 API + 本机 ffmpeg）**（`video.py` / `files.py` / `plugins/chat`）：新增 `[infra]` 模块 `app_core/video.py`，收到 QQ 短视频或视频文件（`.mp4/.mov/.webm` 等）时，自动用 `ffprobe` 读时长/分辨率、`ffmpeg` 均匀抽 3×2 高清关键帧分镜图，并抽前 28 秒音轨走现有 `asr.transcribe()` 转写人声，统一交给多模态主模型看图理解。
+- **内核热路径减法（2）**（`chat_turn.py` / `prompt.py`）：无待问 followup 且非引用/控制词时跳过热路径 `interpret_intent` 预分类器；`clean` 布局下不再注入机械情绪数值块，并将顶部 4 条零散规则合并为单条精简规则块。
+- **主动陪伴升级为轻量生活共鸣（3）**（`proactive.py` / `proactive_runtime.py`）：打破「仅在有待办时才开口」的限制，无待办时支持从「凌晨熬夜次日关心」「近期当前项目」触发轻量生活共鸣（限 10:00–22:00、36 小时冷却、距上次聊天 ≥ 8 小时、零催促口吻）。
+- **表达节奏交还模型（4）**（`prompt.py` / `chat_reply.py`）：`split_reply` 优先尊重模型主动输出的空行分段（支持自然 2–4 条短消息连发）；`seg_max` 放宽至 `32/48/64` 避免生硬碎切；`CLEAN_PACE_HINT` 明确将分段与表情包节奏交还模型。
+- **验证**：本地静态守门员全绿；云端完整 venv 跑 `ops/test-context-overhaul.py`、`ops/verify.sh --pre` 与发布后 `ops/verify.sh`。
+
 ## 2026-12-08 · 底层上下文与长期记忆架构重构
 
 - **高低水位长上下文 + 旧图注折叠**（`history.py` / `config.py`）：`history_max_chars` 扩至 `40000`（`history_low_water_chars=22000`、`history_max_items=200`），平时只追加不移动头部锚点保前缀缓存，撞高水位后一次截到低水位；超过最近 `history_fold_after=10` 条的长图注自动折叠为一行摘要（库里原话不变）。

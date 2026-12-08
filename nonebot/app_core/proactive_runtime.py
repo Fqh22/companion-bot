@@ -209,6 +209,11 @@ class ProactiveRuntime:
         if mood_hint:
             system += f"\n你此刻的状态：{mood_hint}。语气和长度要跟着这个状态走。"
         prompt = f"你想提的事：{topic}\n为什么现在提：{why}\n写一句你现在想说的话。"
+        if why == "轻量生活共鸣":
+            system += (
+                "\n这次不是催待办，只是像老熟人顺嘴丢一句轻松的关心或接茬："
+                "15-45 字，口语自然，不要盘问进度、不要说教、不要像客服打卡。"
+            )
         try:
             # 主动消息必须关思考：思考会先吃掉 100+ 输出预算，正文只剩残句。
             msg = await self.core.complete_raw(
@@ -309,6 +314,53 @@ class ProactiveRuntime:
             return float(reply[2])
         return 0.0
 
+    def _life_resonance_candidate(self, now: datetime) -> tuple[str, str, str] | None:
+        """无待办时寻找一条轻量生活共鸣线索（熬夜次日关心 / 近期正在做的项目接茬）。"""
+        session = self._session()
+        if not session:
+            return None
+        recent = self.recent_topics()
+        now_ts = now.timestamp()
+        # 1. 昨晚凌晨（0:00~5:00）熬夜聊过天，次日白天顺嘴关心一句
+        try:
+            c = self._conn()
+            rows = c.execute(
+                "SELECT content, ts FROM messages WHERE session=? AND role='user' "
+                "AND ts>=? ORDER BY id DESC LIMIT 12",
+                (session, now_ts - 30 * 3600)).fetchall()
+            c.close()
+        except Exception:  # noqa: BLE001
+            rows = []
+        for content, ts in rows:
+            dt = datetime.fromtimestamp(float(ts or 0))
+            if 0 <= dt.hour < 5 and (now_ts - float(ts or 0)) >= 6 * 3600:
+                key = f"res:night:{dt:%Y-%m-%d}"
+                if key not in recent:
+                    snippet = " ".join(str(content or "").split())[:60]
+                    return (
+                        key,
+                        f"他凌晨 {dt:%H:%M} 还没睡，聊到「{snippet}」",
+                        "轻量生活共鸣",
+                    )
+                break
+        # 2. 近期正在做的「当前项目」：超过 14 小时没说话时顺嘴轻聊一句（每周最多 1 次）
+        if (now_ts - self.last_user_ts()) >= 14 * 3600:
+            try:
+                import json
+
+                pf = paths.LEARN / "profile.json"
+                if pf.is_file():
+                    raw_pf = json.loads(pf.read_text(encoding="utf-8"))
+                    fields = raw_pf.get("fields") if isinstance(raw_pf, dict) else {}
+                    proj = str((fields or {}).get("当前项目") or "").strip()
+                    if proj:
+                        key = f"res:proj:{now:%Y-W%W}"
+                        if key not in recent:
+                            return (key, f"他最近在忙：{proj}", "轻量生活共鸣")
+            except Exception:  # noqa: BLE001
+                pass
+        return None
+
     async def tick(self) -> None:
         self.init()
         if not self._session():
@@ -339,14 +391,17 @@ class ProactiveRuntime:
                            "天气突变")
         except Exception as e:  # noqa: BLE001
             log.debug("天气突变检查失败：%s", e)
+        due_threads = 1 if _wc else len(followup.due_for_asking(5))
+        _res = None if due_threads else self._life_resonance_candidate(now)
         ok, why = decide.gate(
             now.hour,
             time.time() - self.last_sent_ts(),
             time.time() - self.last_user_ts(),
             self.daily_count(), cap, m,
             [random.random(), random.random(), random.random()],
-            threads=1 if _wc else len(followup.due_for_asking(5)),
-            day_key=now.strftime("%Y-%m-%d"))
+            threads=due_threads,
+            day_key=now.strftime("%Y-%m-%d"),
+            resonance=bool(_res))
         log.info("[proactive] 评估：今日 %d/%d，%s", self.daily_count(), cap, why)
         if not ok:
             return
@@ -361,6 +416,17 @@ class ProactiveRuntime:
             if text and len(text) >= 6 and await self._deliver(key, topic, text):
                 perception.mark_alert(now)
                 log.info("[proactive] 天气突变已发送（key=%s）：%r", key, text[:60])
+            return
+
+        if _res and not due_threads:
+            key, topic, why2 = _res
+            compose_at = time.time()
+            text = await self.compose(topic, why2, "")
+            if self._inbound_since(compose_at):
+                log.info("[proactive] 生成期间他发了新消息，取消生活共鸣")
+                return
+            if text and len(text) >= 6 and await self._deliver(key, topic, text):
+                log.info("[proactive] 生活共鸣已发送（key=%s）：%r", key, text[:60])
             return
 
         try:

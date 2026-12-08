@@ -382,21 +382,17 @@ class ReplyMixin:
             inflight.clear(session)
 
     def seg_max(self, m: dict) -> int:
-        """情绪决定一条消息多长：累了碎一点，有精神可以连成句。
-
-        分段长度和语气一样是「怎么说」的一部分。累的时候发一大段长句很违和；
-        心情好、精力足时又切得太碎会像在蹦字。
-        """
+        """自然口语的默认气泡软上限；模型想拆短连发时可通过空行主动控制。"""
         try:
             e = float(m.get("energy", 0.7))
             v = float(m.get("valence", 0.0))
         except Exception:
-            return 25
+            return 48
         if e < 0.3:
-            return 18
-        if e > 0.8 and v > 0.2:
             return 32
-        return 25
+        if e > 0.8 and v > 0.2:
+            return 64
+        return 48
 
     def _schedule_shadow(self, user_text: str, reply: str) -> None:
         """只记一条正例样本：他这句是笑/认同就记（之前只有纠错，正例全丢了）。

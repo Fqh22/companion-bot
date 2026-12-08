@@ -46,13 +46,18 @@ def _jitter_seconds(sent_today: int, day_key: str = "") -> int:
     return zlib.crc32(f"{day_key}:{sent_today}".encode("utf-8")) % 1800
 
 
+RESONANCE_MIN_SENT_GAP = 36 * 3600  # 生活共鸣至少间隔 36 小时，绝不刷存在感
+RESONANCE_MIN_USER_GAP = 8 * 3600   # 距上次对话至少 8 小时才发生活共鸣
+RESONANCE_HOUR_START, RESONANCE_HOUR_END = 10, 22
+
+
 def gate(hour: int, since_sent: float, since_user: float,
          sent_today: int, cap: int, mood: dict | None,
          rolls: list[float], threads: int = 0,
-         day_key: str = "") -> tuple[bool, str]:
+         day_key: str = "", resonance: bool = False) -> tuple[bool, str]:
     """返回 (该不该开口, 原因)。
 
-    顺序有讲究：先看「能不能说」（时段/频率），再看「有没有话头」。
+    顺序有讲究：先看「能不能说」（时段/频率），再看「有没有话头或生活共鸣」。
     原因只用于日志——「今天为什么没说话」应该能一眼查到。
     """
     if not HOUR_START <= hour < HOUR_END:
@@ -67,6 +72,10 @@ def gate(hour: int, since_sent: float, since_user: float,
         return False, "今日已满"
     if threads and since_user >= 3.5 * 3600 + jitter:
         return True, "他留的话头还悬着"
+    if (resonance and RESONANCE_HOUR_START <= hour < RESONANCE_HOUR_END
+            and since_sent >= RESONANCE_MIN_SENT_GAP
+            and since_user >= RESONANCE_MIN_USER_GAP + jitter):
+        return True, "轻量生活共鸣"
     return False, "没有话头，不没话找话"
 
 

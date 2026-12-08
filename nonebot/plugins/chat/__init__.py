@@ -25,8 +25,8 @@ from app_core import turn as turn_mod
 from app_core.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
 from app_core.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt
 from app_core.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
-from app_core.files import (MAX_IMAGES, parse, remember_pending,
-                            save_from_segment, save_image)
+from app_core.files import (MAX_IMAGES, VIDEO_EXT, inspect_video, parse,
+                            remember_pending, save_from_segment, save_image, save_video)
 from adapters.qq import to_inbound
 from companion_core import shared_application
 
@@ -301,6 +301,38 @@ async def _collect_file(sid: str, seg: MessageSegment, caption: str = "",
     _add(sid, text=caption.strip() or None, file=(name, body, note), meta=meta)
 
 
+async def _collect_video(sid: str, seg, caption: str, *, meta: dict, is_file: bool = False) -> None:
+    """把 QQ 短视频或视频文件转成 3×2 关键帧分镜图 + 音轨转写，交给多模态主模型。"""
+    bot = _bot()
+    if bot is None:
+        return
+    path = None
+    try:
+        if is_file:
+            path, _name = await save_from_segment(bot, seg)
+        else:
+            path = await save_video(bot, seg)
+        if not path or not path.is_file():
+            await _send_text("视频没下下来，再发一次或者截几张关键帧给我？")
+            return
+        info = await inspect_video(path)
+    finally:
+        if path and path.is_file():
+            try:
+                path.unlink(missing_ok=True)
+            except Exception:
+                pass
+    summary = str(info.get("summary") or "[发了视频]")
+    merged = f"{caption}\n{summary}".strip() if caption else summary
+    board = info.get("image")
+    if board:
+        async def _ready_board(p=str(board)):
+            return p
+        _add(sid, text=merged, meta=meta, image_loaders=(_ready_board,))
+    else:
+        _add(sid, text=merged, meta=meta)
+
+
 async def _load_voice(segment) -> str:
     """先由入站队列占位，再下载并转写。"""
     url = str(segment.data.get("url") or segment.data.get("file") or "")
@@ -396,9 +428,10 @@ async def _handle(event: MessageEvent):
     if not _owner and core.relational.is_quiet_hour(datetime.now().hour):
         return
     file_segs = [s for s in event.message if getattr(s, "type", "") == "file"]
+    video_segs = [s for s in event.message if getattr(s, "type", "") == "video"]
     rec_segs = [s for s in event.message if getattr(s, "type", "") == "record"]
     img_segs = [s for s in event.message if getattr(s, "type", "") == "image"]
-    media = "文件" if file_segs else "语音" if rec_segs else "图片" if img_segs else ""
+    media = "文件" if file_segs else "视频" if video_segs else "语音" if rec_segs else "图片" if img_segs else ""
     if not media and (not text or text.startswith("/")):
         return
     spec = None
@@ -417,7 +450,15 @@ async def _handle(event: MessageEvent):
     if not await core.stage_inbound(sid, f"qq:{event.user_id}", meta["event_id"], text,
                                     media=media, attachment_spec=spec):
         return
+    if video_segs:
+        await _collect_video(sid, video_segs[0], text, meta=meta, is_file=False)
+        return
     if file_segs:
+        _fname = str((getattr(file_segs[0], "data", None) or {}).get("file")
+                     or (getattr(file_segs[0], "data", None) or {}).get("name") or "")
+        if Path(_fname).suffix.lower() in VIDEO_EXT:
+            await _collect_video(sid, file_segs[0], text, meta=meta, is_file=True)
+            return
         await _collect_file(sid, file_segs[0], text, owner=_owner, meta=meta)
         return
 

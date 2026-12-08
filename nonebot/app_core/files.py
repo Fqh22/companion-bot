@@ -38,6 +38,8 @@ MAX_IMAGE_SIDE = 1600
 IMAGE_QUALITY = 90
 MAX_IMAGES = 3            # 一条消息最多处理几张
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+VIDEO_DIR = SAVE_DIR / "videos"
 
 
 # 不可见字符：零宽空格/连接符、单词连接符、BOM，以及 Unicode tag block（U+E0000–E007F）。
@@ -226,6 +228,57 @@ def parse(path: Path) -> tuple[str, str]:
     """返回 (正文, 备注)。正文会先过一遍 sanitize，去掉隐形字符。"""
     text, note = _parse_raw(path)
     return sanitize(text), note
+
+
+async def save_video(bot, seg) -> Path | None:
+    """把 OneBot 的 video 段落到本地临时目录，返回路径。"""
+    data = getattr(seg, "data", None) or {}
+    name = str(data.get("file") or data.get("name") or f"video-{uuid.uuid4().hex[:8]}.mp4")
+    if not Path(name).suffix:
+        name += ".mp4"
+    file_id = str(data.get("file_id") or data.get("file") or name)
+    VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    target = VIDEO_DIR / f"{uuid.uuid4().hex[:8]}-{_safe_name(name)}"
+
+    raw = ""
+    url = str(data.get("url") or "")
+    if bot is not None:
+        try:
+            info = await bot.call_api("get_file", file_id=file_id)
+            if isinstance(info, dict):
+                raw = str(info.get("file") or "")
+                url = url or str(info.get("url") or "")
+        except Exception:
+            pass
+    if raw and Path(raw).is_file():
+        try:
+            target.write_bytes(Path(raw).read_bytes())
+            return target
+        except Exception:
+            pass
+    if url.startswith("http"):
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+                async with c.stream("GET", url) as r:
+                    if r.status_code == 200:
+                        buf = bytearray()
+                        async for chunk in r.aiter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > MAX_BYTES:
+                                return None
+                        target.write_bytes(bytes(buf))
+                        return target
+        except Exception:
+            pass
+    return None
+
+
+async def inspect_video(path: Path) -> dict:
+    """提取短视频 3×2 分镜图 + 音轨转写（委托 app_core.video）。"""
+    from app_core import video as _video
+
+    return await _video.inspect(path)
 
 
 def _parse_raw(path: Path) -> tuple[str, str]:
