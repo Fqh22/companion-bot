@@ -60,15 +60,17 @@ class HistoryMixin:
 
     async def history(self, session: str, max_chars: int | None = None,
                       max_items: int | None = None) -> list[dict]:
-        """高低水位长上下文读取 + 旧图注自动折叠。
+        """双高低水位长上下文读取 + 旧图注自动折叠（彻底保前缀缓存）。
 
-        - 未超过高水位（budget）时保持头部锚点不动，确保前缀缓存高命中；
-        - 超过高水位时一次性截到低水位（low_water）并更新锚点；
+        - 锚点锁定后按 id >= anchor 读取，不被 LIMIT 逐轮踢头；
+        - 未超过字符高水位（budget）且未超过条数高水位（limit）时头部纹丝不动；
+        - 撞高水位时一次性截到低水位（low_water_chars & low_water_items）并更新锚点；
         - 距末尾超过 history_fold_after 条的长图注在进 prompt 时折叠，数据库原话不变。
         """
         budget = max_chars or self.history_max_chars
         limit = max_items or self.history_max_items
         low_water = getattr(self, "history_low_water_chars", 0) or 0
+        low_items = max(20, int(limit * 0.6)) if limit >= 40 else limit
         fold_after = int(getattr(self, "history_fold_after", 10) or 0)
         use_sticky = (max_chars is None and 0 < low_water < budget)
         anchors = getattr(self, "_history_anchors", None)
@@ -76,17 +78,25 @@ class HistoryMixin:
             anchors = {}
             self._history_anchors = anchors
 
+        anchor = anchors.get(session, 0) if use_sticky else 0
         async with aiosqlite.connect(DB, timeout=15) as db:
-            cur = await db.execute(
-                "SELECT id, role, content, ts FROM messages "
-                "WHERE session=? ORDER BY id DESC LIMIT ?",
-                (session, limit))
-            rows = await cur.fetchall()
+            if use_sticky and anchor > 0:
+                cur = await db.execute(
+                    "SELECT id, role, content, ts FROM messages "
+                    "WHERE session=? AND id>=? ORDER BY id DESC LIMIT ?",
+                    (session, anchor, limit + 16))
+                rows = await cur.fetchall()
+            else:
+                cur = await db.execute(
+                    "SELECT id, role, content, ts FROM messages "
+                    "WHERE session=? ORDER BY id DESC LIMIT ?",
+                    (session, limit + 1))
+                rows = await cur.fetchall()
 
         if not rows:
             return []
 
-        # rows 按 id 降序（0 是最新一条）。先预处理每条的展示文本（近期保留全文，远期折叠长图注）。
+        # rows 按 id 降序（0 是最新一条）。近期保留全文，远期折叠长图注。
         prepared: list[tuple[int, str, str, float]] = []
         for idx, (mid, role, content, ts) in enumerate(rows):
             shown = _clip(content, self.history_item_max)
@@ -94,23 +104,26 @@ class HistoryMixin:
                 shown = _fold_old_caption(shown)
             prepared.append((int(mid), role, shown, float(ts or 0)))
 
-        # 若已有锚点且开启高低水位：优先沿用锚点之后的所有消息，只要未超过高水位就不移动头部。
-        anchor = anchors.get(session, 0) if use_sticky else 0
+        # 若已有锚点且未撞字符/条数高水位：直接返回，头部锚点 1 字节不动（保 90%+ 前缀缓存）。
         if use_sticky and anchor > 0:
             anchored = [item for item in prepared if item[0] >= anchor]
-            if anchored and sum(len(item[2]) for item in anchored) <= budget:
+            if (anchored
+                    and len(anchored) <= limit
+                    and sum(len(item[2]) for item in anchored) <= budget):
                 return [{"role": r, "content": c, "ts": t}
                         for _, r, c, t in reversed(anchored)]
 
-        # 需要截断（首次超限或撞到高水位）：决定目标水位。
+        # 首次冷启动或撞到高水位：截断到目标水位（高水位回落到低水位）。
         total_chars = sum(len(item[2]) for item in prepared)
-        target = low_water if (use_sticky and total_chars > budget) else budget
+        over_high = (total_chars > budget) or (len(prepared) > limit)
+        target_chars = low_water if (use_sticky and over_high) else budget
+        target_items = low_items if (use_sticky and over_high) else limit
 
         picked: list[tuple[int, str, str, float]] = []
         used = 0
         for item in prepared:
             c = len(item[2])
-            if picked and used + c > target:
+            if picked and (used + c > target_chars or len(picked) >= target_items):
                 break
             picked.append(item)
             used += c

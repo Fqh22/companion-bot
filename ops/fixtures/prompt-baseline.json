@@ -1,8 +1,8 @@
 {
   "c01-weather-hit": {
-    "sha": "0168e272f37ddfcd49b61dadb1d5a027a701a220e23cc29ccd5d38df4a7cfdd4",
+    "sha": "921c4926e37731f1e708510f7165a8fe635628a5caab5b65466abdf9428a8f01",
     "n": 6,
-    "chars": 588,
+    "chars": 742,
     "blocks": [
       {
         "role": "system",
@@ -11,7 +11,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -26,8 +26,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -37,9 +37,9 @@
     ]
   },
   "c02-weather-cold": {
-    "sha": "972e3b0878fa9a344537e38d804d01190d496f5b19e826babc597341bc24c2fa",
+    "sha": "f6f46b8dbfd2d7630d434d5c028e953a96aec208a2eb960ff6e6946a2991ebcc",
     "n": 6,
-    "chars": 585,
+    "chars": 739,
     "blocks": [
       {
         "role": "system",
@@ -48,7 +48,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -63,8 +63,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -74,9 +74,9 @@
     ]
   },
   "c03-weather-missing": {
-    "sha": "aab94c567eef9903f9f9c6637c631da4d73edff0ac860e74928d366760a6c608",
+    "sha": "b01b52d31b8684a2d4f4d6dc72acad4477d9a1ed0f6c59d34944164d7677ba61",
     "n": 6,
-    "chars": 568,
+    "chars": 722,
     "blocks": [
       {
         "role": "system",
@@ -85,7 +85,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -100,8 +100,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -111,9 +111,9 @@
     ]
   },
   "c04-weather-none": {
-    "sha": "ffd431a2b000704e2e75d230821f84abe40e2cd7170e0affeada4fb25132f2dd",
+    "sha": "261201d833bf8c5523e44df537635231f32f8989092790508428140a967d1cf4",
     "n": 5,
-    "chars": 544,
+    "chars": 698,
     "blocks": [
       {
         "role": "system",
@@ -122,7 +122,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -132,8 +132,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -143,9 +143,9 @@
     ]
   },
   "c05-search-hit": {
-    "sha": "6d524f7f8fff4a4110a25148aef57509520ffc0e0ee560120a313f42304d2bb0",
+    "sha": "2025e952f88962b8e63a7e2f339518aed3304170d20a9ebf5aa0148ef344715c",
     "n": 6,
-    "chars": 611,
+    "chars": 765,
     "blocks": [
       {
         "role": "system",
@@ -154,7 +154,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -169,8 +169,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -180,9 +180,9 @@
     ]
   },
   "c06-search-trend": {
-    "sha": "af5792d917d1bb98d9bc8b059394356d81bdc2be2b71647acd2e1109f77bc6a9",
+    "sha": "60ce2132cc49dc7b9a95e51d44cb72ad4c6fa3f88282a2f8c70f2cf9467925c1",
     "n": 6,
-    "chars": 605,
+    "chars": 759,
     "blocks": [
       {
         "role": "system",
@@ -191,7 +191,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -206,8 +206,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -217,9 +217,9 @@
     ]
   },
   "c07-search-miss": {
-    "sha": "c6535e784d2c59395f794d2e4dc79758d515f675c105c3ca434ac6f8b4986856",
+    "sha": "b93b92620874b14b9f2f4642c7878385bc7c252cbc70d8e254ceeb9e4a6029ec",
     "n": 5,
-    "chars": 554,
+    "chars": 708,
     "blocks": [
       {
         "role": "system",
@@ -228,7 +228,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -238,8 +238,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -249,9 +249,9 @@
     ]
   },
   "c08-search-error": {
-    "sha": "626a05e1aa82ad9fab761656a3d4d2707d9fd125a89b746b0d4d1307b6edec96",
+    "sha": "7422333efba85b71a13c206f5e02b89ceb779511de833fb1c519fc3c15db384d",
     "n": 5,
-    "chars": 562,
+    "chars": 716,
     "blocks": [
       {
         "role": "system",
@@ -260,7 +260,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -270,8 +270,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -281,9 +281,9 @@
     ]
   },
   "c09-followup-done": {
-    "sha": "696fb49a1a2fbaf192389090666caee5818f35ad9ebc03ae62f3ea0410daf61a",
+    "sha": "9cc55112b8ba9eb208380bec1e5e0bc19f6aa8047cc77c313823c495d54e9614",
     "n": 8,
-    "chars": 653,
+    "chars": 807,
     "blocks": [
       {
         "role": "system",
@@ -292,8 +292,18 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
+      },
+      {
+        "role": "user",
+        "chars": 37,
+        "label": "[2026-11-15 20:0"
+      },
+      {
+        "role": "assistant",
+        "chars": 28,
+        "label": "[2026-11-15 20:0"
       },
       {
         "role": "system",
@@ -307,8 +317,30 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
+      },
+      {
+        "role": "user",
+        "chars": 9,
+        "label": "下周三面试我搞定了"
+      }
+    ]
+  },
+  "c10-followup-confirm": {
+    "sha": "7aef8bbfaddd965067ba259a56b47b20f426896d48222c237b5ea3bd60e73679",
+    "n": 8,
+    "chars": 798,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 561,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "user",
@@ -319,28 +351,6 @@
         "role": "assistant",
         "chars": 28,
         "label": "[2026-11-15 20:0"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "下周三面试我搞定了"
-      }
-    ]
-  },
-  "c10-followup-confirm": {
-    "sha": "1edca72bf56ad46d94d3b8bd4b7bad852fd85c1b9eb0de76162351e2d533c612",
-    "n": 8,
-    "chars": 644,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 342,
-        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
@@ -354,8 +364,30 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
+      },
+      {
+        "role": "user",
+        "chars": 10,
+        "label": "下周三面试好像结束了"
+      }
+    ]
+  },
+  "c11-followup-drop": {
+    "sha": "9ff6e03dfff1bf4d6d285502e7bffd06a36a55ac92caac1b147ec1bc3a432e81",
+    "n": 8,
+    "chars": 808,
+    "blocks": [
+      {
+        "role": "system",
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 561,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "user",
@@ -366,28 +398,6 @@
         "role": "assistant",
         "chars": 28,
         "label": "[2026-11-15 20:0"
-      },
-      {
-        "role": "user",
-        "chars": 10,
-        "label": "下周三面试好像结束了"
-      }
-    ]
-  },
-  "c11-followup-drop": {
-    "sha": "6f107dc08cb01c4bb489d62e8da1817d54f7796f6a053fb41f3c07bdcc64a551",
-    "n": 8,
-    "chars": 654,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 342,
-        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
@@ -401,18 +411,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
-      },
-      {
-        "role": "user",
-        "chars": 37,
-        "label": "[2026-11-15 20:0"
-      },
-      {
-        "role": "assistant",
-        "chars": 28,
-        "label": "[2026-11-15 20:0"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -422,9 +422,9 @@
     ]
   },
   "c12-followup-none": {
-    "sha": "5a5c992d3f374726b51351516165ac65bb7a14f8197533390e16d16c7bf74fd7",
+    "sha": "8001e4232b1e145b05cec6b00eb5ce1d4625bd62cd4c1e8a548c63bcfc2c67fc",
     "n": 5,
-    "chars": 542,
+    "chars": 696,
     "blocks": [
       {
         "role": "system",
@@ -433,7 +433,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -443,8 +443,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -454,9 +454,9 @@
     ]
   },
   "c13-style-short": {
-    "sha": "5a5c992d3f374726b51351516165ac65bb7a14f8197533390e16d16c7bf74fd7",
+    "sha": "8001e4232b1e145b05cec6b00eb5ce1d4625bd62cd4c1e8a548c63bcfc2c67fc",
     "n": 5,
-    "chars": 542,
+    "chars": 696,
     "blocks": [
       {
         "role": "system",
@@ -465,7 +465,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -475,8 +475,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -486,9 +486,9 @@
     ]
   },
   "c14-style-tired": {
-    "sha": "4c783926d0146e4ef964492fdbf2674b05195f728c8858737f60d80fd73e8fe7",
+    "sha": "f28ff2fb29846ff4fd6c2e25652004923443365f9b919a9ad8840e59305b7961",
     "n": 5,
-    "chars": 545,
+    "chars": 699,
     "blocks": [
       {
         "role": "system",
@@ -497,7 +497,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -507,8 +507,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -518,9 +518,9 @@
     ]
   },
   "c15-reaction-emoji": {
-    "sha": "a8b178e7c37df6fe5693e4dffec4e158c4bef7e36e313bf87765c39e270f2f4f",
+    "sha": "835362e6e168253722d7c24279342955413637b92459f43907bc3f63835724f9",
     "n": 5,
-    "chars": 545,
+    "chars": 699,
     "blocks": [
       {
         "role": "system",
@@ -529,7 +529,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -539,8 +539,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -550,9 +550,9 @@
     ]
   },
   "c16-caption": {
-    "sha": "77629a4162a01b72ce40b98dc919ee6147f688a893a8250b7b96d5fb96072768",
+    "sha": "02cb8dcaff145b82be515b41b00fc6f828367f7140b2157b5a114fed62d026fe",
     "n": 7,
-    "chars": 746,
+    "chars": 900,
     "blocks": [
       {
         "role": "system",
@@ -561,7 +561,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -576,8 +576,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -592,9 +592,9 @@
     ]
   },
   "c17-caption-empty": {
-    "sha": "1c12d4cdc37a62b99b50391ad20c4f34ea7a6136bcd48f434152bd0755108e98",
+    "sha": "e9374a866e63946bd87364e4af916c7842cff79f87f44117378bde9c9c352d17",
     "n": 6,
-    "chars": 707,
+    "chars": 861,
     "blocks": [
       {
         "role": "system",
@@ -603,7 +603,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -613,8 +613,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -629,9 +629,9 @@
     ]
   },
   "c18-image-emo": {
-    "sha": "0779099eb6c7b951ab41eb9f92c6541f6347bfc3c0d5e8b286154f4a3bd96563",
+    "sha": "2136ab2016555cf2110ad8fdf18b84116e802f3915bd1dc33d8bb82c813020c3",
     "n": 7,
-    "chars": 748,
+    "chars": 902,
     "blocks": [
       {
         "role": "system",
@@ -640,7 +640,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -655,8 +655,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -671,9 +671,9 @@
     ]
   },
   "c19-image-arch": {
-    "sha": "ff7bac655449a637cc564b709a771a52f434b8cac24ebde336750ce150cd2ec9",
+    "sha": "8fc5b6cfcdd8417cbb15fe647f6b75513b8594f2d43d0ecb01e15f6f7020e609",
     "n": 7,
-    "chars": 748,
+    "chars": 902,
     "blocks": [
       {
         "role": "system",
@@ -682,7 +682,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -697,8 +697,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -713,9 +713,9 @@
     ]
   },
   "c20-image-street": {
-    "sha": "23f19f725317ef66caa3d281a06d182933e399757ec4e73a72e7721ab7168023",
+    "sha": "bbffaf832591adf42f16e52d85fcbc964b972e5e820487e47cee72b758e1a938",
     "n": 7,
-    "chars": 740,
+    "chars": 894,
     "blocks": [
       {
         "role": "system",
@@ -724,7 +724,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -739,8 +739,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -755,9 +755,9 @@
     ]
   },
   "c21-image-ui": {
-    "sha": "8e51dcbdcb454d5dc2241b7544591eb76cbd0c99814ebaedd3aa07d08e8971d7",
+    "sha": "41b387aacf302e9d2acc088c25f67de690ae7d5e95edc48a39b813f9dd03bc79",
     "n": 7,
-    "chars": 742,
+    "chars": 896,
     "blocks": [
       {
         "role": "system",
@@ -766,7 +766,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -781,8 +781,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -797,9 +797,9 @@
     ]
   },
   "c22-image-flow": {
-    "sha": "fb1538d9557372267a96f67499b743c70f93690ecf7b8e8d61a1b6fa4c828efe",
+    "sha": "c1acb7e646a053233db8873059541d3555fccba0f463152f40a7d7cca7a6e0d2",
     "n": 7,
-    "chars": 741,
+    "chars": 895,
     "blocks": [
       {
         "role": "system",
@@ -808,7 +808,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -823,8 +823,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -839,9 +839,9 @@
     ]
   },
   "c23-image-cat": {
-    "sha": "3934d3b93ac392f911da73fec4f8a5e819f2457e385bbbe0818f3678a30641fc",
+    "sha": "7dde2d1a00cc25950c3e1aba08e25218e8d013bab10c32f83ab417b7db4803b8",
     "n": 7,
-    "chars": 741,
+    "chars": 895,
     "blocks": [
       {
         "role": "system",
@@ -850,7 +850,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -865,8 +865,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "system",
@@ -881,9 +881,9 @@
     ]
   },
   "c24-relation": {
-    "sha": "78390a69db372bb8076510b63d6301371874555b9ec938b798d05af093ae3b99",
+    "sha": "8d76a21c401fdfa5951f36b80a18468b9544a32307ada2e91786a815013e95cf",
     "n": 6,
-    "chars": 566,
+    "chars": 720,
     "blocks": [
       {
         "role": "system",
@@ -892,7 +892,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -907,8 +907,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -918,9 +918,9 @@
     ]
   },
   "c25-owner-false": {
-    "sha": "8b4e94017d570fd337681d7f08480b6195eacafcc387e0bd48f18d95f0700b86",
+    "sha": "becf24de81d22923013e60475e1ab42aaf3b215fe0266d82a16dc4d587b82e8c",
     "n": 5,
-    "chars": 627,
+    "chars": 781,
     "blocks": [
       {
         "role": "system",
@@ -929,7 +929,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -939,8 +939,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -950,9 +950,9 @@
     ]
   },
   "c26-memory-hit": {
-    "sha": "6913b790badb558de8b0fda60425ec0b711daccee619e6524dac5b46a1621d66",
+    "sha": "c61f26895e3961686256ab1322a1040c23edb923fbb92344926ceef70a3d2a29",
     "n": 5,
-    "chars": 548,
+    "chars": 702,
     "blocks": [
       {
         "role": "system",
@@ -961,7 +961,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -971,8 +971,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -982,9 +982,9 @@
     ]
   },
   "c27-knowledge": {
-    "sha": "d48ccc17beed8a092167c084a496f53e233ec640bf3beb5ae179af33ecd1a861",
+    "sha": "ef546f1cd83f57ab3702bfd7be83ed584ce83df6437119bf8d5d7fcf1ee4fe7c",
     "n": 6,
-    "chars": 600,
+    "chars": 754,
     "blocks": [
       {
         "role": "system",
@@ -993,7 +993,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1008,8 +1008,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1019,9 +1019,9 @@
     ]
   },
   "c28-knowledge-multi": {
-    "sha": "e0ec31c64730d1661d3a9624e8e0419b1f4121855addab3528304c641bdff6b4",
+    "sha": "0f3ec766301215b86f2f12562ca237a182382b8efa3a00aa66cd676897397b9e",
     "n": 6,
-    "chars": 599,
+    "chars": 753,
     "blocks": [
       {
         "role": "system",
@@ -1030,7 +1030,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1045,8 +1045,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1056,9 +1056,9 @@
     ]
   },
   "c29-profile": {
-    "sha": "e4fcf7ae00f0454c7ba427c70d8819ec0b1b5de5f7cfe57da4fb5f7d6e5a0899",
+    "sha": "6da78ae413a1016eba594d9f5315e120ec89bcf5aa922f026c5799da5a5179ef",
     "n": 6,
-    "chars": 586,
+    "chars": 740,
     "blocks": [
       {
         "role": "system",
@@ -1067,7 +1067,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1082,8 +1082,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1093,9 +1093,9 @@
     ]
   },
   "c30-mood-low": {
-    "sha": "15a8eda3ec2fde8451984da2951336ab117fa797ce83735959748dbaa5db1417",
+    "sha": "f51720e4e58c761ce2ec6abe2ccd06d4b7a3158ccce20e80d4f19f5c5f14756b",
     "n": 5,
-    "chars": 542,
+    "chars": 696,
     "blocks": [
       {
         "role": "system",
@@ -1104,7 +1104,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1114,8 +1114,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1125,9 +1125,9 @@
     ]
   },
   "c31-mood-high": {
-    "sha": "b20bde4420f1308806dc5195b2427262a91c1bbda20b1477743358b6feae2946",
+    "sha": "be998b4e67fd9feb3c3663ca375fabcb52562f1390ba302a95aa9d698dc3ae25",
     "n": 5,
-    "chars": 542,
+    "chars": 696,
     "blocks": [
       {
         "role": "system",
@@ -1136,7 +1136,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1146,8 +1146,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1157,9 +1157,9 @@
     ]
   },
   "c32-empty": {
-    "sha": "a9f5d07462cb5b46eeafad152e2c464463ecb2a79a6255f5d4dea9f0d8866855",
+    "sha": "9599b370c499f0a270b25326be1e5c6fb7f26659c21cd732b5dd4ff2235cd5b0",
     "n": 5,
-    "chars": 540,
+    "chars": 694,
     "blocks": [
       {
         "role": "system",
@@ -1168,7 +1168,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1178,8 +1178,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1189,9 +1189,9 @@
     ]
   },
   "c33-long": {
-    "sha": "0ce3bec3fb03990674eed72ba76a6560acf252b937c2a3059a6427663728adc6",
+    "sha": "35cc058b36aee7a241b55f061c5827686881cd5aded7a9b49c84614806948238",
     "n": 5,
-    "chars": 620,
+    "chars": 774,
     "blocks": [
       {
         "role": "system",
@@ -1200,7 +1200,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1210,8 +1210,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1221,9 +1221,9 @@
     ]
   },
   "c34-group": {
-    "sha": "9327492059f88370b55269f104b48ec41d9adfd358c72bb69dd8c67efd00dcd4",
+    "sha": "89f603d21096fdff6d87a96e1f2326dee7cc9eec5821eb022592195a363b3f0a",
     "n": 5,
-    "chars": 627,
+    "chars": 781,
     "blocks": [
       {
         "role": "system",
@@ -1232,7 +1232,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1242,8 +1242,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1253,9 +1253,9 @@
     ]
   },
   "c35-chat-none": {
-    "sha": "e9442b36c22df4b7efd78429d00eae9d25adddc5997b712a8965f52bbe8ad791",
+    "sha": "5e9ddc599c1a5c5d8617e996330d9126fefbc64af5488fb673b8de1d225964a9",
     "n": 5,
-    "chars": 544,
+    "chars": 698,
     "blocks": [
       {
         "role": "system",
@@ -1264,7 +1264,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1274,8 +1274,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1285,9 +1285,9 @@
     ]
   },
   "c36-caption-noimg": {
-    "sha": "666c9c8120fba03348c47e9296854f578c3c7b0c6079317e967a3c2813ea4f19",
+    "sha": "2139eb21613b9e2663b994a0abd6c8dbcd50f5d496b9521ea96c5dd60ea14842",
     "n": 5,
-    "chars": 544,
+    "chars": 698,
     "blocks": [
       {
         "role": "system",
@@ -1296,7 +1296,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1306,8 +1306,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1317,9 +1317,9 @@
     ]
   },
   "c37-just-said": {
-    "sha": "3ed011a88a4052de284cc610f0217b7fe7ea1842269318f2d1baea192896355e",
+    "sha": "5a541035b05d940ca35906e7ae80ce1d7536a1d2eaf201473b40c33e37fb9842",
     "n": 6,
-    "chars": 578,
+    "chars": 732,
     "blocks": [
       {
         "role": "system",
@@ -1328,8 +1328,13 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
+      },
+      {
+        "role": "user",
+        "chars": 26,
+        "label": "[2026-11-15 20:0"
       },
       {
         "role": "system",
@@ -1338,13 +1343,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
-      },
-      {
-        "role": "user",
-        "chars": 26,
-        "label": "[2026-11-15 20:0"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1354,9 +1354,9 @@
     ]
   },
   "c38-common-sense": {
-    "sha": "e2e251ba0d73559e3a6c7fc061e85c1edce1587f1e571dba05902bbfb2a27721",
+    "sha": "dc1995be0cd8b9a15ecfe4032780b2fbcf66949122bec188e5d51798ecf1feac",
     "n": 5,
-    "chars": 547,
+    "chars": 701,
     "blocks": [
       {
         "role": "system",
@@ -1365,7 +1365,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1375,8 +1375,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",
@@ -1386,9 +1386,9 @@
     ]
   },
   "c39-profile-known": {
-    "sha": "10bc0bd6d00f495512b9b33fe0d0d92963aabffd7824a67d1ad38fdc8a21fc1e",
+    "sha": "7604c2c5ec51e1055db0786603ece699c01c2253312b70f9f16052d132c8aeb2",
     "n": 6,
-    "chars": 584,
+    "chars": 738,
     "blocks": [
       {
         "role": "system",
@@ -1397,7 +1397,7 @@
       },
       {
         "role": "system",
-        "chars": 342,
+        "chars": 561,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1412,8 +1412,8 @@
       },
       {
         "role": "system",
-        "chars": 130,
-        "label": "表达节奏由你定：想拆成两三条短消"
+        "chars": 65,
+        "label": "现在：2026-11-15 20"
       },
       {
         "role": "user",

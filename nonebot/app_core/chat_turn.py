@@ -370,9 +370,11 @@ class ChatTurnMixin(CommitMixin):
         之前分两次串行 embed，同一个 provider 要握手两遍，白等一趟 HTTP。
         """
         turn.skip_recall = not turn.owner
+        # 内核减法：pull 模式下不需要被动召回时，跳过热路径 300ms+ 外部 Embedding HTTP 请求。
+        _need_embed = (not turn.skip_recall) and self._should_passive_recall(turn, user_text)
         try:
             seconds = min(2.0, self._prep_left(turn))
-            texts = [user_text] if user_text.strip() and not turn.skip_recall and seconds > 0 else []
+            texts = [user_text] if (_need_embed and user_text.strip() and seconds > 0) else []
             if texts and turn.query and turn.query != user_text:
                 texts.append(turn.query)
             if texts:

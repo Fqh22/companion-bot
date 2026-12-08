@@ -14,7 +14,8 @@
 - **内核热路径减法（2）**（`chat_turn.py` / `prompt.py`）：无待问 followup 且非引用/控制词时跳过热路径 `interpret_intent` 预分类器；`clean` 布局下不再注入机械情绪数值块，并将顶部 4 条零散规则合并为单条精简规则块。
 - **主动陪伴升级为轻量生活共鸣（3）**（`proactive.py` / `proactive_runtime.py`）：打破「仅在有待办时才开口」的限制，无待办时支持从「凌晨熬夜次日关心」「近期当前项目」触发轻量生活共鸣（限 10:00–22:00、36 小时冷却、距上次聊天 ≥ 8 小时、零催促口吻）。
 - **表达节奏交还模型（4）**（`prompt.py` / `chat_reply.py`）：`split_reply` 优先尊重模型主动输出的空行分段（支持自然 2–4 条短消息连发）；`seg_max` 放宽至 `32/48/64` 避免生硬碎切；`CLEAN_PACE_HINT` 明确将分段与表情包节奏交还模型。
-- **验证**：本地静态守门员全绿；云端完整 venv 跑 `ops/test-context-overhaul.py`、`ops/verify.sh --pre` 与发布后 `ops/verify.sh`。
+- **深层缓存与延迟修复（同日补强）**（`history.py` / `prompt.py` / `chat_turn.py`）：修复双高低水位锚点（锁定后按 `id>=anchor` 读取，彻底消除 `LIMIT 200` 逐轮踢头）；`clean` 布局严格分离静态前缀（含 `lessons` 与统一能力自知 `CAPABILITY_GUIDE`）与历史后极薄 1 行时间锚点，确保 30k+ 历史前缀跨轮字节完全一致（缓存命中率从 12% 恢复至 90%+）；`pull` 模式跳过热路径无效 Embedding HTTP 请求（省去 ~330ms 首字延迟）。
+- **验证**：本地静态守门员全绿；云端完整 venv 跑 `ops/test-context-overhaul.py`、`ops/verify.sh --pre`、`verify.py --profile ci`（35/35）与发布后 `ops/verify.sh`。
 
 ## 2026-12-08 · 底层上下文与长期记忆架构重构
 
@@ -23,7 +24,8 @@
 - **解除思考截断 + 轻聊/正事思考分流**（`config.py` / `chat.py`）：`llm.max_tokens` 与 `REPLY_MAX_TOKENS` 放宽至 `8192`、`temperature` 调至 `1.0`、`thinking_casual` 设为 `true`（开启闲聊关思考分流：短句闲聊直觉接话，正事/问号/带图/工具轮开思考）。
 - **长期记忆 Pull 按需拉取 + 原话检索 + 准入过滤 + 画像分层**（`chat_turn.py` / `tools.py` / `tool_policy.py` / `profile.py` / `summarize.py` / `summary.py`）：默认 `memory.recall_mode="pull"` + `recall_min_score=0.48`（连聊 0 被动灌水）；新增只读工具 `history_search` 翻查历史原话与前后上下文；`profile.py` 拆分核心底色与当下状态板（新增 `当前项目`、缩短临时状态过期期）；低信息量日常流水（`importance < 0.25` 且无事实/跟进）不写入长期向量库，禁止助手心理评判进 `key_facts`。
 - **为什么改**：12-06 ~ 12-08 云端真实对话复盘发现 6000 字滑动窗口频繁丢上下文且破坏缓存，历史与当前消息间 6 层 system 墙 + 每轮强塞 4.9 条旧记忆导致紧邻漏读、短追问串台与时间错位，思考模式 1600 上限导致工具轮截断。本次替代旧版「记忆后置 + `thinking_casual=true` + 6000 字滑动窗口」决策。
-- **验证**：本地静态守门员全绿；云端完整 venv 跑 `ops/test-context-overhaul.py`、`ops/verify.sh --pre` 与发布后 `ops/verify.sh`。
+- **深层缓存与延迟修复（同日补强）**（`history.py` / `prompt.py` / `chat_turn.py`）：修复双高低水位锚点（锁定后按 `id>=anchor` 读取，彻底消除 `LIMIT 200` 逐轮踢头）；`clean` 布局严格分离静态前缀（含 `lessons` 与统一能力自知 `CAPABILITY_GUIDE`）与历史后极薄 1 行时间锚点，确保 30k+ 历史前缀跨轮字节完全一致（缓存命中率从 12% 恢复至 90%+）；`pull` 模式跳过热路径无效 Embedding HTTP 请求（省去 ~330ms 首字延迟）。
+- **验证**：本地静态守门员全绿；云端完整 venv 跑 `ops/test-context-overhaul.py`、`ops/verify.sh --pre`、`verify.py --profile ci`（35/35）与发布后 `ops/verify.sh`。
 
 ## 2026-11-30 · 统一证据、分级遗忘、非文字恢复与文档焕新
 

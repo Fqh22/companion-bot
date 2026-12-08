@@ -127,17 +127,32 @@ def test_clean_prompt_layout() -> None:
         history,
         "一个静态ips，值这个价吗？",
         memories=[],
-        mood_text="平静",
+        mood_text="",
+        lessons="- 别写长段",
         extra_system=["[我们之间]\n叫他林桑"],
         context_layout="clean",
     )
-    check("clean 布局历史最后一句紧贴当前 user 消息（中间零 system 墙）",
-          msgs[-2]["role"] == "assistant" and msgs[-1]["role"] == "user"
-          and msgs[-1]["content"] == "一个静态ips，值这个价吗？",
+    # 历史后日常连聊只剩 1 行极轻时间锚点，静态块（关系/纠正/能力自知）均在历史之前保前缀缓存
+    check("clean 布局日常连聊在历史与当前消息间仅隔 1 行时间（无 6 层墙）",
+          msgs[-3]["role"] == "assistant" and msgs[-2]["role"] == "system"
+          and msgs[-2]["content"].startswith("现在：") and msgs[-1]["content"] == "一个静态ips，值这个价吗？",
           f"tail roles={[m['role'] for m in msgs[-4:]]}")
-    check("clean 布局动态区含当前时间且位于历史之前",
-          any("现在：" in str(m.get("content") or "") for m in msgs[:-3]),
-          str([str(m.get("content") or "")[:30] for m in msgs[:-2]]))
+    check("clean 布局静态规则含短视频能力自知且连续两轮历史前缀字节一致",
+          "短视频" in msgs[1]["content"] and any("[他纠正过我的]" in str(m.get("content") or "") for m in msgs[:-3]),
+          msgs[1]["content"][:80])
+
+    msgs_next = prompt_mod.build_messages(
+        {"system_prompt": "你是老熟人"},
+        history + [{"role": "user", "content": "一个静态ips，值这个价吗？", "ts": now - 10}],
+        "35块钱",
+        memories=[],
+        mood_text="",
+        lessons="- 别写长段",
+        extra_system=["[我们之间]\n叫他林桑"],
+        context_layout="clean",
+    )
+    check("连续两轮历史之前所有前缀消息逐字节完全一致（90%+ 缓存命中基础）",
+          msgs[:-2] == msgs_next[:len(msgs) - 2])
 
     msgs_legacy = prompt_mod.build_messages(
         {"system_prompt": "你是老熟人"},

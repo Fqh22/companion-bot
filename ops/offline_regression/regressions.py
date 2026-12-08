@@ -433,14 +433,14 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
     from app_core import web as web_mod
     check("web 抓取复用同一个客户端", web_mod._http() is web_mod._http())
 
-    # 注入位置：clean 无墙布局下位于历史之前，历史紧贴当前消息
+    # 注入位置：动态形式约束位于历史之后（保 90%+ 前缀缓存），静态块位于历史之前
     msgs_h = core.build_messages([{"role": "user", "content": "嗯"}], "在吗",
                                  extra_system=["【这次的形式】测试"])
     idx_hist = next(i for i, x in enumerate(msgs_h) if x.get("role") == "user")
     idx_hint = next(i for i, x in enumerate(msgs_h)
                     if "【这次的形式】" in (x.get("content") or ""))
-    check("无墙 clean 布局：形式约束位于历史之前，历史紧贴当前消息",
-          idx_hint < idx_hist and msgs_h[-2]["role"] == "user" and msgs_h[-1]["role"] == "user",
+    check("动态形式约束位于历史之后以保前缀缓存",
+          idx_hint > idx_hist and msgs_h[-1]["role"] == "user",
           f"{idx_hist} -> {idx_hint}")
 
     # 多块顺序：extra_system 是 list，拼接后文本出现顺序必须保持一致。

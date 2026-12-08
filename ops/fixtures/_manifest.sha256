@@ -4,7 +4,7 @@
     "ops/fixtures/freeze.py": "5cd32ba04eabae0dc5c137841730678e1f08101aa274b01950c23ef046db37ef",
     "ops/fixtures/seed.py": "82fb4e4a6898e7c7f99d88af4ca874673d80cffd54543a5890a82f93bef5167c",
     "ops/fixtures/prompt-cases.jsonl": "c5582a5dd76d5e2e09c3f4878f64f15e507d84a2d22b62bbc5ed4c516fa0a123",
-    "ops/fixtures/prompt-baseline.json": "641b14271f738a9a2fd83a633225552413c8dcf359cbc27e9bb9def5a18061b2"
+    "ops/fixtures/prompt-baseline.json": "71c65089fe84b420aafc12b0c4e7d360e708c7fc1fb062d07715bccdec8d4b64"
   },
   "origin_code": "7f3f3ca",
   "git_head": "",
