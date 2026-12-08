@@ -57,14 +57,21 @@ TOOLS = [
             "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "memory_search",
-        "description": "按关键词检索长期记忆。想不起某件事时调用。",
+        "description": "按关键词检索长期记忆摘要。默认不自动塞旧记忆，聊到过去的事、以前提过的决定或背景时主动调用。",
         "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
                        "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "memory_read",
-        "description": "把某条长期记忆的全文读出来。注入的「你记得的事」只有摘要（220 字），想还原细节、确认当时到底怎么说的，用这个。",
+        "description": "把某条长期记忆的全文读出来。想还原总结细节时调用。",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "想找的那件事，一句话"}},
+            "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "history_search",
+        "description": "直接检索历史聊天原话（带前后上下文）。当他问起更早以前说过的具体话、数字、IP、价格、截图或某次讨论的原委，而当前窗口里没有时，优先调用这个查原话，不要凭印象猜。",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "关键词，多个词用空格分开"},
+            "limit": {"type": "integer", "description": "返回几条命中片段，默认 5"}},
             "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "remind_me",
@@ -164,6 +171,24 @@ async def _memory_search(core, args, images) -> str:
     return "\n".join(f"- {r['text'][:200]}" for r in rows) if rows else "没想起相关的事"
 
 
+async def _history_search(core, args, images) -> str:
+    """直接按关键词翻查主人会话的历史原话片段（带前后上下文）。"""
+    q = str(args.get("query") or "").strip()
+    if not q:
+        return "请给个具体关键词"
+    try:
+        lim = int(args.get("limit") or 5)
+    except Exception:
+        lim = 5
+    session = core.private_session() if hasattr(core, "private_session") else ""
+    if not session or not hasattr(core, "search_history"):
+        return "历史检索暂不可用"
+    hits = await core.search_history(session, q, limit=lim, context_window=2)
+    if not hits:
+        return "历史原话里没翻到相关记录"
+    return "\n---\n".join(h["snippet"] for h in hits)
+
+
 async def _remind_me(core, args, images) -> str:
     return remind.add(args.get("text", ""), args.get("when", ""))
 
@@ -202,6 +227,7 @@ HANDLERS = {
     "kb_search": _kb_search,
     "memory_read": _memory_read,
     "memory_search": _memory_search,
+    "history_search": _history_search,
     "remind_me": _remind_me,
     "remind_list": _remind_list,
     "remind_cancel": _remind_cancel,

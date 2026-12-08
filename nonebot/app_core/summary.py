@@ -30,7 +30,7 @@ DB = DATA / "chat.db"
 SUMMARY_EVERY = 8          # 每 8 轮触发一次总结
 SUMMARY_BATCH = 40         # 每次最多总结多少条
 SUMMARY_MAX_FAILS = 3      # 连续失败几次后不再重试
-DIGEST_MAX = 600           # 滚动纪要的字数上限
+DIGEST_MAX = 1500          # 滚动纪要的字数上限
 CATCHUP_MIN_IDLE = 600     # 追赶总结：距上次至少闲置 10 分钟
 CATCHUP_MIN_ROUNDS = 4     # 追赶总结：至少攒了 4 轮
 
@@ -434,6 +434,19 @@ class SummaryMixin:
         if data.get("progress") and not retry_range:
             mood.apply_progress(data["progress"])
         try:
+            imp = float(data.get("importance", 0.5) or 0.5)
+            has_facts = bool(data.get("key_facts"))
+            # 准入过滤：无信息量的纯寒暄/吃喝流水不写入长期向量库，只更新纪要与水位，避免污染召回。
+            if imp < 0.25 and not has_facts and not verified_followups:
+                log.info("总结跳过长期记忆入库（低信息量 imp=%.2f）：%s", imp, str(data.get("summary", ""))[:40])
+                new_digest = (data.get("digest") or "").strip()
+                try:
+                    await self._write_summary_digest(session, target, new_digest, dialog)
+                except Exception as e:  # noqa: BLE001
+                    log.debug("滚动纪要更新失败（忽略）：%s", e)
+                if not retry_range:
+                    await self._save_summary_state(session, n, target)
+                return True
             vec = (await self.memory.embed([data["summary"]]))[0]
             payload = {
                 "session": session,

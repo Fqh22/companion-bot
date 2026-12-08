@@ -65,8 +65,8 @@ DEFAULTS = {
         # 2026-11-12 A/B：chat 在判断/澄清/承认不知道上明显更稳；编数据两者一样。
         # deepseek-chat 的单价与 flash 同级（见 PRICES），代价是首字慢约 0.5–1 秒。
         "model": "deepseek-chat",
-        "temperature": 1.15,
-        "max_tokens": 1000,
+        "temperature": 1.0,
+        "max_tokens": 8192,
         # 单次回复最多几轮工具调用。每多一轮就多一次完整 LLM 调用（约 +1.5s）。
         "max_tool_rounds": 6,
         # 宽松总上限（秒）：只防「永远不结束」，不是体验目标。
@@ -79,10 +79,8 @@ DEFAULTS = {
         # 思考模式：开着回复更有内容但更慢更贵，且 temperature 会失效。
         # 2026-10-31 实测后选择开启（首字 +0.8s，每次多约 100 输出 token）。
         "thinking": True,
-        # 闲聊轮单独关思考。原来只在 ChatCore 里用 get 兜底，没进 DEFAULTS，
-        # 声明默认值，以便配置同步检查覆盖这个键。
-        # 2026-11-10 用户决定常开思考：清空会话也走思考，不再按「短句/无问号」关。
-    # 分流逻辑保留在 _thinking_for 里，把这里改回 True 即可恢复。
+        # True = 开启闲聊分流：短句/无问号/无技术词/不带图时关思考，恢复自然口语并避免过度审视；
+        # 正事、问号、长句、带图和工具轮仍开思考。
         "thinking_casual": True,
         # 排错、报错截图、被纠正或多条件对比时自动切到强推理模型（如 deepseek-v4-pro）；model 留空不启用分流。
         "strong": {
@@ -143,7 +141,10 @@ DEFAULTS = {
         "mood_threshold": 0.20,
     },
     "memory": {
-        "recall_min_score": 0.35,
+        # pull = 默认按需查记忆（仅显式回忆/长时隔触发被动召回，日常连聊 0 注入，依赖工具按需查）；
+        # push = 旧行为（每轮自动向量召回）。
+        "recall_mode": "pull",
+        "recall_min_score": 0.48,
         # 时间/重要性调制（详见 memory.recall）。相似度仍是主导。
         "recall_time_tau_days": 30,
         "recall_time_weight": 0.3,
@@ -185,10 +186,13 @@ DEFAULTS = {
         "channel": "qq",
     },
     "context": {
-        "history_max_chars": 6000,
+        "history_max_chars": 40000,
+        "history_low_water_chars": 22000,
         "history_evidence": "on",
-        "history_max_items": 40,
+        "history_max_items": 200,
         "history_item_max_chars": 1500,
+        "history_fold_after": 10,
+        "context_layout": "clean",
         "recall_query_items": 2,
         "summary_idle_minutes": 30,
     },

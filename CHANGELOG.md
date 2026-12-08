@@ -8,6 +8,15 @@
 > 2026-11-16 收敛：156 条 → 20 条。被删的日常记录在提交 `abe8234` 之前的 git 历史里。
 > 文档总量的教训：流水账越详细，越没人读——它只需要在「想查某一批」时能被搜到。
 
+## 2026-12-08 · 底层上下文与长期记忆架构重构
+
+- **高低水位长上下文 + 旧图注折叠**（`history.py` / `config.py`）：`history_max_chars` 扩至 `40000`（`history_low_water_chars=22000`、`history_max_items=200`），平时只追加不移动头部锚点保前缀缓存，撞高水位后一次截到低水位；超过最近 `history_fold_after=10` 条的长图注自动折叠为一行摘要（库里原话不变）。
+- **无墙对话流与统一时间戳**（`prompt.py` / `chat.py`）：默认 `context.context_layout="clean"`（保留 `"legacy"` 一键回退），动态背景合并为单条 system 置于历史之前，历史最后一句紧贴带 `[YYYY-MM-DD HH:MM 周X 时段]` 时间戳的当前消息；`DIGEST_MAX` 扩至 `1500`。
+- **解除思考截断 + 轻聊/正事思考分流**（`config.py` / `chat.py`）：`llm.max_tokens` 与 `REPLY_MAX_TOKENS` 放宽至 `8192`、`temperature` 调至 `1.0`、`thinking_casual` 设为 `true`（开启闲聊关思考分流：短句闲聊直觉接话，正事/问号/带图/工具轮开思考）。
+- **长期记忆 Pull 按需拉取 + 原话检索 + 准入过滤 + 画像分层**（`chat_turn.py` / `tools.py` / `tool_policy.py` / `profile.py` / `summarize.py` / `summary.py`）：默认 `memory.recall_mode="pull"` + `recall_min_score=0.48`（连聊 0 被动灌水）；新增只读工具 `history_search` 翻查历史原话与前后上下文；`profile.py` 拆分核心底色与当下状态板（新增 `当前项目`、缩短临时状态过期期）；低信息量日常流水（`importance < 0.25` 且无事实/跟进）不写入长期向量库，禁止助手心理评判进 `key_facts`。
+- **为什么改**：12-06 ~ 12-08 云端真实对话复盘发现 6000 字滑动窗口频繁丢上下文且破坏缓存，历史与当前消息间 6 层 system 墙 + 每轮强塞 4.9 条旧记忆导致紧邻漏读、短追问串台与时间错位，思考模式 1600 上限导致工具轮截断。本次替代旧版「记忆后置 + `thinking_casual=true` + 6000 字滑动窗口」决策。
+- **验证**：本地静态守门员全绿；云端完整 venv 跑 `ops/test-context-overhaul.py`、`ops/verify.sh --pre` 与发布后 `ops/verify.sh`。
+
 ## 2026-11-30 · 统一证据、分级遗忘、非文字恢复与文档焕新
 
 - 恢复旧备份时，原话墓碑先验证来源身份并保护自增编号。遗忘撤回学习溯源中的关联原文，重建纪要限来源会话。回滚验收使用 ZIP 导出旧代码，兼容 Windows。

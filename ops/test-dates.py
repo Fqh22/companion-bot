@@ -231,15 +231,16 @@ def test_memory_write() -> None:
 def test_followup_dates() -> None:
     followup_store.DB = TMP / "chat.db"
     followup_store.init()
-    src = datetime(2026, 11, 19, 9, 0).timestamp()   # 距 11-22 12:00 满 3 天
-    followup_store.add("2026-11-21 前交稿", "memory", "doc-x", source_ts=src)
+    src = datetime.now().timestamp() - 3 * 86400   # 距今满 3 天，不受日历推进影响
+    followup_store.add("交稿确认", "memory", "doc-x", source_ts=src)
     due = followup_store.due_for_asking(5)
-    hit = [x for x in due if "前交稿" in x["text"]]
+    hit = [x for x in due if "交稿" in x["text"]]
     check("跟进表记录 source_ts", bool(hit) and abs(hit[0]["source_ts"] - src) < 1,
           str(hit[0] if hit else due))
+    src_fixed = datetime(2026, 11, 19, 9, 0).timestamp()
     now = datetime(2026, 11, 22, 12, 0).timestamp()
     fake = [{"id": 1, "text": "2026-11-21 前交稿", "source": "memory",
-             "created": now, "asks": 0, "status": "todo", "source_ts": src}]
+             "created": now, "asks": 0, "status": "todo", "source_ts": src_fixed}]
     real_due = followup_mod.due_for_asking
     followup_mod.due_for_asking = lambda limit=5: fake
     try:

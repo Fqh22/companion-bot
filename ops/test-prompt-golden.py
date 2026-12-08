@@ -72,9 +72,13 @@ for _sub in ("nonebot/data", "qqbot-data", "backup"):
     "  model: 'fake-sum'\n"
     "chat:\n"
     "  budget_mode: legacy\n"
+    "memory:\n"
+    "  recall_mode: push\n"
+    "  recall_min_score: 0.35\n"
     "context:\n"
     "  history_max_chars: 6000\n"
-    "  history_max_items: 40\n",
+    "  history_max_items: 40\n"
+    "  context_layout: legacy\n",
     encoding="utf-8")
 
 os.environ["QQBOT_ROOT"] = str(ROOT)

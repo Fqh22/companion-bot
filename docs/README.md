@@ -29,17 +29,21 @@
 
 ## 验证清单
 
-在项目根将 `QQBOT_CODE_DIR` 指向当前工作树的 `nonebot` 目录。PowerShell 可用 `$env:QQBOT_CODE_DIR = (Resolve-Path nonebot).Path`。
+在项目根运行检查。需指定代码目录时，将 `QQBOT_CODE_DIR` 指向当前工作树的 `nonebot` 目录。PowerShell 可用 `$env:QQBOT_CODE_DIR = (Resolve-Path nonebot).Path`。
+
+- 纯文档改动检查受影响的链接和文档约定。涉及链接或文档引用时运行 `python ops/check-links.py`。
+- 局部代码改动选择下表中覆盖受影响链路的检查。只改接线可用 `python ops/verify.py --profile quick`。
+- 跨链路改动和发布使用 `python ops/verify.py --profile all`。用 `--list` 查看套件覆盖范围，套件已包含的检查无需重复运行。
+- 生产部署继续执行现有门禁，云端使用 `ops/verify.sh --pre` 和 `ops/verify.sh`。
 
 | 范围 | 在项目根用 Python 运行的脚本 |
 |---|---|
-| 基础八项 | `ops/lint-plugins.py`、`ops/lint-layers.py`、`ops/test-nonebot-offline.py`、`ops/smoke-all.py`、`ops/test-runner.py`、`ops/test-commands.py`、`ops/link-check.py`、`ops/smoke-plugins.py` |
+| 结构、启动和命令 | `ops/lint-plugins.py`、`ops/lint-layers.py`、`ops/test-nonebot-offline.py`、`ops/smoke-all.py`、`ops/test-runner.py`、`ops/test-commands.py`、`ops/link-check.py`、`ops/smoke-plugins.py` |
 | 回合、证据与恢复验收 | `ops/test-response-flow.py`、`ops/test-delivery-ledger.py`、`ops/test-history-evidence.py`、`ops/test-overhaul-acceptance.py` |
 | 静态检查与守门员 | `ops/scan-secrets.py`、`ops/check-links.py`、`ops/test-guards.py`、`ops/test-lint-layers.py`、`ops/test-check-links.py`、`ops/test-embed-guard.py` |
 | 配置、记忆端口和审批护栏 | `ops/test-batch2-guards.py`、`ops/test-batch3-guards.py`、`ops/test-batch4-guards.py` |
 | 独立的线上观测 | 观察期用 `ops/memory-report.py 7` 和 `ops/latency-report.py` 汇总记忆与耗时 |
 
-完整发布验证使用 `python ops/verify.py --profile all`，只改接线可用 `--profile quick`。
 离线回归入口默认跑全套。可用 `--group adapters` 或 `--group pacing` 独立验证，也可用 `--group conversation` 验证到对话组。分组源码在 `ops/offline_regression/`。
 
 用测试汇总和失败附近的输出核对行为，用脚本名和断言文字定位细节。云端部署验证及各链路的测试入口见[测试与联动](02-系统与扩展.md#8--测试与联动)。

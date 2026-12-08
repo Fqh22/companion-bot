@@ -36,7 +36,7 @@ PERSONA = DATA / "persona.json"
 # 给外人看到会莫名其妙（它会把陌生人当成他）。
 STRANGER_PERSONA = DATA / "persona-stranger.json"
 
-MAX_TOKENS = 1000            # 兜底默认值，与 config.py 的 DEFAULTS 保持一致
+MAX_TOKENS = 8192            # 兜底默认值，与 config.py 的 DEFAULTS 保持一致
 SUMMARY_EVERY = 8
 MAX_TOOL_ROUNDS = 6          # 兜底默认值，实际取 config.yaml 的 llm.max_tool_rounds
 FALLBACK_LINES = ("在", "嗯", "咋了")
@@ -44,12 +44,11 @@ HISTORY_ITEM_MAX = 1500      # 单条历史消息上限：一条 8000 字的文�
 TOOL_TIMEOUT = 30            # 单个工具超时
 TOOL_TOTAL = 120             # 一轮回复里所有工具调用的总预算
 SUMMARY_MAX_FAILS = 3        # 同一段连续失败这么多次就跳过，避免毒批次堵死后续记忆
-DIGEST_MAX = 600             # 滚动纪要的字数上限（注入时再截）
+DIGEST_MAX = 1500            # 滚动纪要的字数上限（注入时再截）
 SUMMARY_BATCH = 40           # 每次总结最多消化的消息条数，剩下的留到下一轮
-# 一轮回复的输出预算下限。思考模式会先吃掉一部分输出：实测 max_tokens=1000 时，
-# 带工具的轮次出现过 content=0 字（全被 reasoning 吃掉）；复杂截图转录在 300 时直接空。
-# 图片轮和工具轮统一按这个下限给，宁可多留余量。
-REPLY_MAX_TOKENS = 1600
+# 一轮回复的输出预算下限。思考模式下 reasoning 与正文共享 max_tokens，
+# 设 8192 只作防死循环兜底，绝不因思考过程把正常正文截断。
+REPLY_MAX_TOKENS = 8192
 IMAGE_MAX_TOKENS = REPLY_MAX_TOKENS     # 兼容旧引用
 # 启动补偿总结：进程在「还没攒够 8 轮」的窗口里被杀（OOM、手动 kill、发版重启）时，
 # 这几轮对话已经落库但没进长期记忆。启动后补一次，避免它们永远停在 messages 里。
@@ -172,7 +171,7 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
         self.model = llm.get("model") or "deepseek-flash"
         self.strong_spec = strong_route(llm, route)
         self._strong_sticky: dict[str, int] = {}
-        self.temperature = float(llm.get("temperature", 1.15))
+        self.temperature = float(llm.get("temperature", 1.0))
         self.max_tokens = int(llm.get("max_tokens", MAX_TOKENS))
         self.summary_model = summ.get("model") or "deepseek-chat"
         self.summary_max = int(summ.get("max_tokens", 1600))
@@ -192,11 +191,16 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
             summary_retry=self.summary_retry, summary_thinking=self.summary_thinking,
             route=route, summary_route=summary_route)
         ctx = cfg.get("context") or {}
-        self.history_max_chars = int(ctx.get("history_max_chars", 6000))
-        self.history_max_items = int(ctx.get("history_max_items", 40))
+        self.history_max_chars = int(ctx.get("history_max_chars", 40000))
+        self.history_low_water_chars = int(ctx.get("history_low_water_chars", 22000))
+        self.history_max_items = int(ctx.get("history_max_items", 200))
         self.history_item_max = int(ctx.get("history_item_max_chars", HISTORY_ITEM_MAX))
+        self.history_fold_after = int(ctx.get("history_fold_after", 10))
+        self.context_layout = str(ctx.get("context_layout", "clean") or "clean").strip().lower()
         self.recall_query_items = int(ctx.get("recall_query_items", 2))
         self.summary_idle_seconds = float(ctx.get("summary_idle_minutes", 30)) * 60
+        mem_cfg = cfg.get("memory") or {}
+        self.recall_mode = str(mem_cfg.get("recall_mode", "pull") or "pull").strip().lower()
         # 兜底阈值的默认值必须和下面 base_thr 一致，否则配置缺字段时两处会打架
         self.meme_threshold = float((cfg.get("meme") or {}).get("mood_threshold", 0.20))
         # 表情包阈值按情绪分档：正向更容易触发（愿意分享情绪），负向略高于中性
@@ -495,7 +499,7 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
             persona or self.persona, history, user_text, memories, mood_text, knowledge,
             skills, images, extra_system, digest, DIGEST_MAX, lessons, open_items,
             profile, style_mode, context_format, gap_hours, budget_mode,
-            self_check=_sc_on)
+            self_check=_sc_on, context_layout=getattr(self, "context_layout", "clean"))
 
     async def complete_raw(self, *a, **kw) -> dict:
         """LLM 调用本体在 llm.py，这里只是让 ChatCore 保持原接口。"""

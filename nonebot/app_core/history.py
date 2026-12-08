@@ -46,31 +46,143 @@ def prompt_blocks(msgs: list[dict]) -> list[dict]:
     return out
 
 
+def _fold_old_caption(text: str, max_chars: int = 240) -> str:
+    """超过近期窗口的含图注长消息，在进 prompt 时折叠图注为简短一行，不改数据库原话。"""
+    if not text or CAPTION_MARK not in text or len(text) <= max_chars:
+        return text
+    head, _, cap = text.partition(CAPTION_MARK)
+    brief = " ".join(cap.split())[:80]
+    folded = f"{head.rstrip()}{CAPTION_MARK}{brief}…（旧图注已折叠）"
+    return _clip(folded, max_chars)
+
+
 class HistoryMixin:
 
     async def history(self, session: str, max_chars: int | None = None,
                       max_items: int | None = None) -> list[dict]:
-        """从最近往前取，按字符预算截断（至少保留最近 2 条）。"""
+        """高低水位长上下文读取 + 旧图注自动折叠。
+
+        - 未超过高水位（budget）时保持头部锚点不动，确保前缀缓存高命中；
+        - 超过高水位时一次性截到低水位（low_water）并更新锚点；
+        - 距末尾超过 history_fold_after 条的长图注在进 prompt 时折叠，数据库原话不变。
+        """
         budget = max_chars or self.history_max_chars
         limit = max_items or self.history_max_items
+        low_water = getattr(self, "history_low_water_chars", 0) or 0
+        fold_after = int(getattr(self, "history_fold_after", 10) or 0)
+        use_sticky = (max_chars is None and 0 < low_water < budget)
+        anchors = getattr(self, "_history_anchors", None)
+        if anchors is None:
+            anchors = {}
+            self._history_anchors = anchors
+
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
-                "SELECT role, content, ts FROM messages "
+                "SELECT id, role, content, ts FROM messages "
                 "WHERE session=? ORDER BY id DESC LIMIT ?",
                 (session, limit))
             rows = await cur.fetchall()
-        picked, used = [], 0
-        for role, content, ts in rows:
-            # 先按单条上限压缩，再计入预算：否则一条超长消息会把整段预算吃光
+
+        if not rows:
+            return []
+
+        # rows 按 id 降序（0 是最新一条）。先预处理每条的展示文本（近期保留全文，远期折叠长图注）。
+        prepared: list[tuple[int, str, str, float]] = []
+        for idx, (mid, role, content, ts) in enumerate(rows):
             shown = _clip(content, self.history_item_max)
-            c = len(shown)
-            if picked and used + c > budget:
+            if fold_after > 0 and idx >= fold_after:
+                shown = _fold_old_caption(shown)
+            prepared.append((int(mid), role, shown, float(ts or 0)))
+
+        # 若已有锚点且开启高低水位：优先沿用锚点之后的所有消息，只要未超过高水位就不移动头部。
+        anchor = anchors.get(session, 0) if use_sticky else 0
+        if use_sticky and anchor > 0:
+            anchored = [item for item in prepared if item[0] >= anchor]
+            if anchored and sum(len(item[2]) for item in anchored) <= budget:
+                return [{"role": r, "content": c, "ts": t}
+                        for _, r, c, t in reversed(anchored)]
+
+        # 需要截断（首次超限或撞到高水位）：决定目标水位。
+        total_chars = sum(len(item[2]) for item in prepared)
+        target = low_water if (use_sticky and total_chars > budget) else budget
+
+        picked: list[tuple[int, str, str, float]] = []
+        used = 0
+        for item in prepared:
+            c = len(item[2])
+            if picked and used + c > target:
                 break
-            # ts 跟着走：prompt 要用**每条消息自己的时间**标日期 / 换算相对日期
-            # （2026-11-22）。库里存的仍是原话，日期只在送给模型的那份副本里。
-            picked.append({"role": role, "content": shown, "ts": float(ts or 0)})
+            picked.append(item)
             used += c
-        return list(reversed(picked))
+
+        if use_sticky and picked:
+            anchors[session] = picked[-1][0]
+
+        return [{"role": r, "content": c, "ts": t}
+                for _, r, c, t in reversed(picked)]
+
+    async def search_history(self, session: str, query: str, limit: int = 5,
+                             context_window: int = 2) -> list[dict]:
+        """按关键词检索本会话历史原话，并附带命中消息前后各 context_window 条上下文。"""
+        from app_core import forget_policy, timenorm
+
+        raw_q = (query or "").strip().lower()
+        if not (session and raw_q):
+            return []
+        terms = [t for t in raw_q.split() if len(t) >= 2] or [raw_q]
+        terms = sorted(set(terms), key=lambda x: -len(x))[:6]
+        where = " OR ".join("instr(lower(content), ?)>0" for _ in terms)
+        max_hits = max(1, min(10, int(limit or 5)))
+        win = max(0, min(4, int(context_window or 2)))
+
+        async with aiosqlite.connect(DB, timeout=5) as db:
+            cur = await db.execute(
+                f"SELECT id, role, content, ts FROM messages "
+                f"WHERE session=? AND role IN ('user','assistant') AND ({where}) "
+                f"ORDER BY id DESC LIMIT ?",
+                (session, *terms, max_hits * 4))
+            candidates = await cur.fetchall()
+            hits = []
+            for mid, role, content, ts in candidates:
+                if forget_policy.is_suppressed(msg_ids=(int(mid),), text=str(content), db_path=DB):
+                    continue
+                # 多词查询时按命中词数排序
+                low = str(content or "").lower()
+                score = sum(1 for t in terms if t in low)
+                hits.append((score, int(mid), role, str(content or ""), float(ts or 0)))
+            hits.sort(key=lambda x: (-x[0], -x[1]))
+            chosen = hits[:max_hits]
+
+            results: list[dict] = []
+            for _score, mid, _role, _content, _ts in chosen:
+                if win > 0:
+                    c_before = await db.execute(
+                        "SELECT id, role, content, ts FROM messages "
+                        "WHERE session=? AND id<=? AND role IN ('user','assistant') "
+                        "ORDER BY id DESC LIMIT ?",
+                        (session, mid, win + 1))
+                    before_rows = list(reversed(await c_before.fetchall()))
+                    c_after = await db.execute(
+                        "SELECT id, role, content, ts FROM messages "
+                        "WHERE session=? AND id>? AND role IN ('user','assistant') "
+                        "ORDER BY id ASC LIMIT ?",
+                        (session, mid, win))
+                    after_rows = await c_after.fetchall()
+                    snippet_rows = before_rows + after_rows
+                else:
+                    snippet_rows = [(mid, _role, _content, _ts)]
+                lines = []
+                for smid, srole, scontent, sts in snippet_rows:
+                    if forget_policy.is_suppressed(msg_ids=(int(smid),), text=str(scontent), db_path=DB):
+                        continue
+                    d = timenorm.from_ts(float(sts or 0)) if sts else None
+                    stamp = f"[{d:%Y-%m-%d %H:%M}]" if d else ""
+                    who = "他" if srole == "user" else "我"
+                    mark = "▶ " if int(smid) == mid else "  "
+                    lines.append(f"{mark}{stamp}[{who}] {_clip(' '.join(str(scontent).split()), 280)}")
+                if lines:
+                    results.append({"id": mid, "snippet": "\n".join(lines)})
+            return results
 
     async def history_evidence(self, session: str, text: str, kind: str, *,
                                before: int, reference: str | None, semantic: set[int],

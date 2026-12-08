@@ -46,10 +46,9 @@ llm:
   api: https://api.deepseek.com/v1/chat/completions
   # 2026-11-12 A/B：chat 在判断/澄清上明显更稳（编数据两者一样）。
   model: deepseek-chat
-  temperature: 1.15
-  # 推理模式下 temperature 不生效，但实测开思考的回复更具体、少套路，
-  # 所以这里保留原值（切回 false 时它会重新生效）。
-  max_tokens: 1000
+  temperature: 1.0
+  # 推理模式下 max_tokens 由思考过程与正文共享，设 8192 只作防死循环兜底，绝不截断正常回复。
+  max_tokens: 8192
   # 单次回复最多跑几轮工具调用。3 轮常不够用（查记忆+读文件+写笔记就满了），提到 6。
   # 每多一轮就多一次完整 LLM 调用，约 +1.5s，别设太大。
   # 轮数用尽时程序会去掉工具再问一次，保证仍有正文返回。
@@ -73,7 +72,7 @@ llm:
   # 输出 token 更多（每次约 +100），且思考模式下 temperature 完全不生效。
   # 2026-10-31 实测取舍后选择开启；想更快更省改成 false。
   thinking: true
-  # 闲聊轮单独关思考：短句、没问号、没技术词、不带图时关思考，恢复 temperature 自然口语度。
+  # true = 开启闲聊分流：短句、没问号、没技术词、不带图时关思考，恢复自然口语；正事/工具轮仍开思考。
   thinking_casual: true
   # 强档推理模型：遇到求助截图、被纠正、多条件排错时自动切过去（如 deepseek-v4-pro）；model 留空不启用。
   strong:
@@ -138,14 +137,19 @@ proactive:
   channel: "qq"
 
 context:
-  # 历史对话的字符预算。留足连续深聊上下文，配合稳定前缀缓存降低成本。
-  history_max_chars: 6000
+  # 高低水位长上下文：平时只追加不移动头部（保前缀缓存），满高水位后一次截到低水位。
+  history_max_chars: 40000
+  history_low_water_chars: 22000
   # on 使用历史证据，shadow 只记录候选，off 关闭
   history_evidence: "on"
-  history_max_items: 40       # 条数上限，防止短句刷屏
+  history_max_items: 200       # 条数上限，覆盖最近 1-2 周完整原话
   # 单条消息上限。文件正文只在当前轮给全文，入库的是摘要；
   # 但老数据里可能还有超长条目，读历史时再兜一层。
   history_item_max_chars: 1500
+  # 最近 N 条历史保留完整图注；更早的长图注自动折叠成一行摘要，不修改数据库原话。
+  history_fold_after: 10
+  # clean = 无墙布局（动态背景在历史前，历史紧贴带时间戳的当前消息）；legacy = 旧布局。
+  context_layout: "clean"
   recall_query_items: 2       # 召回时额外拼最近几条用户消息
   summary_idle_minutes: 30    # 距上次总结超过这么久且有新消息，也触发一次
 
@@ -253,9 +257,10 @@ memory:
   # 总量兜底：活跃记忆超过这个数，按 importance × 新鲜度淘汰最差的。
   # 按每天 5 条算，3000 条约等于一年半的积累，那时召回信噪比才开始下降。
   cleanup_max_active: 3000
-  # 召回相似度下限。实测：相关 query 的 top-5 在 0.36–0.48，
-  # 无关 query 整体在 0.24–0.28。0.35 能干净地分开两类。
-  recall_min_score: 0.35
+  # pull = 默认按需查记忆（日常连聊 0 被动注入，由模型按需调工具查）；push = 旧每轮自动召回。
+  recall_mode: "pull"
+  # 召回相似度下限：过滤弱相关旧记忆，避免干扰当前语境。
+  recall_min_score: 0.48
   # 时间/重要性调制：最终分 = cos × (1-w+w×exp(-天数/τ)) × (1+w_i×importance)
   # 相似度仍是主导，时间只在「差不多相关」时让新的胜出。
   # 现在记忆时间跨度只有几天，这几个参数暂时看不出差异；

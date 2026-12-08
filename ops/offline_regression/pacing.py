@@ -24,6 +24,6 @@ async def run():
           > pacing_mod.pace_seconds("一句话", 15, {"energy": 0.7}))
     check("节奏有下限", pacing_mod.pace_seconds("", 15, {"energy": 0.1}) >= 0.15)
 
-    # 回复预算：图片轮和工具轮都按 1600 的下限
-    check("回复输出预算下限 1600", chat_mod.REPLY_MAX_TOKENS == 1600,
+    # 回复预算：思考模式下由 reasoning 与正文共享，下限 8192 仅作防死循环兜底
+    check("回复输出预算下限 8192", chat_mod.REPLY_MAX_TOKENS == 8192,
           str(chat_mod.REPLY_MAX_TOKENS))

@@ -175,12 +175,17 @@ async def main() -> int:
             await core.remember(session, "user", "换个话题，" + "背景信息" * 350)
 
     await save_over_window()
-    with (patch.object(core, "_prepare_fetches", no_data),
-          patch.object(core, "_prepare_vectors", no_data),
-          patch.object(core, "_prepare_recall", no_data),
-          patch.object(core, "_prepare_knowledge", no_data)):
-        past = await core._turn_prepare(session, "还是回到刚才那张截图，右侧编号是什么？", [], None)
-        await core._turn_compose(past)
+    _old_budget, _old_low = core.history_max_chars, getattr(core, "history_low_water_chars", 0)
+    core.history_max_chars, core.history_low_water_chars = 6000, 0
+    try:
+        with (patch.object(core, "_prepare_fetches", no_data),
+              patch.object(core, "_prepare_vectors", no_data),
+              patch.object(core, "_prepare_recall", no_data),
+              patch.object(core, "_prepare_knowledge", no_data)):
+            past = await core._turn_prepare(session, "还是回到刚才那张截图，右侧编号是什么？", [], None)
+            await core._turn_compose(past)
+    finally:
+        core.history_max_chars, core.history_low_water_chars = _old_budget, _old_low
     check("图注超出近期窗口后仍能按本会话回查并交给主模型",
           all("B-527" not in h["content"] for h in past.history)
           and any("历史图片证据" in m["content"] and "B-527" in m["content"] for m in past.msgs))

@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""底层上下文与记忆重构回归测试：
+1. 高低水位分块截断（Sticky Window）与旧图注自动折叠
+2. prompt 无墙 clean 布局（历史紧贴带时间戳的当前消息）与 legacy 兼容
+3. memory recall_mode=pull 门控（连聊 0 被动注入，显式回忆触发）
+4. history_search 只读原话检索工具注册与策略
+5. profile 核心底色 + 当下状态板字段与过期规则
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CODE = Path(os.environ.get("QQBOT_CODE_DIR") or (HERE.parent / "nonebot"))
+ROOT = Path(tempfile.mkdtemp(prefix="ctx-overhaul-"))
+for sub in ("nonebot/data", "qqbot-data", "backup"):
+    (ROOT / sub).mkdir(parents=True, exist_ok=True)
+os.environ["QQBOT_ROOT"] = str(ROOT)
+sys.path.insert(0, str(CODE))
+
+from app_core import config, history as hist_mod, profile as prof_mod, prompt as prompt_mod  # noqa: E402
+from app_core import tool_policy, tools as tools_mod  # noqa: E402
+from app_core.chat_turn import ChatTurnMixin  # noqa: E402
+from app_core.chat_turn_base import Turn  # noqa: E402
+
+FAILS: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    if ok:
+        print(f"PASS {name}")
+    else:
+        print(f"FAIL {name}" + (f": {detail}" if detail else ""))
+        FAILS.append(name)
+
+
+class _DummyHistory(hist_mod.HistoryMixin):
+    def __init__(self):
+        self.history_max_chars = 220
+        self.history_low_water_chars = 100
+        self.history_max_items = 50
+        self.history_item_max = 1500
+        self.history_fold_after = 2
+        self._history_anchors = {}
+
+
+def _init_db(db_path: Path) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS messages ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT, role TEXT, content TEXT, ts REAL)"
+    )
+    conn.commit()
+    conn.close()
+
+
+async def test_sticky_history_and_fold() -> None:
+    db_path = ROOT / "nonebot/data/chat.db"
+    hist_mod.DB = db_path
+    _init_db(db_path)
+    h = _DummyHistory()
+    ses = "private:1"
+    now = time.time()
+
+    # 写入 4 条消息（总字数约 100 <= 高水位 120），第一条带超长图注
+    long_cap = "看这个" + "｜图注：" + ("这是一段很长的图注描述内容" * 20)
+    msgs = [
+        ("user", long_cap, now - 400),
+        ("assistant", "收到第一条回复内容二十字左右吧", now - 350),
+        ("user", "第二轮短句提问内容", now - 200),
+        ("assistant", "第二轮短句回复内容", now - 150),
+    ]
+    conn = sqlite3.connect(db_path)
+    for r, c, t in msgs:
+        conn.execute("INSERT INTO messages(session, role, content, ts) VALUES (?,?,?,?)", (ses, r, c, t))
+    conn.commit()
+    conn.close()
+
+    res1 = await h.history(ses)
+    check("远期长图注已折叠且不截断原库",
+          any("旧图注已折叠" in x["content"] for x in res1) and len(res1[0]["content"]) <= 240,
+          str([len(x["content"]) for x in res1]))
+
+    # 追加一条短消息，仍在高水位内，头部锚点应保持不动
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO messages(session, role, content, ts) VALUES (?,?,?,?)",
+                 (ses, "user", "再聊一句", now - 50))
+    conn.commit()
+    conn.close()
+    anchor_before = h._history_anchors.get(ses, 0)
+    res2 = await h.history(ses)
+    check("未超低/高水位时头部稳定不频繁滑动", len(res2) >= 2 and h._history_anchors.get(ses, 0) >= anchor_before)
+
+    # 写入大段文本撞爆高水位 220 → 应一次性截到低水位 <= 100 并前进锚点
+    conn = sqlite3.connect(db_path)
+    for i in range(10):
+        conn.execute("INSERT INTO messages(session, role, content, ts) VALUES (?,?,?,?)",
+                     (ses, "user", f"第{i}条新消息包含测试关键词静态IP地址信息", now - 30 + i))
+    conn.commit()
+    conn.close()
+    res3 = await h.history(ses)
+    total3 = sum(len(x["content"]) for x in res3)
+    check("撞高水位后回落至低水位预算附近", total3 <= 120, f"total={total3}")
+
+    # 测试 search_history 原话检索
+    hits = await h.search_history(ses, "静态IP", limit=3, context_window=1)
+    check("search_history 能命中原话并附前后上下文",
+          bool(hits) and "静态IP" in hits[0]["snippet"] and "▶ " in hits[0]["snippet"],
+          str(hits[:1]))
+
+
+def test_clean_prompt_layout() -> None:
+    now = time.time()
+    history = [
+        {"role": "user", "content": "人民币35块钱约等于多少美元？", "ts": now - 20},
+        {"role": "assistant", "content": "大概 5 块 2 美元。", "ts": now - 15},
+    ]
+    msgs = prompt_mod.build_messages(
+        {"system_prompt": "你是老熟人"},
+        history,
+        "一个静态ips，值这个价吗？",
+        memories=[],
+        mood_text="平静",
+        extra_system=["[我们之间]\n叫他林桑"],
+        context_layout="clean",
+    )
+    check("clean 布局历史最后一句紧贴当前 user 消息（中间零 system 墙）",
+          msgs[-2]["role"] == "assistant" and msgs[-1]["role"] == "user"
+          and msgs[-1]["content"] == "一个静态ips，值这个价吗？",
+          f"tail roles={[m['role'] for m in msgs[-4:]]}")
+    check("clean 布局动态区含当前时间且位于历史之前",
+          any("现在：" in str(m.get("content") or "") for m in msgs[:-3]),
+          str([str(m.get("content") or "")[:30] for m in msgs[:-2]]))
+
+    msgs_legacy = prompt_mod.build_messages(
+        {"system_prompt": "你是老熟人"},
+        history,
+        "一个静态ips，值这个价吗？",
+        memories=[],
+        mood_text="平静",
+        context_layout="legacy",
+    )
+    check("legacy 布局保留历史后置 system 块兼容旧基线",
+          msgs_legacy[-2]["role"] == "system" and msgs_legacy[-1]["content"] == "一个静态ips，值这个价吗？")
+
+
+def test_pull_recall_gate() -> None:
+    class _Gate(ChatTurnMixin):
+        recall_mode = "pull"
+
+    g = _Gate()
+    t = Turn(session="private:1", user_text="安心吃饭", images=[], store_text="安心吃饭", rid="t1", t0=0.0, owner=True)
+    check("pull 模式日常短追问跳过被动召回", not g._should_passive_recall(t, "安心吃饭"))
+    check("pull 模式显式回忆词触发被动召回", g._should_passive_recall(t, "我之前有跟你提过具体的ip吗"))
+
+    g.recall_mode = "push"
+    check("push 模式保留每轮被动召回", g._should_passive_recall(t, "安心吃饭"))
+
+
+def test_tools_and_profile_defaults() -> None:
+    check("history_search 已注册在 TOOLS / HANDLERS / BUILTIN_POLICIES 且只读",
+          "history_search" in tools_mod.HANDLERS
+          and "history_search" in tool_policy.READ_ONLY_TOOLS
+          and tool_policy.BUILTIN_POLICIES["history_search"].read_only)
+    check("config.DEFAULTS 已放宽 max_tokens 与长上下文高低水位",
+          config.DEFAULTS["llm"]["max_tokens"] >= 8192
+          and config.DEFAULTS["context"]["history_max_chars"] >= 40000
+          and config.DEFAULTS["context"]["history_low_water_chars"] >= 20000
+          and config.DEFAULTS["memory"]["recall_mode"] == "pull"
+          and config.DEFAULTS["llm"]["thinking_casual"] is True)
+    check("profile 已包含核心底色与当下状态分层",
+          "当前项目" in prof_mod.STATE_FIELDS and "明确讨厌" in prof_mod.CORE_FIELDS)
+
+
+def main() -> int:
+    asyncio.run(test_sticky_history_and_fold())
+    test_clean_prompt_layout()
+    test_pull_recall_gate()
+    test_tools_and_profile_defaults()
+    if FAILS:
+        print(f"FAIL ({len(FAILS)}): {', '.join(FAILS)}")
+        return 1
+    print("ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

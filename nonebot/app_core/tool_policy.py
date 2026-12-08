@@ -23,6 +23,7 @@ BUILTIN_POLICIES = {
     "kb_search": _READ,
     "memory_search": _READ,
     "memory_read": _READ,
+    "history_search": _READ,
     "remind_me": _WRITE,
     "remind_list": _READ,
     "remind_cancel": _WRITE,

@@ -433,25 +433,23 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
     from app_core import web as web_mod
     check("web 抓取复用同一个客户端", web_mod._http() is web_mod._http())
 
-    # 注入位置：必须在历史之后，不能破坏稳定前缀（缓存）
+    # 注入位置：clean 无墙布局下位于历史之前，历史紧贴当前消息
     msgs_h = core.build_messages([{"role": "user", "content": "嗯"}], "在吗",
                                  extra_system=["【这次的形式】测试"])
     idx_hist = next(i for i, x in enumerate(msgs_h) if x.get("role") == "user")
     idx_hint = next(i for i, x in enumerate(msgs_h)
                     if "【这次的形式】" in (x.get("content") or ""))
-    check("形式约束排在历史之后", idx_hint > idx_hist, f"{idx_hist} -> {idx_hint}")
+    check("无墙 clean 布局：形式约束位于历史之前，历史紧贴当前消息",
+          idx_hint < idx_hist and msgs_h[-2]["role"] == "user" and msgs_h[-1]["role"] == "user",
+          f"{idx_hist} -> {idx_hint}")
 
-    # 多块顺序：extra_system 是 list，拼接必须保持顺序。
-    # 之前只有「单块在历史之后」这一条——多个注入块之间谁先谁后没有任何断言，
-    # 并发化或重排时顺序漂移不会被发现。这里把契约补上。
+    # 多块顺序：extra_system 是 list，拼接后文本出现顺序必须保持一致。
     msgs_o = core.build_messages([], "在吗",
                                  extra_system=["【块一】甲", "【块二】乙", "【块三】丙"])
-    _pos = {}
-    for _k in ("块一", "块二", "块三"):
-        _pos[_k] = next(i for i, x in enumerate(msgs_o)
-                        if ("【%s】" % _k) in (x.get("content") or ""))
+    _joined = "\n".join(str(x.get("content") or "") for x in msgs_o)
+    _pos = {k: _joined.find(f"【{k}】") for k in ("块一", "块二", "块三")}
     check("多个注入块的顺序与传入一致",
-          _pos["块一"] < _pos["块二"] < _pos["块三"], str(_pos))
+          0 <= _pos["块一"] < _pos["块二"] < _pos["块三"], str(_pos))
 
     # 姿态：用他的动作回应他，别当评论员
     from app_core import prompt as _p_mod

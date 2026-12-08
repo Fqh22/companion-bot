@@ -47,6 +47,11 @@ from app_core.chat_turn_base import (  # noqa: F401  兼容老调用方
 )
 
 
+_RECALL_TRIGGER_RE = re.compile(
+    r"之前|上次|以前|那次|还记得|记不记得|提过|说过|前几天|上个月|去年|那时候"
+)
+
+
 class ChatTurnMixin(CommitMixin):
     @staticmethod
     def _explicit_lookup(text: str) -> bool:
@@ -381,8 +386,29 @@ class ChatTurnMixin(CommitMixin):
             _ap.write(turn.m)
         turn.seg_max = self.seg_max(turn.m)
 
+    def _should_passive_recall(self, turn: Turn, user_text: str) -> bool:
+        """pull 模式下仅在显式回忆线索时被动召回，日常连聊 0 注入，交给模型按需调工具。"""
+        mode = getattr(self, "recall_mode", None)
+        if not mode:
+            try:
+                mode = str((config.load().get("memory") or {}).get("recall_mode", "pull"))
+            except Exception:  # noqa: BLE001
+                mode = "pull"
+        if str(mode).strip().lower() == "push":
+            return True
+        direct = grounding.direct_words(user_text)
+        if not direct:
+            return False
+        if recall_context.classify(direct, None) == "past":
+            return True
+        return bool(_RECALL_TRIGGER_RE.search(direct))
+
     async def _prepare_recall(self, turn: Turn, user_text: str) -> None:
         """召回事实并记录本轮的候选注入。"""
+        if not self._should_passive_recall(turn, user_text):
+            turn.memories = []
+            turn.injected_insights = []
+            return
         _t_recall = time.perf_counter()
         port = None
         try:

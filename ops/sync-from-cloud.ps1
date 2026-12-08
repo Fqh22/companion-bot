@@ -10,7 +10,9 @@
 # local_dir 必须在共享工作区（Documents/ai）和本仓库之外。备份包含 keys.json。
 #
 # 用法：powershell -File ops/sync-from-cloud.ps1
-# 自启：Startup 里的 companion-backup.vbs（隐藏窗口）
+# 计划和登录补拉统一由本机 DSH-Memory-Backup 调度器调用。
+
+param([switch]$SkipRetention)
 
 $ErrorActionPreference = "Continue"
 
@@ -69,7 +71,7 @@ if (-not (Test-BackupDirAllowed $LocalDir)) {
 
 New-Item -ItemType Directory -Force -Path $LocalDir | Out-Null
 
-$remote = & ssh -i $Key -o StrictHostKeyChecking=no -o ConnectTimeout=10 $SshHost `
+$remote = & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 $SshHost `
     "ls -1t /opt/backup/cloud-*.tgz 2>/dev/null | head -$MaxPull"
 if ($LASTEXITCODE -ne 0) {
     Write-Log "ssh 失败（exit $LASTEXITCODE），跳过"
@@ -92,7 +94,7 @@ foreach ($f in @($remote)) {
 
     $part = Join-Path $LocalDir (".partial-" + $name)
     if (Test-Path $part) { Remove-Item $part -Force -ErrorAction SilentlyContinue }
-    & scp -i $Key -o StrictHostKeyChecking=no -o ConnectTimeout=10 "${SshHost}:${f}" $part 2>$null
+    & scp -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "${SshHost}:${f}" $part 2>$null
     if ($LASTEXITCODE -ne 0) {
         Write-Log "scp 失败：$name"
         Remove-Item $part -Force -ErrorAction SilentlyContinue
@@ -109,10 +111,6 @@ foreach ($f in @($remote)) {
     Write-Log "已拉取 $name（${size}MB）"
     $pulled++
 }
-
-Get-ChildItem $LocalDir -Filter "cloud-*.tgz" |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } |
-    ForEach-Object { Write-Log "清理过期 $($_.Name)"; Remove-Item $_.FullName -Force }
 
 # 在云端写「本地最近一次拉取成功」的时间戳：云端 healthcheck 用它判断异地副本
 # 是否连续多天没人拉（本地不是常开，不能只看 offsite.state）。
@@ -131,8 +129,13 @@ if ($newest) {
     }
 }
 if ($stampOk) {
+    if (-not $SkipRetention) {
+        Get-ChildItem -LiteralPath $LocalDir -Filter "cloud-*.tgz" -File |
+            Where-Object { $_.Name -match '^cloud-\d{8}-\d{6}\.tgz$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } |
+            ForEach-Object { Write-Log "清理过期 $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Force }
+    }
     $epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    & ssh -i $Key -o StrictHostKeyChecking=no -o ConnectTimeout=10 $SshHost `
+    & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 $SshHost `
         "echo $epoch > /opt/nonebot/ops/.local-pull-ts" 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Log "写本地拉取时间戳失败（不影响本次备份）" }
 } else {
@@ -141,3 +144,5 @@ if ($stampOk) {
 
 $total = (Get-ChildItem $LocalDir -Filter "cloud-*.tgz" | Measure-Object).Count
 Write-Log "=== pull done：新增 $pulled，本地共 $total 份 ==="
+if (-not $stampOk) { exit 1 }
+exit 0
