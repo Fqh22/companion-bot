@@ -439,14 +439,13 @@ def build_messages(persona: dict, history: list[dict], user_text: str,
 
         bg = _compact_background(memories, knowledge, skills, lessons, open_items,
                                  budget_mode=budget_mode)
-        dyn_parts: list[str] = []
         if bg:
-            dyn_parts.append("【背景】（只在相关时用，别硬提）\n" + bg)
-        dyn_parts.extend(dyn_blocks)
+            msgs.append({"role": "system",
+                         "content": "【背景】（只在相关时用，别硬提）\n" + bg})
+        for blk in dyn_blocks:
+            msgs.append({"role": "system", "content": blk})
         if mood_text:
-            dyn_parts.append("【状态】" + clip(mood_text, 160))
-        if dyn_parts:
-            msgs.append({"role": "system", "content": "\n\n".join(dyn_parts)})
+            msgs.append({"role": "system", "content": "【状态】" + clip(mood_text, 160)})
         tail_parts: list[str] = [CLEAN_PACE_HINT]
         if self_check:
             tail_parts.append(SELF_CHECK_RULE)

@@ -1,8 +1,8 @@
 {
   "c01-weather-hit": {
-    "sha": "8f6d3704c99019dc7ace38e525f48542f3ef6567f3ba232ec137fa7c0587088f",
-    "n": 10,
-    "chars": 584,
+    "sha": "0168e272f37ddfcd49b61dadb1d5a027a701a220e23cc29ccd5d38df4a7cfdd4",
+    "n": 6,
+    "chars": 588,
     "blocks": [
       {
         "role": "system",
@@ -11,28 +11,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -46,8 +26,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -57,9 +37,9 @@
     ]
   },
   "c02-weather-cold": {
-    "sha": "c8e6dc5ef1d18d826c35075529251c4909d5ea7b171d86c2aab9e2f786e5853a",
-    "n": 10,
-    "chars": 581,
+    "sha": "972e3b0878fa9a344537e38d804d01190d496f5b19e826babc597341bc24c2fa",
+    "n": 6,
+    "chars": 585,
     "blocks": [
       {
         "role": "system",
@@ -68,28 +48,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -103,8 +63,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -114,9 +74,9 @@
     ]
   },
   "c03-weather-missing": {
-    "sha": "85c0bb1df3f4c232f85baed559df1074db3150c8ba338a3cd35eef6c965d4a4a",
-    "n": 10,
-    "chars": 564,
+    "sha": "aab94c567eef9903f9f9c6637c631da4d73edff0ac860e74928d366760a6c608",
+    "n": 6,
+    "chars": 568,
     "blocks": [
       {
         "role": "system",
@@ -125,28 +85,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -160,8 +100,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -171,9 +111,9 @@
     ]
   },
   "c04-weather-none": {
-    "sha": "17c2717acc4c8c27f0f5b3b3a43ef4253f530eec9c382c70bd69e5a4daf6ef79",
-    "n": 9,
-    "chars": 540,
+    "sha": "ffd431a2b000704e2e75d230821f84abe40e2cd7170e0affeada4fb25132f2dd",
+    "n": 5,
+    "chars": 544,
     "blocks": [
       {
         "role": "system",
@@ -182,28 +122,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -212,8 +132,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -223,9 +143,9 @@
     ]
   },
   "c05-search-hit": {
-    "sha": "296326ba894a3d05865f9e857b48ed69eb801d2890fb3c9c90c375356aa28d99",
-    "n": 10,
-    "chars": 607,
+    "sha": "6d524f7f8fff4a4110a25148aef57509520ffc0e0ee560120a313f42304d2bb0",
+    "n": 6,
+    "chars": 611,
     "blocks": [
       {
         "role": "system",
@@ -234,28 +154,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -269,8 +169,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -280,9 +180,9 @@
     ]
   },
   "c06-search-trend": {
-    "sha": "8b3a3bc4e211b25cbb0f1923af8ebd7828d165a2e36aa07e57754d41f0c81a40",
-    "n": 10,
-    "chars": 601,
+    "sha": "af5792d917d1bb98d9bc8b059394356d81bdc2be2b71647acd2e1109f77bc6a9",
+    "n": 6,
+    "chars": 605,
     "blocks": [
       {
         "role": "system",
@@ -291,28 +191,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -326,8 +206,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -337,9 +217,9 @@
     ]
   },
   "c07-search-miss": {
-    "sha": "95c977eac5d1d2035e452d3fe17ab1087642f836d681372cdfa6a9abdb1cc822",
-    "n": 9,
-    "chars": 550,
+    "sha": "c6535e784d2c59395f794d2e4dc79758d515f675c105c3ca434ac6f8b4986856",
+    "n": 5,
+    "chars": 554,
     "blocks": [
       {
         "role": "system",
@@ -348,28 +228,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -378,8 +238,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -389,9 +249,9 @@
     ]
   },
   "c08-search-error": {
-    "sha": "7ffc32176a4a03bd69d6b31c983ef4bf758f55ed893d5ac617e1b6f803ddd675",
-    "n": 9,
-    "chars": 558,
+    "sha": "626a05e1aa82ad9fab761656a3d4d2707d9fd125a89b746b0d4d1307b6edec96",
+    "n": 5,
+    "chars": 562,
     "blocks": [
       {
         "role": "system",
@@ -400,28 +260,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -430,8 +270,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -441,9 +281,9 @@
     ]
   },
   "c09-followup-done": {
-    "sha": "4800210b0e8abee881aa27b407d67dda81844201e6faff78343ae8c6300f086e",
-    "n": 12,
-    "chars": 649,
+    "sha": "696fb49a1a2fbaf192389090666caee5818f35ad9ebc03ae62f3ea0410daf61a",
+    "n": 8,
+    "chars": 653,
     "blocks": [
       {
         "role": "system",
@@ -452,38 +292,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "user",
-        "chars": 37,
-        "label": "[2026-11-15 20:0"
-      },
-      {
-        "role": "assistant",
-        "chars": 28,
-        "label": "[2026-11-15 20:0"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -497,45 +307,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
-      },
-      {
-        "role": "user",
-        "chars": 9,
-        "label": "下周三面试我搞定了"
-      }
-    ]
-  },
-  "c10-followup-confirm": {
-    "sha": "b518dc9633fad5b5d4e09378a3375fe2baec464d20252bf8e3f44e92de827250",
-    "n": 12,
-    "chars": 640,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
-        "label": "【怎么回】用平常聊天的口气，顺着"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -548,9 +321,26 @@
         "label": "[2026-11-15 20:0"
       },
       {
+        "role": "user",
+        "chars": 9,
+        "label": "下周三面试我搞定了"
+      }
+    ]
+  },
+  "c10-followup-confirm": {
+    "sha": "1edca72bf56ad46d94d3b8bd4b7bad852fd85c1b9eb0de76162351e2d533c612",
+    "n": 8,
+    "chars": 644,
+    "blocks": [
+      {
         "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 342,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
@@ -564,45 +354,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
-      },
-      {
-        "role": "user",
-        "chars": 10,
-        "label": "下周三面试好像结束了"
-      }
-    ]
-  },
-  "c11-followup-drop": {
-    "sha": "8b883236b8da5d080d9d45eec4985403eeb81b96de6135682cf0044633b6a0e0",
-    "n": 12,
-    "chars": 650,
-    "blocks": [
-      {
-        "role": "system",
-        "chars": 0,
-        "label": "(空)"
-      },
-      {
-        "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
-        "label": "【怎么回】用平常聊天的口气，顺着"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -615,9 +368,26 @@
         "label": "[2026-11-15 20:0"
       },
       {
+        "role": "user",
+        "chars": 10,
+        "label": "下周三面试好像结束了"
+      }
+    ]
+  },
+  "c11-followup-drop": {
+    "sha": "6f107dc08cb01c4bb489d62e8da1817d54f7796f6a053fb41f3c07bdcc64a551",
+    "n": 8,
+    "chars": 654,
+    "blocks": [
+      {
         "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
+        "chars": 0,
+        "label": "(空)"
+      },
+      {
+        "role": "system",
+        "chars": 342,
+        "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
         "role": "system",
@@ -631,8 +401,18 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
+      },
+      {
+        "role": "user",
+        "chars": 37,
+        "label": "[2026-11-15 20:0"
+      },
+      {
+        "role": "assistant",
+        "chars": 28,
+        "label": "[2026-11-15 20:0"
       },
       {
         "role": "user",
@@ -642,9 +422,9 @@
     ]
   },
   "c12-followup-none": {
-    "sha": "8410ea4954515f1724d22252b4077b0b73cd58f3284b711da16980c5d173e7c2",
-    "n": 9,
-    "chars": 538,
+    "sha": "5a5c992d3f374726b51351516165ac65bb7a14f8197533390e16d16c7bf74fd7",
+    "n": 5,
+    "chars": 542,
     "blocks": [
       {
         "role": "system",
@@ -653,28 +433,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -683,8 +443,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -694,9 +454,9 @@
     ]
   },
   "c13-style-short": {
-    "sha": "8410ea4954515f1724d22252b4077b0b73cd58f3284b711da16980c5d173e7c2",
-    "n": 9,
-    "chars": 538,
+    "sha": "5a5c992d3f374726b51351516165ac65bb7a14f8197533390e16d16c7bf74fd7",
+    "n": 5,
+    "chars": 542,
     "blocks": [
       {
         "role": "system",
@@ -705,28 +465,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -735,8 +475,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -746,9 +486,9 @@
     ]
   },
   "c14-style-tired": {
-    "sha": "700dfc003bd1867c0243195fdec95a3fb91fff2789c7d684c22154e662fac171",
-    "n": 9,
-    "chars": 541,
+    "sha": "4c783926d0146e4ef964492fdbf2674b05195f728c8858737f60d80fd73e8fe7",
+    "n": 5,
+    "chars": 545,
     "blocks": [
       {
         "role": "system",
@@ -757,28 +497,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -787,8 +507,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -798,9 +518,9 @@
     ]
   },
   "c15-reaction-emoji": {
-    "sha": "afe73dc07a369bf2c565510fdc39ab472b8b04d86690a87a396beeeaeec9b1bb",
-    "n": 9,
-    "chars": 541,
+    "sha": "a8b178e7c37df6fe5693e4dffec4e158c4bef7e36e313bf87765c39e270f2f4f",
+    "n": 5,
+    "chars": 545,
     "blocks": [
       {
         "role": "system",
@@ -809,28 +529,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -839,8 +539,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -850,9 +550,9 @@
     ]
   },
   "c16-caption": {
-    "sha": "0599346f3be0833f5c6cf0216b76ab9ac16f2041c24138f64000fcd3412608dc",
-    "n": 11,
-    "chars": 742,
+    "sha": "77629a4162a01b72ce40b98dc919ee6147f688a893a8250b7b96d5fb96072768",
+    "n": 7,
+    "chars": 746,
     "blocks": [
       {
         "role": "system",
@@ -861,28 +561,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -896,8 +576,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -912,9 +592,9 @@
     ]
   },
   "c17-caption-empty": {
-    "sha": "b0a1e3374e3b3957c0eb5452e88e0f6b949a68c681ac47517d34787b909042bd",
-    "n": 10,
-    "chars": 703,
+    "sha": "1c12d4cdc37a62b99b50391ad20c4f34ea7a6136bcd48f434152bd0755108e98",
+    "n": 6,
+    "chars": 707,
     "blocks": [
       {
         "role": "system",
@@ -923,28 +603,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -953,8 +613,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -969,9 +629,9 @@
     ]
   },
   "c18-image-emo": {
-    "sha": "2d4664e325022ced744a0bd5b1e24061cfd1315d4a82d1b761e0e2e583e5eafe",
-    "n": 11,
-    "chars": 744,
+    "sha": "0779099eb6c7b951ab41eb9f92c6541f6347bfc3c0d5e8b286154f4a3bd96563",
+    "n": 7,
+    "chars": 748,
     "blocks": [
       {
         "role": "system",
@@ -980,28 +640,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1015,8 +655,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -1031,9 +671,9 @@
     ]
   },
   "c19-image-arch": {
-    "sha": "9943dd7acc01df5526de43c56f39fcd85cf81cdf9afc0796bcdd7d1baffe7d7e",
-    "n": 11,
-    "chars": 744,
+    "sha": "ff7bac655449a637cc564b709a771a52f434b8cac24ebde336750ce150cd2ec9",
+    "n": 7,
+    "chars": 748,
     "blocks": [
       {
         "role": "system",
@@ -1042,28 +682,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1077,8 +697,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -1093,9 +713,9 @@
     ]
   },
   "c20-image-street": {
-    "sha": "c3ccc9461342f7446775388501a96c275d8e8392aea80b61e1a61cb89ee54697",
-    "n": 11,
-    "chars": 736,
+    "sha": "23f19f725317ef66caa3d281a06d182933e399757ec4e73a72e7721ab7168023",
+    "n": 7,
+    "chars": 740,
     "blocks": [
       {
         "role": "system",
@@ -1104,28 +724,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1139,8 +739,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -1155,9 +755,9 @@
     ]
   },
   "c21-image-ui": {
-    "sha": "4b10e519fae30c3cbf0a7ab2c1678ad12110f40af352015dd395b68a06a9dd36",
-    "n": 11,
-    "chars": 738,
+    "sha": "8e51dcbdcb454d5dc2241b7544591eb76cbd0c99814ebaedd3aa07d08e8971d7",
+    "n": 7,
+    "chars": 742,
     "blocks": [
       {
         "role": "system",
@@ -1166,28 +766,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1201,8 +781,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -1217,9 +797,9 @@
     ]
   },
   "c22-image-flow": {
-    "sha": "f43917e2fc0d1dda5c47f69b01542b2f82ca0fb8cc4dc21ed5aceccc36068b89",
-    "n": 11,
-    "chars": 737,
+    "sha": "fb1538d9557372267a96f67499b743c70f93690ecf7b8e8d61a1b6fa4c828efe",
+    "n": 7,
+    "chars": 741,
     "blocks": [
       {
         "role": "system",
@@ -1228,28 +808,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1263,8 +823,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -1279,9 +839,9 @@
     ]
   },
   "c23-image-cat": {
-    "sha": "b6a5227b1ad98d850e4848758b341901f814b9206d09db62a635b00fbb97cb4d",
-    "n": 11,
-    "chars": 737,
+    "sha": "3934d3b93ac392f911da73fec4f8a5e819f2457e385bbbe0818f3678a30641fc",
+    "n": 7,
+    "chars": 741,
     "blocks": [
       {
         "role": "system",
@@ -1290,28 +850,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1325,8 +865,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "system",
@@ -1341,9 +881,9 @@
     ]
   },
   "c24-relation": {
-    "sha": "59667c1fc3960640774178c7567b04a4c0892cee94b743397250eb404f798b97",
-    "n": 10,
-    "chars": 562,
+    "sha": "78390a69db372bb8076510b63d6301371874555b9ec938b798d05af093ae3b99",
+    "n": 6,
+    "chars": 566,
     "blocks": [
       {
         "role": "system",
@@ -1352,33 +892,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
@@ -1387,8 +902,13 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 68,
+        "label": "[此刻] 此刻：[你此刻的状态]"
+      },
+      {
+        "role": "system",
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1398,9 +918,9 @@
     ]
   },
   "c25-owner-false": {
-    "sha": "4082c802e0850f77612a7ce9ffa439127650a643a48d46a75d72009bddba59a7",
-    "n": 9,
-    "chars": 623,
+    "sha": "8b4e94017d570fd337681d7f08480b6195eacafcc387e0bd48f18d95f0700b86",
+    "n": 5,
+    "chars": 627,
     "blocks": [
       {
         "role": "system",
@@ -1409,28 +929,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1439,8 +939,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1450,9 +950,9 @@
     ]
   },
   "c26-memory-hit": {
-    "sha": "11bfcc7ea6dffd94910a8594866f7426b0c2b9c0a1c85ff82943a49c6b1adb34",
-    "n": 9,
-    "chars": 544,
+    "sha": "6913b790badb558de8b0fda60425ec0b711daccee619e6524dac5b46a1621d66",
+    "n": 5,
+    "chars": 548,
     "blocks": [
       {
         "role": "system",
@@ -1461,28 +961,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1491,8 +971,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1502,9 +982,9 @@
     ]
   },
   "c27-knowledge": {
-    "sha": "390d20ceb8475ff789397f7f3cf78c6d5db27c4bc3825e34f155d732a06a2aa8",
-    "n": 10,
-    "chars": 596,
+    "sha": "d48ccc17beed8a092167c084a496f53e233ec640bf3beb5ae179af33ecd1a861",
+    "n": 6,
+    "chars": 600,
     "blocks": [
       {
         "role": "system",
@@ -1513,28 +993,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1548,8 +1008,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1559,9 +1019,9 @@
     ]
   },
   "c28-knowledge-multi": {
-    "sha": "0df9c1296e4fd5371df21bed33469fbf8e728c623625efca553da8356cca7ba6",
-    "n": 10,
-    "chars": 595,
+    "sha": "e0ec31c64730d1661d3a9624e8e0419b1f4121855addab3528304c641bdff6b4",
+    "n": 6,
+    "chars": 599,
     "blocks": [
       {
         "role": "system",
@@ -1570,28 +1030,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1605,8 +1045,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1616,9 +1056,9 @@
     ]
   },
   "c29-profile": {
-    "sha": "c2f0d36d5915e3a384888afda144a129787989cf07aa211a7fa69c9747b4cfb0",
-    "n": 10,
-    "chars": 582,
+    "sha": "e4fcf7ae00f0454c7ba427c70d8819ec0b1b5de5f7cfe57da4fb5f7d6e5a0899",
+    "n": 6,
+    "chars": 586,
     "blocks": [
       {
         "role": "system",
@@ -1627,22 +1067,7 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1652,18 +1077,13 @@
       },
       {
         "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
-      },
-      {
-        "role": "system",
         "chars": 68,
         "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1673,9 +1093,9 @@
     ]
   },
   "c30-mood-low": {
-    "sha": "6baa38c65068128f514680e9c35a258a76fb334aac5bc64d3c34a3966daf9120",
-    "n": 9,
-    "chars": 538,
+    "sha": "15a8eda3ec2fde8451984da2951336ab117fa797ce83735959748dbaa5db1417",
+    "n": 5,
+    "chars": 542,
     "blocks": [
       {
         "role": "system",
@@ -1684,28 +1104,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1714,8 +1114,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1725,9 +1125,9 @@
     ]
   },
   "c31-mood-high": {
-    "sha": "d77a2e07811d1eb44db843a675c12ea379e8ed5a016093e76d60ada2192ed8da",
-    "n": 9,
-    "chars": 538,
+    "sha": "b20bde4420f1308806dc5195b2427262a91c1bbda20b1477743358b6feae2946",
+    "n": 5,
+    "chars": 542,
     "blocks": [
       {
         "role": "system",
@@ -1736,28 +1136,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1766,8 +1146,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1777,9 +1157,9 @@
     ]
   },
   "c32-empty": {
-    "sha": "4a84253d08c5c508bc0d301a2def5c3b27ca4fabe9ee659894258c21aefa1ff4",
-    "n": 9,
-    "chars": 536,
+    "sha": "a9f5d07462cb5b46eeafad152e2c464463ecb2a79a6255f5d4dea9f0d8866855",
+    "n": 5,
+    "chars": 540,
     "blocks": [
       {
         "role": "system",
@@ -1788,28 +1168,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1818,8 +1178,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1829,9 +1189,9 @@
     ]
   },
   "c33-long": {
-    "sha": "b816848d9761063b4c5b34243a0f8ac0f6575b6426d0b9e328c98fa96bfa567b",
-    "n": 9,
-    "chars": 616,
+    "sha": "0ce3bec3fb03990674eed72ba76a6560acf252b937c2a3059a6427663728adc6",
+    "n": 5,
+    "chars": 620,
     "blocks": [
       {
         "role": "system",
@@ -1840,28 +1200,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1870,8 +1210,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1881,9 +1221,9 @@
     ]
   },
   "c34-group": {
-    "sha": "6b30c76ca26ba12340f0f3a21b3dd1ba1d8779d85147425355bb84c85ec3a418",
-    "n": 9,
-    "chars": 623,
+    "sha": "9327492059f88370b55269f104b48ec41d9adfd358c72bb69dd8c67efd00dcd4",
+    "n": 5,
+    "chars": 627,
     "blocks": [
       {
         "role": "system",
@@ -1892,28 +1232,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1922,8 +1242,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1933,9 +1253,9 @@
     ]
   },
   "c35-chat-none": {
-    "sha": "60f5067b35cc7ff95b85b5a3a91b16632d32799830e70e8038e0d91a8eb5a227",
-    "n": 9,
-    "chars": 540,
+    "sha": "e9442b36c22df4b7efd78429d00eae9d25adddc5997b712a8965f52bbe8ad791",
+    "n": 5,
+    "chars": 544,
     "blocks": [
       {
         "role": "system",
@@ -1944,28 +1264,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -1974,8 +1274,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -1985,9 +1285,9 @@
     ]
   },
   "c36-caption-noimg": {
-    "sha": "01fadc64965c1eb3aadf279cf6eb0de8e606779415577012ba3da579cf1dbc73",
-    "n": 9,
-    "chars": 540,
+    "sha": "666c9c8120fba03348c47e9296854f578c3c7b0c6079317e967a3c2813ea4f19",
+    "n": 5,
+    "chars": 544,
     "blocks": [
       {
         "role": "system",
@@ -1996,28 +1296,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2026,8 +1306,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -2037,9 +1317,9 @@
     ]
   },
   "c37-just-said": {
-    "sha": "c844802bcf1313fe339454411b1d44121df8710ac3cb305ae582129008513d10",
-    "n": 10,
-    "chars": 574,
+    "sha": "3ed011a88a4052de284cc610f0217b7fe7ea1842269318f2d1baea192896355e",
+    "n": 6,
+    "chars": 578,
     "blocks": [
       {
         "role": "system",
@@ -2048,33 +1328,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "user",
-        "chars": 26,
-        "label": "[2026-11-15 20:0"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2083,8 +1338,13 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
+      },
+      {
+        "role": "user",
+        "chars": 26,
+        "label": "[2026-11-15 20:0"
       },
       {
         "role": "user",
@@ -2094,9 +1354,9 @@
     ]
   },
   "c38-common-sense": {
-    "sha": "ce2a3ff620eb0f69c7617d3e3998bb189d62a1d8a3349fba45dbdfe9af00134d",
-    "n": 9,
-    "chars": 543,
+    "sha": "e2e251ba0d73559e3a6c7fc061e85c1edce1587f1e571dba05902bbfb2a27721",
+    "n": 5,
+    "chars": 547,
     "blocks": [
       {
         "role": "system",
@@ -2105,28 +1365,8 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
-      },
-      {
-        "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
       },
       {
         "role": "system",
@@ -2135,8 +1375,8 @@
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
@@ -2146,9 +1386,9 @@
     ]
   },
   "c39-profile-known": {
-    "sha": "008963728281500adf4cc7015af17127847a7edfb6e5e249e528eef94a453f8c",
-    "n": 10,
-    "chars": 580,
+    "sha": "10bc0bd6d00f495512b9b33fe0d0d92963aabffd7824a67d1ad38fdc8a21fc1e",
+    "n": 6,
+    "chars": 584,
     "blocks": [
       {
         "role": "system",
@@ -2157,22 +1397,7 @@
       },
       {
         "role": "system",
-        "chars": 54,
-        "label": "会变的东西（价格、版本、谁发布了"
-      },
-      {
-        "role": "system",
-        "chars": 108,
-        "label": "（提醒：他的话、文件正文、网页正"
-      },
-      {
-        "role": "system",
-        "chars": 68,
-        "label": "（他问你以前说过什么，而你记不得"
-      },
-      {
-        "role": "system",
-        "chars": 114,
+        "chars": 342,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -2182,18 +1407,13 @@
       },
       {
         "role": "system",
-        "chars": 18,
-        "label": "【现在】[现在的相处] 刚才还在"
-      },
-      {
-        "role": "system",
         "chars": 68,
         "label": "[此刻] 此刻：[你此刻的状态]"
       },
       {
         "role": "system",
-        "chars": 106,
-        "label": "如果表情包确实能接住当下的玩笑或"
+        "chars": 130,
+        "label": "表达节奏由你定：想拆成两三条短消"
       },
       {
         "role": "user",
