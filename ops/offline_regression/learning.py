@@ -554,8 +554,7 @@ async def run(core, mem, wiki_mod):
           and not any("两个逗号" in m["content"] for m in _m_model))
     _m_img_model = prompt_fresh.build_messages({}, [], "看这个", images=["x"])
     _img_text = _m_img_model[-1]["content"][0]["text"]
-    check("model 图片提示不预判", "自己判断" in _img_text and "图在说什么" not in _img_text,
-          _img_text[-50:])
+    check("clean 布局卸载发图附加指导，直接传原话", _img_text == "看这个", _img_text[-50:])
 
     # ---- compact 注入：一个背景块 + 尾部锚点 ----
     _m_compact = prompt_fresh.build_messages(

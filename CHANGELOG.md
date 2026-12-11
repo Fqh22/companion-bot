@@ -8,6 +8,13 @@
 > 2026-11-16 收敛：156 条 → 20 条。被删的日常记录在提交 `abe8234` 之前的 git 历史里。
 > 文档总量的教训：流水账越详细，越没人读——它只需要在「想查某一批」时能被搜到。
 
+## 2026-12-11 · 提示词减负、主动消息去打卡化与智谱双模切换
+
+- **提示词卸载冗余约束**（`prompt.py` + 云端 `persona.json` / `corrections.md`）：`clean` 布局卸载发图附加长指导 `hint`，精简顶部系统规则为最小安全与能力自知；云端 `persona.json` 精简为三句纯身份感，清空 `corrections.md`（原版已备份）。
+- **主动生活共鸣去打卡化**（`proactive.py`）：按日期将生活共鸣最早触发小时随机分散至 11:00–20:30 之间，消除固定 `10:13` 打卡感。
+- **视觉模型自动路由 + 切换智谱底模**（`config.py` / `chat.py` / `chat_reply.py`）：新增 `llm.vision_model` 支持；云端主聊天切至智谱 `glm-4.7`（`openai_compatible`，`key_ref: zhipu`），带图/短视频轮自动路由至 `glm-4.6v`，`summary` / `search` / `asr` 保持原链路不动。
+- **验证**：云端暂存完整 CI 套件 35/35 通过 + `ops/test-context-overhaul.py` 21/21 通过；云端原子发布后 QQ 与飞书均在线。
+
 ## 2026-12-08 · 短视频感知、内核减法、生活共鸣主动陪伴与表达节奏放权
 
 - **短视频感知（1 · 基于现有 API + 本机 ffmpeg）**（`video.py` / `files.py` / `plugins/chat`）：新增 `[infra]` 模块 `app_core/video.py`，收到 QQ 短视频或视频文件（`.mp4/.mov/.webm` 等）时，自动用 `ffprobe` 读时长/分辨率、`ffmpeg` 均匀抽 3×2 高清关键帧分镜图，并抽前 28 秒音轨走现有 `asr.transcribe()` 转写人声，统一交给多模态主模型看图理解。

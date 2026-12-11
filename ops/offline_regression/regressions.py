@@ -48,8 +48,11 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
     sz_rot = _Img.open(BytesIO(out_rot)).size
     check("EXIF 旋转被纠正", sz_rot[0] < sz_rot[1], str(sz_rot))
 
-    # 带图的 prompt 要有转录提示
-    msgs_img = core.build_messages([], "这报错怎么改", images=[str(TMP / "nope.jpg")])
+    # legacy 布局保留带图转录/分享提示；clean 布局卸载附加指导，直传原话
+    from app_core import prompt as _prompt_img
+
+    msgs_img = _prompt_img.build_messages(
+        core.persona, [], "这报错怎么改", images=[str(TMP / "nope.jpg")], context_layout="legacy")
     text_part = msgs_img[-1]["content"][0]["text"] if isinstance(
         msgs_img[-1]["content"], list) else ""
     check("带图 prompt 有转录提示", "逐字转录" in text_part, text_part[-30:])
@@ -61,7 +64,8 @@ async def run(_P, core, fresh_mood, learn_store_mod, patch, prompt_fresh, wiki_m
     check("求助图拿不准先搜", "拿不准先搜" in text_part)
     check("求助图多图按组", "多图按组" in text_part and "别逐张点评" in text_part)
 
-    msgs_share = core.build_messages([], "哈哈", images=[str(TMP / "nope.jpg")])
+    msgs_share = _prompt_img.build_messages(
+        core.persona, [], "哈哈", images=[str(TMP / "nope.jpg")], context_layout="legacy")
     share_text = msgs_share[-1]["content"][0]["text"] if isinstance(
         msgs_share[-1]["content"], list) else ""
     check("分享图不按题目分析", "不是题目" in share_text and "别分析" in share_text,

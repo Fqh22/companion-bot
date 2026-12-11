@@ -169,6 +169,7 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
         validate_services(cfg.get("provider_routes") or {})
         self.api = route.api
         self.model = llm.get("model") or "deepseek-flash"
+        self.vision_model = str(llm.get("vision_model") or "").strip()
         self.strong_spec = strong_route(llm, route)
         self._strong_sticky: dict[str, int] = {}
         self.temperature = float(llm.get("temperature", 1.0))
@@ -458,7 +459,9 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
             # 视觉模型一慢（或 429 重试）就把回复时间全占掉，用户只等到「有点卡」。
             msg = await asyncio.wait_for(
                 self.complete_raw([{"role": "user", "content": content}],
-                                  None, max_tokens=140, thinking=False),
+                                  None, max_tokens=200,
+                                  model=(self.vision_model or None),
+                                  thinking=False),
                 timeout=8)
             visual = (msg.get("content") or "").strip()[:200]
             return "\n".join(part for part in (ocr_text, visual) if part)[:1000]

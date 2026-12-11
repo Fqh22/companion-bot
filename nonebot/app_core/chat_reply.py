@@ -177,33 +177,34 @@ class ReplyMixin:
                                      max_tokens=max_tokens, thinking=thinking)
 
     def _select_model_for_turn(self, turn) -> tuple[str | None, object | None, bool | None]:
-        """按轮次复杂度选择快/强模型；排错命中后保持 3 轮强档粘性，防止中途失忆。"""
+        """按轮次复杂度与多模态需求选择模型；带图轮优先走 vision_model（如配了纯文本主模型）。"""
         base_think = self._thinking_for(turn.user_text, turn.images)
+        has_images = bool(turn.images or getattr(turn, "recalled_image_paths", None))
+        vision_model = getattr(self, "vision_model", "") or ""
+        if has_images and vision_model:
+            return vision_model, None, base_think
         spec = getattr(self, "strong_spec", None)
         if not spec or not turn.owner:
             return None, None, base_think
         from app_core import correction, grounding
 
         own_words = grounding.direct_words(turn.store_text or turn.user_text)
-        has_fix_img = (bool(turn.images or getattr(turn, "recalled_image_paths", None))
-                       and prompt_mod.image_mode(turn.user_text) == "fix")
+        has_fix_img = has_images and prompt_mod.image_mode(turn.user_text) == "fix"
         is_corr = correction.looks_like_correction(own_words) or bool(re.search(
             r"为什么我可以|我不是已经|已经绑上|你说错了|不对吧|不是.{1,20}而是|明明", own_words))
         is_complex = (len(own_words) >= 45
                       or any(h in own_words for h in self._ANALYTIC_HINTS)
                       or bool(re.search(r"报错|无效|失败|风控|限制|区别|哪个好|绑不上|登不上|为什么", own_words)))
         sticky = getattr(self, "_strong_sticky", {})
-        has_images = bool(turn.images or getattr(turn, "recalled_image_paths", None))
         if has_fix_img or is_corr or is_complex:
             sticky[turn.session] = 3
         elif sticky.get(turn.session, 0) > 0:
             sticky[turn.session] -= 1
         else:
             return None, None, base_think
-        # deepseek-flash（V4.1）支持原生图片输入，deepseek-v4-pro 仅支持纯文本；
-        # 带图轮留在 flash 看原图（开思考），后续纯文字排错轮利用 sticky 自动切 v4-pro。
+        # 带图轮留在支持视觉的模型（vision_model 或主模型），纯文字排错轮切 strong。
         if has_images:
-            return None, None, (True if has_fix_img else base_think)
+            return (vision_model or None), None, (True if has_fix_img else base_think)
         strong_model, strong_route, strong_think = spec
         return strong_model, strong_route, (True if strong_think else base_think)
 

@@ -48,7 +48,16 @@ def _jitter_seconds(sent_today: int, day_key: str = "") -> int:
 
 RESONANCE_MIN_SENT_GAP = 36 * 3600  # 生活共鸣至少间隔 36 小时，绝不刷存在感
 RESONANCE_MIN_USER_GAP = 8 * 3600   # 距上次对话至少 8 小时才发生活共鸣
-RESONANCE_HOUR_START, RESONANCE_HOUR_END = 10, 22
+RESONANCE_HOUR_START, RESONANCE_HOUR_END = 11, 21
+
+
+def _resonance_start_hour(day_key: str) -> int:
+    """按日期把生活共鸣的最早触发小时分散到 11~19 点之间，避免每天固定 10:13 打卡。"""
+    import zlib
+
+    if not day_key:
+        return RESONANCE_HOUR_START
+    return RESONANCE_HOUR_START + (zlib.crc32(f"res:{day_key}".encode("utf-8")) % 9)
 
 
 def gate(hour: int, since_sent: float, since_user: float,
@@ -72,7 +81,8 @@ def gate(hour: int, since_sent: float, since_user: float,
         return False, "今日已满"
     if threads and since_user >= 3.5 * 3600 + jitter:
         return True, "他留的话头还悬着"
-    if (resonance and RESONANCE_HOUR_START <= hour < RESONANCE_HOUR_END
+    res_start = _resonance_start_hour(day_key)
+    if (resonance and res_start <= hour < RESONANCE_HOUR_END
             and since_sent >= RESONANCE_MIN_SENT_GAP
             and since_user >= RESONANCE_MIN_USER_GAP + jitter):
         return True, "轻量生活共鸣"

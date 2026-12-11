@@ -202,17 +202,19 @@ def test_video_proactive_and_pacing() -> None:
           vid_mod.format_duration(125) == "2分05秒" and vid_mod.format_duration(9) == "9秒")
     check("video.probe 不存在文件返回空 dict", vid_mod.probe(ROOT / "missing.mp4") == {})
 
-    # 3. 主动生活共鸣门控
+    # 3. 主动生活共鸣门控（按日期分散到 11~19 点后触发，告别固定 10:13 打卡）
+    hours = {pro_mod._resonance_start_hour(f"2026-12-{d:02d}") for d in range(1, 20)}
+    check("生活共鸣触发时段按日期分散（不固定整点打卡）", len(hours) >= 4, str(sorted(hours)))
     ok_res, why_res = pro_mod.gate(
-        14, since_sent=40 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
+        20, since_sent=40 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
         mood=None, rolls=[0.5, 0.5, 0.5], threads=0, day_key="2026-12-08", resonance=True,
     )
     check("无待办但有生活共鸣且满足冷却时允许开口", ok_res and why_res == "轻量生活共鸣", why_res)
     no_res_night, _ = pro_mod.gate(
-        22, since_sent=40 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
+        21, since_sent=40 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
         mood=None, rolls=[0.5, 0.5, 0.5], threads=0, day_key="2026-12-08", resonance=True,
     )
-    check("生活共鸣在 22 点后不打扰", not no_res_night)
+    check("生活共鸣在 21 点后不打扰", not no_res_night)
     no_res_cool, _ = pro_mod.gate(
         14, since_sent=20 * 3600, since_user=10 * 3600, sent_today=0, cap=1,
         mood=None, rolls=[0.5, 0.5, 0.5], threads=0, day_key="2026-12-08", resonance=True,

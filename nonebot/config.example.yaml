@@ -46,6 +46,8 @@ llm:
   api: https://api.deepseek.com/v1/chat/completions
   # 2026-11-12 A/B：chat 在判断/澄清上明显更稳（编数据两者一样）。
   model: deepseek-chat
+  # 可选视觉模型：主聊天模型不支持直接看图时（如 glm-4.7），带图/短视频轮自动切至此模型（如 glm-4.6v）；留空沿用主模型。
+  vision_model: ""
   temperature: 1.0
   # 推理模式下 max_tokens 由思考过程与正文共享，设 8192 只作防死循环兜底，绝不截断正常回复。
   max_tokens: 8192

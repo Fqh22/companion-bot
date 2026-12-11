@@ -65,6 +65,8 @@ DEFAULTS = {
         # 2026-11-12 A/B：chat 在判断/澄清/承认不知道上明显更稳；编数据两者一样。
         # deepseek-chat 的单价与 flash 同级（见 PRICES），代价是首字慢约 0.5–1 秒。
         "model": "deepseek-chat",
+        # 可选视觉模型：当主聊天模型为纯文本（如 glm-4.7）时，带图/视频分镜轮自动切至此模型（如 glm-4.6v）。
+        "vision_model": "",
         "temperature": 1.0,
         "max_tokens": 8192,
         # 单次回复最多几轮工具调用。每多一轮就多一次完整 LLM 调用（约 +1.5s）。
