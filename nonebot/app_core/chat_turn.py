@@ -50,6 +50,9 @@ from app_core.chat_turn_base import (  # noqa: F401  兼容老调用方
 _RECALL_TRIGGER_RE = re.compile(
     r"之前|上次|以前|那次|还记得|记不记得|提过|说过|前几天|上个月|去年|那时候"
 )
+_VOICE_PLACEHOLDER_RE = re.compile(
+    r"^[\s（(\[【]*(?:已发(?:送)?语音|语音已发(?:送)?|发了(?:一条)?语音)[\s）)\]】。.!！~]*$"
+)
 
 
 class ChatTurnMixin(CommitMixin):
@@ -853,6 +856,9 @@ class ChatTurnMixin(CommitMixin):
                     turn.streamed = False      # 重试是非流式，交回给 reply 发
                 except Exception as e:  # noqa: BLE001
                     log.warning("元叙述重试失败：%s", e)
+        if self.has_pending_voices(turn.session) and _VOICE_PLACEHOLDER_RE.match(turn.text or ""):
+            turn.text = ""
+            turn.buffer = ""
         if not turn.text and not turn.sent_parts and not self.has_pending_voices(turn.session):
             turn.text = random.choice(self.fallback_lines)
         # 这一轮到底费不费劲：查了几轮工具、答了多长。问一句答一句几乎不耗，

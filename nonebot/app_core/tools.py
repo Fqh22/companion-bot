@@ -234,7 +234,7 @@ async def _voice_send(core, args, images) -> str:
     ok = core.queue_voice(session or "_default", text[:300])
     if not ok:
         return "这一轮已经安排过一条语音了，其余内容直接用文字补充即可"
-    return "语音已安排发送（无需在文字里重复这段话；如无额外补充可直接结束回复）"
+    return "语音已安排发送。直接返回空内容结束本轮即可，不要输出“（语音已发）”或复述语音内容。"
 
 
 # 工具名 → 实现。新增时登记 schema、实现与权限策略，由模块加载自检。
