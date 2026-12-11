@@ -274,6 +274,14 @@ async def test_voice_send_tool() -> None:
     check("feishu_file_video", pf.get("video_key") == "fk_v2" and not pf.get("unsupported"),
           f"pf={pf}")
 
+    from app_core import video as video_mod
+    check("video_grid_short", video_mod.grid_for_duration(30)[:2] == (3, 2), "short grid")
+    check("video_grid_medium", video_mod.grid_for_duration(150)[:2] == (3, 3), "medium grid")
+    check("video_grid_long", video_mod.grid_for_duration(480)[:2] == (4, 3), "long grid")
+    ts = video_mod._sample_timestamps(300, 12)
+    check("video_sample_timestamps", len(ts) == 12 and ts[0] > 0 and ts[-1] < 300 and ts == sorted(ts),
+          f"ts={ts}")
+
 
 def main() -> int:
     asyncio.run(test_sticky_history_and_fold())
