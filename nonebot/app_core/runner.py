@@ -132,10 +132,14 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             stored = text
         msg = replace(inbound, text=prompt, store_text=stored, intent=decision,
                       event_ids=turn.meta.get("event_ids", ()))
+        if hasattr(core, "pop_pending_voices"):
+            core.pop_pending_voices(session)
         runner = TurnRunner(engine, channel, caps=caps, deadline=core.reply_deadline,
                             stall_seconds=getattr(core, "reply_stall_seconds", 30), timing=timing)
         out = await runner.run(msg)
         if timing.status == "superseded":
+            if hasattr(core, "pop_pending_voices"):
+                core.pop_pending_voices(session)
             return
         if getattr(out, "images_sent", None):
             try:
@@ -158,6 +162,20 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
                 on_delivery=lambda: timing.mark("first_sent"))
         elif decision.voice and channel.sent_text:
             asyncio.create_task(speak("".join(channel.sent_text), rewrite=rewrite))
+        else:
+            tool_voices = core.pop_pending_voices(session) if hasattr(core, "pop_pending_voices") else []
+            if tool_voices:
+                await deliver_voice_reply(
+                    buffered=tool_voices,
+                    synth=lambda seg: synthesize(seg, mood=core.mood.load(), rewrite=True),
+                    send_voice=lambda path, seg="": turn_journal.deliver(
+                        timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
+                    send_text=lambda part: turn_journal.deliver(
+                        timing.rid, "text", lambda: channel.send_text(session, part), text=part),
+                    record_delivery=lambda part, refs: core.record_delivery(
+                        session, part, references=refs, turn_id=timing.rid),
+                    mode="voice", tag=f"[{platform}]",
+                    on_delivery=lambda: timing.mark("first_sent"))
         if decision.draw:
             asyncio.create_task(draw(text if store_composed else raw))
     except asyncio.TimeoutError:

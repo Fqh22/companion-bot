@@ -238,12 +238,16 @@ class CommitMixin:
         except Exception:  # noqa: BLE001
             pass
         if not sent_text.strip():
-            # 2026-11-13 第 3062 条：日志有 out=20 字、也发送了 1 段，历史却是空。
-            # 这里把当时的流式状态打出来，下次复现就能定位是哪条分支把文本丢了。
-            log.warning("[chat] 回复文本为空，跳过写历史：streamed=%s parts=%d "
-                        "buffer=%d text=%d meta=%s", turn.streamed,
-                        len(turn.sent_parts), len(turn.buffer or ""),
-                        len(turn.text or ""), turn.meta_leak)
+            if hasattr(self, "has_pending_voices") and self.has_pending_voices(turn.session):
+                # 本轮由 voice_send 投递语音，deliver_voice_reply 会写回历史，不是空回复异常。
+                pass
+            else:
+                # 2026-11-13 第 3062 条：日志有 out=20 字、也发送了 1 段，历史却是空。
+                # 这里把当时的流式状态打出来，下次复现就能定位是哪条分支把文本丢了。
+                log.warning("[chat] 回复文本为空，跳过写历史：streamed=%s parts=%d "
+                            "buffer=%d text=%d meta=%s", turn.streamed,
+                            len(turn.sent_parts), len(turn.buffer or ""),
+                            len(turn.text or ""), turn.meta_leak)
         elif defer_history:
             # 通道层拿到每段的发送结果后写；这里不抢先入库。
             pass

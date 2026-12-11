@@ -227,12 +227,53 @@ def test_video_proactive_and_pacing() -> None:
           segs == ["第一句短接", "第二句补个吐槽", "第三句收尾"], str(segs))
 
 
+async def test_voice_send_tool() -> None:
+    from app_core import chat as chat_mod
+    from app_core import prompt as prompt_mod
+    from app_core import tool_loop, tool_policy, tools
+
+    names = {t["function"]["name"] for t in tools.TOOLS}
+    check("voice_send_registered", "voice_send" in names and "voice_send" in tools.HANDLERS,
+          f"missing in TOOLS/HANDLERS")
+    check("voice_send_policy",
+          "voice_send" in tool_policy.BUILTIN_POLICIES and "voice_send" in tool_policy.PUBLIC_TOOLS,
+          "policy/public mismatch")
+    check("voice_send_cap", tool_loop.PER_TURN_CAP.get("voice_send") == 1,
+          f"cap={tool_loop.PER_TURN_CAP}")
+    check("voice_send_guide", "voice_send" in prompt_mod.CAPABILITY_GUIDE,
+          "CAPABILITY_GUIDE missing voice_send")
+
+    class _VoiceCore:
+        def __init__(self):
+            self._pending_voices = {}
+
+        def private_session(self):
+            return "private:999"
+
+        queue_voice = chat_mod.ChatCore.queue_voice
+        has_pending_voices = chat_mod.ChatCore.has_pending_voices
+        pop_pending_voices = chat_mod.ChatCore.pop_pending_voices
+
+    vc = _VoiceCore()
+    r1 = await tools.execute(vc, "voice_send", {"text": "早呀，刚醒"}, session="feishu:private:ou_1")
+    check("voice_send_queued_for_session",
+          vc.has_pending_voices("feishu:private:ou_1") and not vc.has_pending_voices("private:999"),
+          f"r1={r1!r} q={vc._pending_voices}")
+    r2 = await tools.execute(vc, "voice_send", {"text": "第二条"}, session="feishu:private:ou_1")
+    check("voice_send_single_per_turn",
+          "已经安排" in r2 and vc.pop_pending_voices("feishu:private:ou_1") == ["早呀，刚醒"],
+          f"r2={r2!r}")
+    check("voice_send_popped_clean", not vc.has_pending_voices("feishu:private:ou_1"),
+          "queue not cleared after pop")
+
+
 def main() -> int:
     asyncio.run(test_sticky_history_and_fold())
     test_clean_prompt_layout()
     test_pull_recall_gate()
     test_tools_and_profile_defaults()
     test_video_proactive_and_pacing()
+    asyncio.run(test_voice_send_tool())
     if FAILS:
         print(f"FAIL ({len(FAILS)}): {', '.join(FAILS)}")
         return 1

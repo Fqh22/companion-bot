@@ -1,8 +1,8 @@
 {
   "c01-weather-hit": {
-    "sha": "06d312203a9df30c2a047cc3d9ba8aa46e205ca5c8cacd5025c38b6bec7b2dcd",
+    "sha": "79c9aa9cef5df5906c309c657c0024b06e3139da222817e253d112b27ac2f0de",
     "n": 6,
-    "chars": 635,
+    "chars": 677,
     "blocks": [
       {
         "role": "system",
@@ -11,7 +11,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -37,9 +37,9 @@
     ]
   },
   "c02-weather-cold": {
-    "sha": "5bdd33bf60823f2950887658222b281dedbb4f9f3ca407e410c3b23f7e586999",
+    "sha": "7f33b1ccf0d8536b756e0160f9b0ca178c07b84f88bacdb3a56a253647e31c72",
     "n": 6,
-    "chars": 632,
+    "chars": 674,
     "blocks": [
       {
         "role": "system",
@@ -48,7 +48,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -74,9 +74,9 @@
     ]
   },
   "c03-weather-missing": {
-    "sha": "d7015c673977c9a6f621b99163664844e95d1162e33a875ce71c904bd702e7e1",
+    "sha": "d5a67a6129285cb703aeb1898c12957768fdc7806d1e2034ffd8867f4e28a36d",
     "n": 6,
-    "chars": 615,
+    "chars": 657,
     "blocks": [
       {
         "role": "system",
@@ -85,7 +85,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -111,9 +111,9 @@
     ]
   },
   "c04-weather-none": {
-    "sha": "a9d70a8979c755ff18470abb2099147dbcb00e333387b5e16eff8687d6eb8458",
+    "sha": "e1530d8a7e8bd60ad9526de24f144951e983c5f37391b6ee5c45cfc805bb34b1",
     "n": 5,
-    "chars": 591,
+    "chars": 633,
     "blocks": [
       {
         "role": "system",
@@ -122,7 +122,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -143,9 +143,9 @@
     ]
   },
   "c05-search-hit": {
-    "sha": "7114756a386b3886e10d57be080e586093a61e4d828be671432df535a0c12295",
+    "sha": "c61a28f054f07064159ef6eb22f97343e99ccb73aff373aef2021424da17987e",
     "n": 6,
-    "chars": 658,
+    "chars": 700,
     "blocks": [
       {
         "role": "system",
@@ -154,7 +154,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -180,9 +180,9 @@
     ]
   },
   "c06-search-trend": {
-    "sha": "db6577b12eb4dd5f9de19ff035e5f5f6f9a8207bf121820a6bdf0042970ed98f",
+    "sha": "a65bd502492dd1306c100f9f3ad50ed03b4882041bca4f2551f1ecef74c08c88",
     "n": 6,
-    "chars": 652,
+    "chars": 694,
     "blocks": [
       {
         "role": "system",
@@ -191,7 +191,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -217,9 +217,9 @@
     ]
   },
   "c07-search-miss": {
-    "sha": "554564b76abad38ca1d60e887f4c67c048518f133bb6feae4d05d357a1f6a171",
+    "sha": "9048653996b3578dbac5651a2faf77275b4a400e7c1d410eaf3b62bbb2df8ba7",
     "n": 5,
-    "chars": 601,
+    "chars": 643,
     "blocks": [
       {
         "role": "system",
@@ -228,7 +228,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -249,9 +249,9 @@
     ]
   },
   "c08-search-error": {
-    "sha": "03961ac2994e714a1a3cf0a0995babec341a342765396f543676ee709f736e97",
+    "sha": "0584ed5dbeb802aca075f60a3e85bc6f96af948547722ea75505b7ee3fda4eeb",
     "n": 5,
-    "chars": 609,
+    "chars": 651,
     "blocks": [
       {
         "role": "system",
@@ -260,7 +260,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -281,9 +281,9 @@
     ]
   },
   "c09-followup-done": {
-    "sha": "89f28ecdcc860b784c7c174d5cc00f7ab39605ed9dd75884c2637142043bdee3",
+    "sha": "2e81b87a95264f36620656b0aafeb4889fba48c18c9bcdde06d0369a79c191e9",
     "n": 8,
-    "chars": 700,
+    "chars": 742,
     "blocks": [
       {
         "role": "system",
@@ -292,7 +292,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -328,9 +328,9 @@
     ]
   },
   "c10-followup-confirm": {
-    "sha": "e733c677f6ecf418e38cbe99e877ce4054d9e6323550324fa64c310300499132",
+    "sha": "74ed020b472dc92ba63ac4a7233f5bbe097566c502b6843f8be3a7dad23a403d",
     "n": 8,
-    "chars": 691,
+    "chars": 733,
     "blocks": [
       {
         "role": "system",
@@ -339,7 +339,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -375,9 +375,9 @@
     ]
   },
   "c11-followup-drop": {
-    "sha": "08a3db8b7ea26d54ea5a3adac75ab58686049a0948e2628b2af060462c4c8830",
+    "sha": "54b13893374f0cf1fcf7019e211191abe0369e4964106feba7824cacc22fcbbe",
     "n": 8,
-    "chars": 701,
+    "chars": 743,
     "blocks": [
       {
         "role": "system",
@@ -386,7 +386,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -422,9 +422,9 @@
     ]
   },
   "c12-followup-none": {
-    "sha": "259d37ad29eb079677e9291cd38057688ab557528bc7176e8aaf330bc5e201fe",
+    "sha": "83b9e0ee1482707cc88cb5f2a5370411bf8fb6f8ee1d6f7c38592a40c3afd3bb",
     "n": 5,
-    "chars": 589,
+    "chars": 631,
     "blocks": [
       {
         "role": "system",
@@ -433,7 +433,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -454,9 +454,9 @@
     ]
   },
   "c13-style-short": {
-    "sha": "259d37ad29eb079677e9291cd38057688ab557528bc7176e8aaf330bc5e201fe",
+    "sha": "83b9e0ee1482707cc88cb5f2a5370411bf8fb6f8ee1d6f7c38592a40c3afd3bb",
     "n": 5,
-    "chars": 589,
+    "chars": 631,
     "blocks": [
       {
         "role": "system",
@@ -465,7 +465,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -486,9 +486,9 @@
     ]
   },
   "c14-style-tired": {
-    "sha": "545772b5fa213f73782662644731032aa2c640899d9ba030b22d154174b7d03f",
+    "sha": "6fa514e11545939fbaab02f8ecfcaed52666838a6ce0e943b97fc9554af929bf",
     "n": 5,
-    "chars": 592,
+    "chars": 634,
     "blocks": [
       {
         "role": "system",
@@ -497,7 +497,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -518,9 +518,9 @@
     ]
   },
   "c15-reaction-emoji": {
-    "sha": "68aee1931596cb65663ca0f75f6c9d8dbbaa1b0c83ee86bf899c2f335ebe32c1",
+    "sha": "ffe8764da615afeb7c409cb38f51d78b0e3c99a4626de0095c0b2cd94214123e",
     "n": 5,
-    "chars": 592,
+    "chars": 634,
     "blocks": [
       {
         "role": "system",
@@ -529,7 +529,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -550,9 +550,9 @@
     ]
   },
   "c16-caption": {
-    "sha": "296d607e240c3133c09116fd7f88ff1e0cbbc0a30a769ec70ce3cf20776884d2",
+    "sha": "0cee5c25b304434f6bb6cd7c63709fb1c692ebee15a98111c90c957c8c0ec69c",
     "n": 7,
-    "chars": 793,
+    "chars": 835,
     "blocks": [
       {
         "role": "system",
@@ -561,7 +561,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -592,9 +592,9 @@
     ]
   },
   "c17-caption-empty": {
-    "sha": "1d2c68d29e6ff1becce59c0c234a5da90e6ed4a35b6a896833eb34a163dc879a",
+    "sha": "3e0c68da87661a4d6e06cb37dd2c462fa1ca18f05bdae78ee4ca890a09888901",
     "n": 6,
-    "chars": 754,
+    "chars": 796,
     "blocks": [
       {
         "role": "system",
@@ -603,7 +603,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -629,9 +629,9 @@
     ]
   },
   "c18-image-emo": {
-    "sha": "b9c794db747b689daf005e6d50dacf4b6068602ef13ee6c5f993845db6778eb1",
+    "sha": "86a117ec1b0fce5fa96382cc8d9424d04784dd77b477e629a89790b925715b16",
     "n": 7,
-    "chars": 795,
+    "chars": 837,
     "blocks": [
       {
         "role": "system",
@@ -640,7 +640,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -671,9 +671,9 @@
     ]
   },
   "c19-image-arch": {
-    "sha": "19962c4c960ad146e00e867e97a013680b4df5cfcae4b3d34a4be76d6baa4324",
+    "sha": "74289863ac29f07163087e98dee8216c0296b811c5e1104372ccd81b1260c082",
     "n": 7,
-    "chars": 795,
+    "chars": 837,
     "blocks": [
       {
         "role": "system",
@@ -682,7 +682,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -713,9 +713,9 @@
     ]
   },
   "c20-image-street": {
-    "sha": "efef5694a3d85b2d30400d303993cf13f40a6217dd03dea25f1c69f1355e3ccb",
+    "sha": "5fa3ae252908db5ea0cedddb2fc23a633b30922b8429544440215e8e4f0b7f89",
     "n": 7,
-    "chars": 787,
+    "chars": 829,
     "blocks": [
       {
         "role": "system",
@@ -724,7 +724,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -755,9 +755,9 @@
     ]
   },
   "c21-image-ui": {
-    "sha": "98e2f0db44f49efcba33e7509ffdf20b0a3aeb438e7e669b540fe28854cb4214",
+    "sha": "b3b30168b9721a5800d449d7995b2ef2fc2a4dfc2fdd93ab076316e8149e6019",
     "n": 7,
-    "chars": 789,
+    "chars": 831,
     "blocks": [
       {
         "role": "system",
@@ -766,7 +766,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -797,9 +797,9 @@
     ]
   },
   "c22-image-flow": {
-    "sha": "6beb9523ce3a68dabbbcf9a3638fdf3b3b94d77aefe838d51b7a48ebc244a7a0",
+    "sha": "b7bcc62c4b0348d9323f4bb21711c334f862f870485a03b10e00c17ce054767d",
     "n": 7,
-    "chars": 788,
+    "chars": 830,
     "blocks": [
       {
         "role": "system",
@@ -808,7 +808,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -839,9 +839,9 @@
     ]
   },
   "c23-image-cat": {
-    "sha": "b86069df1da25791b0ae0b9f0066540066c7629237cfd8b4be3ac7cc6f409946",
+    "sha": "3cdaa2ec25a9d25e4b89289da9b518a9cf8518f2242fd3e8adff14c419d8eb9e",
     "n": 7,
-    "chars": 788,
+    "chars": 830,
     "blocks": [
       {
         "role": "system",
@@ -850,7 +850,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -881,9 +881,9 @@
     ]
   },
   "c24-relation": {
-    "sha": "7de510593ffceb6f803181e2da9726d66c0cfb9075b15aa0e609e62b4e89c880",
+    "sha": "1c5ca079aa8dc46e630e3d49c8d0927806f0f511ef4766c6c2b2f747fe919d95",
     "n": 6,
-    "chars": 613,
+    "chars": 655,
     "blocks": [
       {
         "role": "system",
@@ -892,7 +892,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -918,9 +918,9 @@
     ]
   },
   "c25-owner-false": {
-    "sha": "8d8c5a457ac66311fe8ee1de39dab452b7c5f24bea1f2d49ae0dc667ca8038fa",
+    "sha": "b7e2406b4aaf313c548856ea0809b59943cb94b316d659970a62b358dd0c67d8",
     "n": 5,
-    "chars": 674,
+    "chars": 716,
     "blocks": [
       {
         "role": "system",
@@ -929,7 +929,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -950,9 +950,9 @@
     ]
   },
   "c26-memory-hit": {
-    "sha": "873c01da4a46ef83ed4fe67be53dd238ed28d1f69676cdfac66625234407a70d",
+    "sha": "f3db41766c67b9831900fe8b5206f35caf01216ad853a24a84fef59a5cf36691",
     "n": 5,
-    "chars": 595,
+    "chars": 637,
     "blocks": [
       {
         "role": "system",
@@ -961,7 +961,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -982,9 +982,9 @@
     ]
   },
   "c27-knowledge": {
-    "sha": "fd762fdeff839e6df93b08ecfd70ca7ac4741fc695e1e70cfc1c110b62d9919c",
+    "sha": "ac0795fb0ac85205ada3171cc9b3a744fd59a6021d7a4070a8122c1a52057958",
     "n": 6,
-    "chars": 647,
+    "chars": 689,
     "blocks": [
       {
         "role": "system",
@@ -993,7 +993,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1019,9 +1019,9 @@
     ]
   },
   "c28-knowledge-multi": {
-    "sha": "2fbcf513d072c34d61c22aa05be8af06d2565317aebd7d369c4fc375495c6ded",
+    "sha": "d115486f0f263b9e087f3eda2294139c9e93917e29a154833bd5eadb9290782e",
     "n": 6,
-    "chars": 646,
+    "chars": 688,
     "blocks": [
       {
         "role": "system",
@@ -1030,7 +1030,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1056,9 +1056,9 @@
     ]
   },
   "c29-profile": {
-    "sha": "b2cbde11730f554ce52a98ecc9e101339192531b5bed8d669a8abeecea7063fc",
+    "sha": "20cd1a41e03e3b3ee0663b6a3545d522754c9e17f49ad55b3c45fd8cfd9e0bf0",
     "n": 6,
-    "chars": 633,
+    "chars": 675,
     "blocks": [
       {
         "role": "system",
@@ -1067,7 +1067,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1093,9 +1093,9 @@
     ]
   },
   "c30-mood-low": {
-    "sha": "140b550a5a9cc4c21cad004d952c93aad4ae357e60f78bbbee409a7cd70dbc70",
+    "sha": "c819131d0b1cad78fee3e47838b7c657f1b117c46a547b91808ae50a869982a0",
     "n": 5,
-    "chars": 589,
+    "chars": 631,
     "blocks": [
       {
         "role": "system",
@@ -1104,7 +1104,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1125,9 +1125,9 @@
     ]
   },
   "c31-mood-high": {
-    "sha": "fbf937adf5cc072ad8d5ecca91767cd92f04a771d7a2219826429ee21697faf0",
+    "sha": "0765229fde55d99cf79ee1cb620dff03d3017feeb0864548cc96e6ee78233855",
     "n": 5,
-    "chars": 589,
+    "chars": 631,
     "blocks": [
       {
         "role": "system",
@@ -1136,7 +1136,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1157,9 +1157,9 @@
     ]
   },
   "c32-empty": {
-    "sha": "9bec710a1239068162074f716cb11b8e863aeeb145b90f8fc6434113c42495bb",
+    "sha": "763b632dee8d074dee02e50fb8afbc67d6c07a3c60c1154003412cb6b80b77a4",
     "n": 5,
-    "chars": 587,
+    "chars": 629,
     "blocks": [
       {
         "role": "system",
@@ -1168,7 +1168,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1189,9 +1189,9 @@
     ]
   },
   "c33-long": {
-    "sha": "c0b9ab8417254bd1243eae423bd8ae2f22a745c40dec9878ffbb564f4285fdd7",
+    "sha": "6471581b1655b58c21d35835d1f34e9a8dac6dd0d6d4a294d65eebfe871f7167",
     "n": 5,
-    "chars": 667,
+    "chars": 709,
     "blocks": [
       {
         "role": "system",
@@ -1200,7 +1200,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1221,9 +1221,9 @@
     ]
   },
   "c34-group": {
-    "sha": "5aede95a2cf9047f9b1ecfdbb7541ab67a3127243d18db5209542e4b5c1065bc",
+    "sha": "dc2355f34d4c24451439067621b9928127d4c9b6420ce99a8e037798f473ab48",
     "n": 5,
-    "chars": 674,
+    "chars": 716,
     "blocks": [
       {
         "role": "system",
@@ -1232,7 +1232,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1253,9 +1253,9 @@
     ]
   },
   "c35-chat-none": {
-    "sha": "a76b4c339c73e31fec88dcee3faec1ca985d1b8b296f6ad549584d7539b216f4",
+    "sha": "6f95e7300404e50a3f5e48ae71131639b203550183408f30a110a75754393c06",
     "n": 5,
-    "chars": 591,
+    "chars": 633,
     "blocks": [
       {
         "role": "system",
@@ -1264,7 +1264,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1285,9 +1285,9 @@
     ]
   },
   "c36-caption-noimg": {
-    "sha": "f71ba356006e2e48a86c77da3fc2cb1d7797e375d141c14eef859432c6c9ee46",
+    "sha": "542896aa7a5840bc44cce6daa9c1d3ea94003f1ae5fbb8d208c19d27df0169eb",
     "n": 5,
-    "chars": 591,
+    "chars": 633,
     "blocks": [
       {
         "role": "system",
@@ -1296,7 +1296,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1317,9 +1317,9 @@
     ]
   },
   "c37-just-said": {
-    "sha": "f9ae2d79810ce46e36ce2873b24b605dc2f278cc7210679afc1af33605f3e480",
+    "sha": "74bc3f36879ca7bb18a083ef17e8bc0dafdfadd020add48df221098d4c2a6cd1",
     "n": 6,
-    "chars": 625,
+    "chars": 667,
     "blocks": [
       {
         "role": "system",
@@ -1328,7 +1328,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1354,9 +1354,9 @@
     ]
   },
   "c38-common-sense": {
-    "sha": "8394ea2821f616f0d9d07831b5387d8783c1bf1fa5dc4d4f25120bb2e6841807",
+    "sha": "3ff21a40516c4333a8eac3d1ff4b990dddbb0d1364cf1d0f3f359858a1379be7",
     "n": 5,
-    "chars": 594,
+    "chars": 636,
     "blocks": [
       {
         "role": "system",
@@ -1365,7 +1365,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {
@@ -1386,9 +1386,9 @@
     ]
   },
   "c39-profile-known": {
-    "sha": "16bf91ae57f26d1488ff675afac542e17ba0b6717232929f30ddb298c3bbb930",
+    "sha": "fd6e3a774a88712fab3be40940734de735cdb886a37b272e919104283992c694",
     "n": 6,
-    "chars": 631,
+    "chars": 673,
     "blocks": [
       {
         "role": "system",
@@ -1397,7 +1397,7 @@
       },
       {
         "role": "system",
-        "chars": 454,
+        "chars": 496,
         "label": "【怎么回】用平常聊天的口气，顺着"
       },
       {

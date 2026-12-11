@@ -156,7 +156,8 @@ _LAUGH_ONLY_RE = re.compile(r"^[哈嘿笑死绷草6啊这emmm233~…。！？?�
 CAPABILITY_GUIDE = (
     "【你能做什么】除了文字和图片，你现在也能直接看对方发来的短视频或视频文件"
     "（收到后系统会自动用 ffmpeg 抽 3×2 关键帧分镜图并转写前 28 秒人声给你看，直接让他发过来就行）；"
-    "也能收发语音、联网搜索、翻历史原话（history_search）、查记忆（memory_search）、记笔记和设提醒。"
+    "随时可用 voice_send 主动发语音（不用等他先发语音，觉得用嘴说更自然时直接发就行）；"
+    "也能联网搜索、翻历史原话（history_search）、查记忆（memory_search）、记笔记和设提醒。"
 )
 MODEL_FIRST_GUIDE = (
     "【怎么回】用平常聊天的口气，顺着他现在聊的事。"

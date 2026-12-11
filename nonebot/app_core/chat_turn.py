@@ -33,7 +33,7 @@ from app_core.chat_turn_commit import CommitMixin
 TURN_DEPS = {
     "_affect_port", "_memory_port", "_recall_context", "_run_tools",
     "_select_model_for_turn", "_thinking_for", "build_messages", "caption_images",
-    "existing_message_ids", "first_token_budget", "get_digest", "history", "history_max_chars",
+    "existing_message_ids", "first_token_budget", "get_digest", "has_pending_voices", "history", "history_max_chars",
     "image_history", "interpret_intent", "history_evidence", "history_evidence_images",
     "last_user_ts", "max_tokens", "memory", "persist_inbound", "persona_for",
     "recalled_image", "resolve_reference_speaker", "save_image_references", "trailing_unanswered_images",
@@ -803,7 +803,7 @@ class ChatTurnMixin(CommitMixin):
                 thinking=turn.think, allow_tools=turn.owner, allow_web=allow_web,
                 show_tool_examples=show_tool_examples,
                 model=sel_model, route=sel_route)
-            if not turn.text:
+            if not turn.text and not self.has_pending_voices(turn.session):
                 # 重试也要守住白名单：漏传 allow_tools 会默认 True，
                 # 等于给外人一次「首次回复为空」的机会拿回全部工具（能读笔记和记忆）。
                 turn.text = await self._run_tools(
@@ -853,7 +853,7 @@ class ChatTurnMixin(CommitMixin):
                     turn.streamed = False      # 重试是非流式，交回给 reply 发
                 except Exception as e:  # noqa: BLE001
                     log.warning("元叙述重试失败：%s", e)
-        if not turn.text and not turn.sent_parts:
+        if not turn.text and not turn.sent_parts and not self.has_pending_voices(turn.session):
             turn.text = random.choice(self.fallback_lines)
         # 这一轮到底费不费劲：查了几轮工具、答了多长。问一句答一句几乎不耗，
         # 查三次资料再写长答案才该累——按条数扣钱会把这两件事算成一样。

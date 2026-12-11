@@ -343,6 +343,7 @@ class ReplyMixin:
         # 用户消息要到生成结束后才落库。发布脚本若只看聊天库，会把这一轮当成已结束。
         inflight.mark(session)
         inflight.note_inbound(session)
+        session_token = tools.ACTIVE_SESSION.set(session)
         try:
             turn = await self._turn_prepare(
                 session, user_text, images, store_text,
@@ -380,6 +381,7 @@ class ReplyMixin:
                 return tail, turn.ai_images
             return _plan(turn.text), turn.ai_images
         finally:
+            tools.ACTIVE_SESSION.reset(session_token)
             inflight.clear(session)
 
     def seg_max(self, m: dict) -> int:

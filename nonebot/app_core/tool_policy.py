@@ -28,6 +28,7 @@ BUILTIN_POLICIES = {
     "remind_list": _READ,
     "remind_cancel": _WRITE,
     "meme_send": ToolPolicy(read_only=False, public=True, irreversible=True),
+    "voice_send": ToolPolicy(read_only=True, public=True),
 }
 
 SIDE_EFFECT_TOOLS = frozenset(name for name, p in BUILTIN_POLICIES.items() if not p.read_only)

@@ -22,7 +22,7 @@ log = logging.getLogger("qqbot.tool_loop")
 
 # 只读工具可以在一轮里并发跑；写操作必须串行（同名文件别互相覆盖）。
 # 工具目录可提供自己的只读名单，默认使用内置策略。
-PER_TURN_CAP = {"meme_send": 1}
+PER_TURN_CAP = {"meme_send": 1, "voice_send": 1}
 
 # 并发时情绪事件可能同时落盘，串起来写（state.json 不是并发安全的）
 _mood_lock = asyncio.Lock()

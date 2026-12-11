@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 import logging
 
 from app_core import audit, diary, kb, learn, meme, remind, turn_journal, web, wiki
@@ -9,6 +10,7 @@ from app_core.round_timing import current
 from app_core.tool_policy import BUILTIN_POLICIES, PUBLIC_TOOLS, READ_ONLY_TOOLS
 
 log = logging.getLogger("qqbot.tools")
+ACTIVE_SESSION: ContextVar[str] = ContextVar("tools_active_session", default="")
 
 TOOLS = [
     {"type": "function", "function": {
@@ -98,6 +100,12 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "关键词或分类，比如 开心/技术/困"}},
             "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "voice_send",
+        "description": "直接发一条语音消息给对方。不需要等对方先发语音——你觉得这句话用嘴说比打字更自然、更有温度或更有感觉时（短句、闲聊、吐槽、安慰、晚安都可以），直接调它；含代码、链接或一堆数字时继续打字。每轮最多发一条，发完不用在文字里重复同一句话。",
+        "parameters": {"type": "object", "properties": {
+            "text": {"type": "string", "description": "要说出来的口语内容，自然流畅，不带 Markdown 和表情符号"}},
+            "required": ["text"]}}},
 ]
 
 
@@ -216,6 +224,19 @@ async def _meme_send(core, args, images) -> str:
     return "已发了一张表情包（没找到贴合的，按分类挑的，可能不太对味）"
 
 
+async def _voice_send(core, args, images) -> str:
+    text = " ".join(str(args.get("text") or "").split()).strip()
+    if not text:
+        return "语音内容不能为空"
+    session = ACTIVE_SESSION.get() or (core.private_session() if hasattr(core, "private_session") else "")
+    if not hasattr(core, "queue_voice"):
+        return "当前环境不支持主动发语音，请直接用文字回复"
+    ok = core.queue_voice(session or "_default", text[:300])
+    if not ok:
+        return "这一轮已经安排过一条语音了，其余内容直接用文字补充即可"
+    return "语音已安排发送（无需在文字里重复这段话；如无额外补充可直接结束回复）"
+
+
 # 工具名 → 实现。新增时登记 schema、实现与权限策略，由模块加载自检。
 HANDLERS = {
     "note_write": _note_write,
@@ -232,6 +253,7 @@ HANDLERS = {
     "remind_list": _remind_list,
     "remind_cancel": _remind_cancel,
     "meme_send": _meme_send,
+    "voice_send": _voice_send,
 }
 
 
@@ -328,6 +350,7 @@ async def execute(core, name: str, args: dict, images: list[str] | None = None,
         except Exception:  # noqa: BLE001
             pass
 
+    session_token = ACTIVE_SESSION.set(session) if session else None
     try:
         timing = current.get()
         if side and timing is not None and timing.journal:
@@ -348,6 +371,9 @@ async def execute(core, name: str, args: dict, images: list[str] | None = None,
         if is_timeout:
             return f"工具超时：{name}（换种说法或稍后再试）"
         return f"工具执行失败：{type(e).__name__}: {e}"
+    finally:
+        if session_token is not None:
+            ACTIVE_SESSION.reset(session_token)
     _log("done", str(out)[:200])
     # 返回截断：memory_read 这类可能返回几千字，直接撑满上下文。
     s = str(out if out is not None else "")

@@ -162,6 +162,7 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
         self.stranger_persona = load_stranger_persona()
         self.memory = Memory()
         self._summarizing: set[str] = set()
+        self._pending_voices: dict[str, list[str]] = {}
         cfg = config.load()
         llm = cfg["llm"]
         summ = cfg["summary"]
@@ -519,6 +520,22 @@ class ChatCore(HistoryMixin, SummaryMixin, ReplyMixin, ChatTurnMixin):
         self._sync_llm_db()
         return await self.llm.summarize(messages, max_tokens, temperature=temperature,
                                         json_mode=json_mode)
+
+    def queue_voice(self, session: str, text: str) -> bool:
+        """登记本轮模型主动发起的语音回复（每轮最多 1 条，防刷屏）。"""
+        q = self._pending_voices.setdefault(session, [])
+        if q:
+            return False
+        q.append(text)
+        return True
+
+    def has_pending_voices(self, session: str) -> bool:
+        """本轮是否有模型通过 voice_send 排队的待发语音。"""
+        return bool(self._pending_voices.get(session))
+
+    def pop_pending_voices(self, session: str) -> list[str]:
+        """取出并清空本轮待发送的模型主动语音列表。"""
+        return list(self._pending_voices.pop(session, ()))
 
     def memory_cleanup(self) -> dict:
         return self.memory.cleanup()
