@@ -62,13 +62,17 @@ def _post_text(obj: dict) -> tuple[str, list[str]]:
     return "\n".join(t for t in texts if t).strip(), images
 
 
+_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".flv"}
+
+
 def parse_content(message_type: str, content: str) -> dict:
-    """飞书 content(JSON 字符串) → {text, image_keys, audio_key, unsupported}。
+    """飞书 content(JSON 字符串) → {text, image_keys, audio_key, video_key, video_name, video_cover_key, unsupported}。
 
     - text: {"text": "..."}
     - image: {"image_key": "img_..."}
     - audio: {"file_key": "file_...", "duration": 1000}
-    - file: {"file_key": "...", "file_name": "..."}
+    - media: {"file_key": "file_...", "image_key": "img_...", "file_name": "..."}（视频消息）
+    - file: {"file_key": "...", "file_name": "..."}（视频后缀走视频链路，其余暂不支持）
     - post: 富文本（标题 + 段落 + 内嵌图片）
     其他类型原样返回 unsupported=message_type，由插件决定怎么回。
     """
@@ -78,20 +82,31 @@ def parse_content(message_type: str, content: str) -> dict:
         obj = {}
     if not isinstance(obj, dict):
         obj = {}
-    text, images, audio, unsupported = "", [], "", ""
+    text, images, audio, video, video_name, video_cover, unsupported = "", [], "", "", "", "", ""
     if message_type == "text":
         text = _RE_MENTION.sub("", str(obj.get("text") or "")).strip()
     elif message_type == "image":
         key = str(obj.get("image_key") or "")
         if key:
             images.append(key)
-    elif message_type in ("audio", "media"):
+    elif message_type == "audio":
         audio = str(obj.get("file_key") or "")
+    elif message_type == "media":
+        video = str(obj.get("file_key") or "")
+        video_name = str(obj.get("file_name") or "video.mp4")
+        video_cover = str(obj.get("image_key") or "")
     elif message_type == "post":
         text, images = _post_text(obj)
     elif message_type == "file":
-        unsupported = "file"
+        fname = str(obj.get("file_name") or "")
+        ext = "." + fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
+        if ext in _VIDEO_EXTS and obj.get("file_key"):
+            video = str(obj.get("file_key") or "")
+            video_name = fname or "video.mp4"
+        else:
+            unsupported = "file"
     else:
         unsupported = message_type
     return {"text": text, "image_keys": images, "audio_key": audio,
-            "unsupported": unsupported}
+            "video_key": video, "video_name": video_name,
+            "video_cover_key": video_cover, "unsupported": unsupported}

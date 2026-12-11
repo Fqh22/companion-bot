@@ -266,6 +266,14 @@ async def test_voice_send_tool() -> None:
     check("voice_send_popped_clean", not vc.has_pending_voices("feishu:private:ou_1"),
           "queue not cleared after pop")
 
+    from adapters.feishu import parse_content
+    pm = parse_content("media", '{"file_key":"fk_v1","image_key":"ik_c1","file_name":"clip.mp4"}')
+    check("feishu_media_video", pm.get("video_key") == "fk_v1" and not pm.get("audio_key"),
+          f"pm={pm}")
+    pf = parse_content("file", '{"file_key":"fk_v2","file_name":"demo.MOV"}')
+    check("feishu_file_video", pf.get("video_key") == "fk_v2" and not pf.get("unsupported"),
+          f"pf={pf}")
+
 
 def main() -> int:
     asyncio.run(test_sticky_history_and_fold())

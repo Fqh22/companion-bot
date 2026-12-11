@@ -35,6 +35,7 @@ from lark_oapi.api.im.v1 import (
 from nonebot import get_driver, logger
 
 from app_core import asr, config, paths, tts
+from app_core.files import inspect_video
 from app_core.inbound_turns import InboundTurns
 from app_core.turn import Turn
 from app_core.delivery import BUFFERED, Capability, DeliveryResult, Receipt
@@ -222,6 +223,19 @@ def _silk_to_opus(silk: Path) -> tuple[Path, int] | None:
     return tts.silk_to_opus(silk)
 
 
+def _save_video(message_id: str, file_key: str, file_name: str = "video.mp4") -> Path | None:
+    data = _download_resource(message_id, file_key, "file")
+    if not data:
+        return None
+    suffix = Path(file_name).suffix.lower() or ".mp4"
+    fd, name = tempfile.mkstemp(prefix="feishu-video-", suffix=suffix)
+    import os
+    os.close(fd)
+    raw = Path(name)
+    raw.write_bytes(data)
+    return raw
+
+
 def _audio_to_wav(message_id: str, file_key: str) -> Path | None:
     data = _download_resource(message_id, file_key, "file")
     if not data:
@@ -387,8 +401,33 @@ async def _handle(data) -> None:
 
         parsed = parse_content(msg.message_type, msg.content)
         text = str(parsed["text"] or "")
-        loaders = tuple(partial(_load_image, mid, key) for key in parsed["image_keys"])
+        loaders = list(partial(_load_image, mid, key) for key in parsed["image_keys"])
         voice_loader = partial(_load_voice, mid, parsed["audio_key"]) if parsed["audio_key"] else None
+        video_key = str(parsed.get("video_key") or "")
+        if video_key:
+            vpath = await asyncio.to_thread(
+                _save_video, mid, video_key, str(parsed.get("video_name") or "video.mp4"))
+            if vpath and vpath.is_file():
+                try:
+                    info = await inspect_video(vpath)
+                finally:
+                    vpath.unlink(missing_ok=True)
+                summary = str(info.get("summary") or "[发了视频]")
+                text = f"{text}\n{summary}".strip() if text else summary
+                board = info.get("image")
+                if board:
+                    async def _ready_board(p=str(board)):
+                        return p
+                    loaders.append(_ready_board)
+            elif parsed.get("video_cover_key"):
+                loaders.append(partial(_load_image, mid, str(parsed["video_cover_key"])))
+                text = f"{text}\n[发了视频，原视频未下载成功，仅看到封面图]".strip() if text else "[发了视频，原视频未下载成功，仅看到封面图]"
+            else:
+                await asyncio.to_thread(
+                    _send_message, msg.chat_id, "text",
+                    {"text": "视频没下下来，再发一次或者截几张关键帧给我？"})
+                return
+        loaders = tuple(loaders)
         if not text and not loaders and voice_loader is None:
             await asyncio.to_thread(
                 _send_message, msg.chat_id, "text",
@@ -398,7 +437,7 @@ async def _handle(data) -> None:
         # 主人消息的会话由 config 统一解析；映射同时记平台键，主动消息
         # 在共享会话和平台会话两种布局下都能找到 chat_id。
         session = config.owner_session() or f"feishu:{open_id}"
-        media = "语音" if voice_loader else "图片" if loaders else ""
+        media = "视频" if video_key else "语音" if voice_loader else "图片" if loaders else ""
         spec = None
         if media:
             spec = {
