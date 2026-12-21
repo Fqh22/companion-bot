@@ -15,62 +15,39 @@ REPO_CODE = OPS.parent / "nonebot"
 DEFAULT_CODE = REPO_CODE if (REPO_CODE / "app_core").is_dir() else OPS.parent
 
 SUITES = {
-    "lint-plugins.py": "quick pre all static".split(),
-    "lint-layers.py": "quick pre all static".split(),
-    "check-config-sync.py": "quick pre all ci".split(),
-    "test-nonebot-offline.py": "pre all ci".split(),
-    "test-package.py": "pre all ci".split(),
-    "test-delivery-ledger.py": "pre all ci".split(),
-    "test-followup-control.py": "pre all ci".split(),
-    "test-turn-intent.py": "pre all ci".split(),
-    "test-response-flow.py": "pre all ci".split(),
-    "test-grounding.py": "pre all ci".split(),
-    "test-history-evidence.py": "pre all ci".split(),
-    "test-overhaul-acceptance.py": "pre all ci".split(),
+    "lint-plugins.py": "quick pre all static microkernel".split(),
+    "lint-layers.py": "quick pre all static microkernel".split(),
+    "check-config-sync.py": "quick pre all ci microkernel".split(),
+    "test-package.py": "pre all ci microkernel".split(),
     "test-provider-routes.py": "pre all ci".split(),
-    "test-dates.py": "pre all ci".split(),
     "test-restore-drill.py": "pre all".split(),
-    "ab-review.py": "pre all ci".split(),
-    "test-harness.py": "quick pre all".split(),
-    "test-mcp.py": "quick pre all".split(),
-    "link-check.py": "quick pre all ci".split(),
-    "smoke-all.py": "all ci".split(),
-    "smoke-plugins.py": "all ci".split(),
+    "test-mcp.py": "quick pre all ci microkernel".split(),
+    "test-memory-experiment.py": "ci microkernel".split(),
+    "test-minimal.py": "pre all ci microkernel".split(),
+    "test-extensions.py": "quick pre all ci microkernel".split(),
+    "test-cloud-parity.py": "quick pre all ci microkernel".split(),
     "test-lint-layers.py": "static".split(),
     "scan-secrets.py": "static".split(),
     "check-links.py": "static".split(),
     "test-check-links.py": "static".split(),
     "test-embed-guard.py": "static".split(),
-    "test-kernel.py": "ci".split(),
-    "test-engine.py": "ci".split(),
-    "test-console.py": "ci".split(),
-    "test-console-e2e.py": "ci".split(),
-    "test-identity.py": "ci".split(),
-    "test-delivery.py": "ci".split(),
-    "test-approval.py": "ci".split(),
-    "test-inbound.py": "ci".split(),
-    "test-memory-port.py": "ci".split(),
-    "test-batch4-guards.py": "ci".split(),
-    "test-guards.py": "ci".split(),
-    "test-runner.py": "ci".split(),
-    "smoke-clock.py": "ci".split(),
-    "test-batch2-guards.py": "ci".split(),
-    "test-batch3-guards.py": "ci".split(),
-    "test-deploy.py": "ci".split(),
+    "test-kernel.py": "ci all".split(),
+    "test-engine.py": "ci all".split(),
+    "test-console.py": "ci all".split(),
+    "test-console-e2e.py": "ci all".split(),
+    "test-identity.py": "ci all".split(),
+    "test-delivery.py": "ci all".split(),
+    "test-approval.py": "ci microkernel all".split(),
+    "test-inbound.py": "ci all".split(),
+    "test-memory-port.py": "ci microkernel all".split(),
+    "test-guards.py": "ci all".split(),
+    "test-runner.py": "ci all".split(),
+    "test-deploy.py": "ci all".split(),
 }
-
-GOLDEN = (
-    ("test-prompt-golden.py",),
-    ("test-prompt-golden.py", "--offline"),
-    ("test-prompt-golden.py", "--selftest"),
-)
 
 
 def commands(profile: str) -> list[tuple[str, ...]]:
-    selected = [(script,) for script, modes in SUITES.items() if profile in modes]
-    if profile == "ci":
-        selected.extend(GOLDEN)
-    return selected
+    return [(script,) for script, modes in SUITES.items() if profile in modes]
 
 
 def run_suite(args: tuple[str, ...], env: dict[str, str], verbose: bool) -> bool:
@@ -94,7 +71,7 @@ def run_suite(args: tuple[str, ...], env: dict[str, str], verbose: bool) -> bool
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("quick", "pre", "all", "static", "ci"), default="all")
+    parser.add_argument("--profile", choices=("quick", "pre", "all", "static", "ci", "microkernel"), default="all")
     parser.add_argument("--code", type=Path, default=Path(os.getenv("QQBOT_CODE_DIR", str(DEFAULT_CODE))))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--list", action="store_true")

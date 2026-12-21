@@ -12,7 +12,8 @@ os.environ["QQBOT_ROOT"] = str(temp_root("provider-routes-"))
 bootstrap()
 
 import httpx
-from app_core import asr, config, llm, ocr, tts, web
+from app_core import config, llm, ocr, web
+from extensions.media import asr, tts
 from app_core.provider_routes import DEEPSEEK_CHAT, chat_routes, embedding_key_ref, service_route, validate_services
 
 

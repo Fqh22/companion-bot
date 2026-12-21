@@ -59,7 +59,7 @@ tar -C /opt/nonebot/data -cf - \
 # 不解引用会把「链接本身」打进备份，恢复出来是断链。
 # 清单与 ops/deploy.sh 的代码快照对齐。以前只打 app_core/plugins，漏了 adapters/：
 # QQ 和飞书插件都 from adapters 导入，恢复后通道起不来，演练只抽查两个文件时仍通过。
-for rel in app_core plugins adapters bot.py; do
+for rel in app_core plugins adapters extensions bot.py; do
     [ -e "/opt/nonebot/$rel" ] || die "代码包缺: $rel"
 done
 tar -C /opt/nonebot -h -cf - \
@@ -67,7 +67,7 @@ tar -C /opt/nonebot -h -cf - \
     --ignore-failed-read \
     bot.py .env config.yaml config.example.yaml requirements.txt README.md \
     .env.example .deployed_sha \
-    app_core plugins adapters companion_core personas \
+    app_core plugins adapters companion_core extensions personas \
     | tar -C "$STAGE/code" -xf - || die "tar code"
 cp /etc/systemd/system/nonebot.service "$STAGE/nonebot.service" 2>/dev/null || true
 # ops 下的入口脚本与运维 python 都进备份：云端有些 .py 只在机器上（export-*/probe-*），

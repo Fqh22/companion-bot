@@ -74,7 +74,8 @@ async def _start_application() -> None:
 
 
 driver.on_shutdown(application.stop)
-nonebot.load_plugins("plugins")
+nonebot.load_plugin("plugins.chat")
+nonebot.load_plugin("plugins.feishu")
 
 if __name__ == "__main__":
     nonebot.run()

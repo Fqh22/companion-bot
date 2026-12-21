@@ -88,7 +88,8 @@ async def run(core, msgs: list[dict], *,
     st.setdefault("rounds", 0)
     st.setdefault("tools", 0)
     images = images if images is not None else []
-    tools_arg = [t for t in tools_mod.TOOLS
+    catalog = tools_mod.all_tools() if hasattr(tools_mod, "all_tools") else tools_mod.TOOLS
+    tools_arg = [t for t in catalog
                  if (t.get("function") or {}).get("name") not in tools_banned]
     # 发给模型的名单不是执行许可。模型可以回一个清单外、但进程里已注册的工具
     # （外人轮次把 note_list / memory_read 禁掉之后仍可能被点名）。进队列前再核一次。
@@ -98,7 +99,7 @@ async def run(core, msgs: list[dict], *,
     }
     allowed.discard("")
     work = [dict(m) for m in msgs]
-    tool_names = {(t.get("function") or {}).get("name", "") for t in tools_mod.TOOLS}
+    tool_names = {(t.get("function") or {}).get("name", "") for t in catalog}
     done: dict[str, str] = {}
     started = time.perf_counter()
 
@@ -142,7 +143,8 @@ async def run(core, msgs: list[dict], *,
         # 否则后续请求可能 400。关闭思考时该字段为空，不用带。
         if msg.get("reasoning_content"):
             work[-1]["reasoning_content"] = msg["reasoning_content"]
-        read_only = getattr(tools_mod, "READ_ONLY_TOOLS", READ_ONLY_TOOLS)
+        read_only = (tools_mod.read_only_names() if hasattr(tools_mod, "read_only_names")
+                     else getattr(tools_mod, "READ_ONLY_TOOLS", READ_ONLY_TOOLS))
         results: list[str] = [""] * len(calls)
         pending: list[tuple[int, str, dict, str]] = []
         seen: set[str] = set()

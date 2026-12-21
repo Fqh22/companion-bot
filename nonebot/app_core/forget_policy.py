@@ -9,7 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
-from app_core import files, learn_store, paths, profile as profile_mod
+from app_core import files, paths
 from app_core.grounding import CAPTION_MARK, direct_words
 from app_core.kernel import db as _db
 
@@ -280,6 +280,7 @@ def is_suppressed(
     msg_ids: tuple[int, ...] | list[int] = (),
     text: str = "",
     db_path: Path | None = None,
+    purge_only: bool = False,
 ) -> bool:
     recs = records(db_path)
     if not recs:
@@ -287,6 +288,8 @@ def is_suppressed(
     mset = {int(x) for x in (msg_ids or ()) if str(x).isdigit() and int(x) > 0}
     norm_text = _norm(text) if text else ""
     for rec in recs:
+        if purge_only and rec["tier"] == "mute":
+            continue
         if doc_id and rec["doc_id"] and rec["doc_id"] == doc_id:
             return True
         if (mset and rec["msg_ids"] and (mset & set(rec["msg_ids"]))
@@ -299,55 +302,6 @@ def is_suppressed(
         if norm_text and rec["hashes"] and _matches_hashes(text, set(rec["hashes"])):
             return True
     return False
-
-
-def _clean_profile_and_corrections(msg_ids: set[int], hashes: set[str], mute_term: str = "") -> None:
-    p_path = learn_store.profile_path()
-    if p_path.exists():
-        fields = profile_mod.load(p_path)
-        conf = profile_mod.load_conf(p_path)
-        seen = profile_mod.load_seen(p_path)
-        prev = profile_mod.load_previous(p_path)
-        sources = profile_mod.load_source_ids(p_path)
-        removed: list[str] = []
-        for k, val in list(fields.items()):
-            sid = int(sources.get(k) or 0)
-            mt_hit = bool(mute_term and _norm(mute_term) and _norm(mute_term) in _norm(val))
-            if (sid and sid in msg_ids) or _matches_hashes(val, hashes) or mt_hit:
-                removed.append(k)
-                fields.pop(k, None)
-                conf.pop(k, None)
-                seen.pop(k, None)
-                prev.pop(k, None)
-                sources.pop(k, None)
-                learn_store.record_provenance(
-                    "profile", k, "", status="retracted", source_msg_id=sid,
-                )
-        if removed:
-            extra = {"updated_at": time.time()}
-            if sources:
-                extra["source_msg_ids"] = sources
-            profile_mod.save(p_path, fields, conf, seen, prev, extra=extra)
-            learn_store.PROFILE.write_text(profile_mod.render_md(fields), encoding="utf-8")
-
-    c_path = learn_store.CORRECTIONS
-    if c_path.exists():
-        existing = learn_store.read_list(c_path)
-        kept = []
-        for item in existing:
-            mt_hit = bool(mute_term and _norm(mute_term) and _norm(mute_term) in _norm(item))
-            if _matches_hashes(item, hashes) or mt_hit:
-                learn_store.record_provenance("behavior_correction", "corrections", "", status="retracted")
-                continue
-            kept.append(item)
-        if len(kept) != len(existing):
-            learn_store.write_list(c_path, "他纠正过我的", kept)
-            learn_store._CORR_CACHE.clear()
-    provenance_ids = {str(mid) for mid in msg_ids}
-    learn_store.redact_provenance(
-        lambda row: str(row.get("source_msg_id", "")) in provenance_ids
-        or any(_matches_hashes(str(row.get(field) or ""), hashes)
-               for field in ("key", "value", "quote", "supersedes")))
 
 
 def _scrub_digest_text(digest: str, hashes: set[str], mute_term: str = "") -> str:
@@ -367,128 +321,6 @@ def _scrub_digest_text(digest: str, hashes: set[str], mute_term: str = "") -> st
             continue
         out.append(seg + sep)
     return "".join(out).strip()
-
-
-def _clean_chat_derivatives(
-    chat_db: Path,
-    *,
-    doc_id: str = "",
-    msg_ids: set[int] | None = None,
-    hashes: set[str] | None = None,
-    mute_term: str = "",
-) -> None:
-    if not chat_db.exists():
-        return
-    mset = set(msg_ids or ())
-    hset = set(hashes or ())
-    conn = _db.connect(chat_db, timeout=15.0)
-    try:
-        source_sessions = {}
-        for mid in mset:
-            source = conn.execute("SELECT session FROM messages WHERE id=?", (mid,)).fetchone()
-            if source:
-                source_sessions.setdefault(source[0], set()).add(mid)
-        has_fu = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='followups'"
-        ).fetchone()
-        if has_fu:
-            rows = conn.execute("SELECT id, text, ref_id, source_msg_id FROM followups").fetchall()
-            drop_fu = []
-            for fid, ftext, ref_id, smid in rows:
-                mt_hit = bool(mute_term and _norm(mute_term) and _norm(mute_term) in _norm(ftext or ""))
-                if ((doc_id and ref_id == doc_id)
-                        or (smid and int(smid) in mset)
-                        or _matches_hashes(ftext or "", hset)
-                        or mt_hit):
-                    drop_fu.append((int(fid),))
-            if drop_fu:
-                with conn:
-                    conn.executemany("DELETE FROM followups WHERE id=?", drop_fu)
-
-        has_sd = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='summary_derivations'"
-        ).fetchone()
-        if has_sd:
-            srows = conn.execute(
-                "SELECT session, lo, hi, step, item_key, payload FROM summary_derivations"
-            ).fetchall()
-            drop_sd = []
-            for ses, lo, hi, step, ikey, payload in srows:
-                hit_doc = bool(doc_id and doc_id in (payload or ""))
-                hit_msg = any(int(lo) < mid <= int(hi) for mid in source_sessions.get(ses, ()))
-                hit_hash = _matches_hashes(payload or "", hset)
-                if hit_doc or hit_msg or hit_hash:
-                    drop_sd.append((ses, lo, hi, step, ikey))
-            if drop_sd:
-                with conn:
-                    conn.executemany(
-                        "DELETE FROM summary_derivations "
-                        "WHERE session=? AND lo=? AND hi=? AND step=? AND item_key=?",
-                        drop_sd,
-                    )
-
-        has_dg = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_digest'"
-        ).fetchone()
-        if has_dg and (hset or mute_term or mset):
-            drows = conn.execute("SELECT session, digest, last_id FROM session_digest").fetchall()
-            for ses, dtext, last_id in drows:
-                cleaned = _scrub_digest_text(dtext or "", hset, mute_term)
-                if (any(mid <= int(last_id or 0) for mid in source_sessions.get(ses, ()))
-                        and cleaned == (dtext or "")):
-                    # 若被删原话在纪要水位之内但字面被完全意译，用剩余未屏蔽的用户消息重拼简明纪要
-                    rem = conn.execute(
-                        "SELECT id, content FROM messages WHERE session=? AND role='user' "
-                        "AND id<=? ORDER BY id DESC LIMIT 12",
-                        (ses, int(last_id or 0)),
-                    ).fetchall()
-                    kept_lines = [
-                        direct_words(c)[:60] for mid, c in reversed(rem)
-                        if int(mid) not in mset and not is_suppressed(msg_ids=(int(mid),), text=c, db_path=chat_db)
-                    ]
-                    cleaned = "；".join(x for x in kept_lines if x)[:600]
-                if cleaned != (dtext or ""):
-                    with conn:
-                        if cleaned:
-                            conn.execute(
-                                "UPDATE session_digest SET digest=?, updated_ts=? WHERE session=?",
-                                (cleaned, time.time(), ses),
-                            )
-                        else:
-                            conn.execute("DELETE FROM session_digest WHERE session=?", (ses,))
-    finally:
-        conn.close()
-
-
-def _delete_memory_docs_matching(mem, *, doc_ids: set[str], msg_ids: set[int], hashes: set[str]) -> int:
-    if mem is None:
-        return 0
-    target_docs = set(doc_ids)
-    try:
-        conn = mem._conn()
-        try:
-            rows = conn.execute("SELECT doc_id, text, metadata FROM documents").fetchall()
-        finally:
-            conn.close()
-    except Exception:  # noqa: BLE001
-        rows = []
-    for did, text, meta in rows:
-        if did in target_docs:
-            continue
-        try:
-            m = json.loads(meta or "{}")
-        except Exception:  # noqa: BLE001
-            m = {}
-        sids = {int(x) for x in (m.get("source_msg_ids") or ()) if str(x).isdigit()}
-        if (sids and (sids & msg_ids)) or _matches_hashes(text or "", hashes):
-            target_docs.add(str(did))
-    deleted = 0
-    for did in target_docs:
-        if mem.delete(did):
-            deleted += 1
-    if deleted:
-        mem._mat = None
-    return deleted
 
 
 def _delete_raw_messages(chat_db: Path, msg_ids: set[int], hashes: set[str]) -> int:
@@ -551,7 +383,7 @@ def _delete_raw_messages(chat_db: Path, msg_ids: set[int], hashes: set[str]) -> 
     finally:
         conn.close()
 
-    raw_dir = learn_store.RAW
+    raw_dir = paths.LEARN / "raw"
     if raw_dir.is_dir() and (hashes or msg_ids):
         for rf in raw_dir.glob("*"):
             if not rf.is_file():
@@ -597,35 +429,13 @@ async def suppress(core, term: str, *, doc_id: str = "", msg_ids: list[int] | tu
         "created_at": time.time(),
     }
     _save_record(rec)
+    if hasattr(core, "extensions"):
+        await core.extensions.emit("forgotten", rec)
     return {"ok": True, "tier": "mute", "id": rec["id"]}
 
 
-async def purge_derived(core, doc_id: str) -> dict:
-    """第二级遗忘：删除派生记忆、向量、关联跟进、补偿作业、画像与纪要残留，并落防复活墓碑。"""
-    mem = getattr(core, "memory", None)
-    if mem is None:
-        return {"ok": False, "reason": "no_memory"}
-    if not hasattr(mem, "_conn"):
-        ok = bool(mem.delete(doc_id))
-        return {"ok": ok, "tier": "derived", "deleted_docs": 1 if ok else 0}
-    text = ""
-    sids: list[int] = []
-    conn = mem._conn()
-    try:
-        row = conn.execute("SELECT text, metadata FROM documents WHERE doc_id=?", (doc_id,)).fetchone()
-    finally:
-        conn.close()
-    if not row:
-        mem.delete(doc_id)
-        return {"ok": False, "reason": "not_found"}
-    text = str(row[0] or "")
-    try:
-        meta = json.loads(row[1] or "{}")
-    except Exception:  # noqa: BLE001
-        meta = {}
-    sids = [int(x) for x in (meta.get("source_msg_ids") or ()) if str(x).isdigit()]
-    extra_facts = [str(x) for x in (meta.get("key_facts") or ()) if x]
-    hashes = clause_hashes(text, extra_texts=extra_facts)
+async def forget_document(core, doc_id, sids, hashes):
+    """Persist the tombstone before asking active providers to scrub derived data."""
     rec = {
         "id": "fg-" + uuid.uuid4().hex[:10],
         "tier": "derived",
@@ -636,16 +446,13 @@ async def purge_derived(core, doc_id: str) -> dict:
         "created_at": time.time(),
     }
     _save_record(rec)
-    deleted_docs = _delete_memory_docs_matching(
-        mem, doc_ids={doc_id}, msg_ids=set(sids), hashes=set(hashes),
-    )
-    _clean_chat_derivatives(_chat_db(), doc_id=doc_id, msg_ids=set(sids), hashes=set(hashes))
-    _clean_profile_and_corrections(set(sids), set(hashes))
-    return {"ok": deleted_docs > 0, "tier": "derived", "id": rec["id"], "deleted_docs": deleted_docs}
+    if hasattr(core, "extensions"):
+        await core.extensions.emit("forgotten", rec)
+    return rec
 
 
 async def purge_raw(core, msg_id: int) -> dict:
-    """第三级遗忘：删除原话消息、图片附件、派生记忆、纪要与日志残留；墓碑仅存哈希不留明文。"""
+    """第三级遗忘：删除原话消息与关联图片附件；墓碑仅存哈希不留明文。"""
     mid = int(msg_id or 0)
     if mid <= 0:
         return {"ok": False, "reason": "invalid_id"}
@@ -671,14 +478,10 @@ async def purge_raw(core, msg_id: int) -> dict:
         "created_at": time.time(),
     }
     _save_record(rec)
-    mem = getattr(core, "memory", None)
-    deleted_docs = _delete_memory_docs_matching(
-        mem, doc_ids=set(), msg_ids={mid}, hashes=set(hashes),
-    )
-    _clean_chat_derivatives(chat_db, msg_ids={mid}, hashes=set(hashes))
+    if hasattr(core, "extensions"):
+        await core.extensions.emit("forgotten", rec)
     _delete_raw_messages(chat_db, {mid}, set(hashes))
-    _clean_profile_and_corrections({mid}, set(hashes))
-    return {"ok": True, "tier": "raw", "id": rec["id"], "deleted_docs": deleted_docs}
+    return {"ok": True, "tier": "raw", "id": rec["id"]}
 
 
 def reconcile_sync(core=None, *, chat_db: Path | None = None, file_path: Path | None = None) -> int:
@@ -776,10 +579,6 @@ def reconcile_sync(core=None, *, chat_db: Path | None = None, file_path: Path | 
     if reused_raw_ids - raw_msgs:
         log.warning("遗忘恢复：保留 %d 条编号相同但身份不匹配的消息", len(reused_raw_ids - raw_msgs))
 
-    if derived_docs or derived_msgs or derived_hashes:
-        _delete_memory_docs_matching(mem, doc_ids=derived_docs, msg_ids=derived_msgs, hashes=derived_hashes)
-        _clean_chat_derivatives(cdb, msg_ids=derived_msgs, hashes=derived_hashes)
-        _clean_profile_and_corrections(derived_msgs, derived_hashes)
     if raw_msgs:
         _delete_raw_messages(cdb, raw_msgs, raw_hashes)
     return len(merged)

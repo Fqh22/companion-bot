@@ -109,6 +109,13 @@ def record(action: str, *, target: str = "", actor: str = "model",
     log_path = Path(path) if path else AUDIT_LOG
     with _LOG_LOCK:
         prev = _last_row(log_path)
+        irreversible = action in IRREVERSIBLE
+        if not irreversible:
+            try:
+                from app_core import extensions as ext_mod
+                irreversible = action in ext_mod.manager.irreversible_tools()
+            except Exception:  # noqa: BLE001
+                irreversible = False
         rec = {
             "ts": time.time(),
             "request_id": request_id or uuid.uuid4().hex[:12],
@@ -120,7 +127,7 @@ def record(action: str, *, target: str = "", actor: str = "model",
             "after": str(after)[:200],
             "note": str(note)[:120],
             "session": str(session)[:60],
-            "revertible": action not in IRREVERSIBLE,
+            "revertible": not irreversible,
             "prev_hash": _line_hash(prev) if prev else "",
         }
         try:
@@ -150,15 +157,30 @@ class ApprovalPolicyError(RuntimeError):
     """审批策略读不到。不能当成「已关闭」，否则写操作会绕过授权门。"""
 
 
-def requires_approval(name: str, cfg: dict | None = None) -> bool:
-    """默认 False：不改现有行为。开启后只有写类工具需要授权。
+def requires_approval(name: str, cfg: dict | None = None, *, extension_tool=None) -> bool:
+    """默认 False：不改现有行为。开启后内置与扩展写类工具需要授权。
 
     「明确关闭」和「读不到策略」不是一回事。配置损坏或读取抛错时抛
     ApprovalPolicyError，调用方必须暂停受控写操作，不能按关闭处理。
     调用方自己传入 cfg 时，以这份为准（测试和重放）。
     """
-    if name not in SIDE_EFFECT_TOOLS:
+    is_side = name in SIDE_EFFECT_TOOLS
+    ext_tool = None
+    try:
+        from app_core import extensions as ext_mod
+        cand = extension_tool if extension_tool is not None else ext_mod.manager.get_tool(name)
+        if cand is not None and not cand.policy.read_only:
+            ext_tool = cand
+            is_side = True
+    except Exception:  # noqa: BLE001
+        ext_tool = None
+    if not is_side:
         return False
+    if ext_tool is not None:
+        if ext_tool.require_approval is False:
+            return False
+        if ext_tool.require_approval is True:
+            return True
     if cfg is None:
         from app_core import config
         try:

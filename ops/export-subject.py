@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 from datetime import datetime
@@ -92,10 +93,12 @@ def _line(obj) -> bytes:
 
 def default_sources() -> dict[str, Path]:
     """生产路径；测试时用 `collect()` 注入临时目录。"""
-    data = Path("/opt/nonebot/data")
-    qdata = Path("/opt/qqbot-data")
+    root = Path(os.environ.get("QQBOT_ROOT") or "/opt")
+    data = root / "nonebot" / "data"
+    qdata = root / "qqbot-data"
     learn = qdata / "workspace" / "learn"
     return {
+        "extensions": data / "extensions",
         "persona": data / "persona.json",
         "mem_db": qdata / "livingmemory.db",
         "chat_db": data / "chat.db",
@@ -229,6 +232,30 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
     parts["followups.json"] = _dumps(follows)
     parts["forgotten.json"] = _dumps(forgotten)
 
+    ext_root = sources.get("extensions")
+    if ext_root is not None and ext_root.is_dir():
+        snapshots = {}
+        for name, patterns in {"core_memory": ("*.md", "snapshots/*.md"),
+                               "md_memory": ("notes/*.md",)}.items():
+            root = ext_root / name
+            if not root.is_dir():
+                continue
+            try:
+                if root.resolve() != ext_root.parent.resolve() / "extensions" / name:
+                    raise ValueError("linked extension root")
+                files = {}
+                for pattern in patterns:
+                    for path in sorted(root.glob(pattern)):
+                        if path.resolve() != root.resolve() / path.relative_to(root) or path.is_symlink():
+                            raise ValueError("linked state")
+                        files[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
+                snapshots[name] = {"version": 1, "files": files}
+                source_state[name] = "ok"
+            except (OSError, ValueError) as exc:
+                source_state[name] = "failed"
+                errors.append(f"{name}: {type(exc).__name__}")
+        if snapshots:
+            parts["extensions.json"] = _dumps(snapshots)
     parts["README.md"] = README.format(version=FORMAT_VERSION).encode("utf-8")
 
     manifest = {

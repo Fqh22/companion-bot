@@ -195,6 +195,8 @@ async def recover_inbound(db, *, media_fetcher: MediaFetcher | None = None) -> i
             "INSERT INTO messages(session,role,content,ts) VALUES (?,'user',?,?)",
             (session, body, received_at))
         msg_id = int(cur.lastrowid or 0)
+        from app_core import history_fts
+        await history_fts.upsert_async(db, msg_id, session, "user", body)
         await db.execute(
             "INSERT INTO inbound_event_refs(window,event_id,message_id,turn_id) VALUES (?,?,?,'')",
             (window, event_id, msg_id))
@@ -252,9 +254,10 @@ async def recover_reminders(db_path) -> int:
         return fixed
 
 
-async def recover_deliveries(db_path, is_owner) -> int:
+async def recover_deliveries(db_path, is_owner, *, recorder=None) -> int:
     """恢复已确认但尚未入历史的正文（含普通回复、语音及主动追问），只修本地账本。"""
-    from app_core import followup_store
+    if recorder is None:
+        from app_core.conversation_store import record_delivery as recorder
 
     async with aiosqlite.connect(db_path, timeout=2) as db:
         # 兼容旧版在回滚期间已记下某个回执的情形。逐段去重，避免吞掉同轮其余正文。
@@ -274,7 +277,7 @@ async def recover_deliveries(db_path, is_owner) -> int:
     for (turn_id, session, topic_key, topic), parts in grouped.items():
         references = tuple((ref, text) for text, ref in parts if ref)
         await asyncio.to_thread(
-            followup_store.record_delivery, db_path, session,
+            recorder, db_path, session,
             "".join(text for text, _ in parts),
             track_followup=is_owner(session), references=references,
             topic_key=topic_key, topic=topic, turn_id=turn_id)

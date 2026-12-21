@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Protocol
 
-from app_core import mood, pacing, turn_journal
+from app_core import pacing, turn_journal
 from app_core.delivery import (BUFFERED, DELIVERY_UNKNOWN, Capability, ConfirmedText,
                                DeliveryPolicy, DeliveryResult, Receipt, is_buffered, is_delivered)
 from app_core.engine import Engine, InboundMessage, OutboundMessage
@@ -75,6 +75,19 @@ def request_supersede(session: str, *, platform: str | None = None, window: str 
     handle.cancel()
     log.info("[runner] 新消息到达，抢占未发出的旧轮次：%s", session)
     return timing.rid
+
+
+def _safe_mood(core) -> dict:
+    try:
+        if hasattr(core, "_affect_port"):
+            port = core._affect_port()
+            if port is not None:
+                return port.read()
+        if hasattr(core, "mood") and hasattr(core.mood, "load"):
+            return core.mood.load()
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
 
 
 def voice_reply_mode(settings: dict) -> str:
@@ -148,11 +161,11 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
                 log.warning("[%s] 写回发图记录失败", platform, exc_info=True)
         rewrite = not decision.read_aloud
         tool_voices = core.pop_pending_voices(session) if hasattr(core, "pop_pending_voices") else []
-        if tool_voices:
+        if tool_voices and synthesize is not None:
             channel.defer_text = False
             await deliver_voice_reply(
                 buffered=tool_voices,
-                synth=lambda seg: synthesize(seg, mood=core.mood.load(), rewrite=True),
+                synth=lambda seg: synthesize(seg, mood=_safe_mood(core), rewrite=True),
                 send_voice=lambda path, seg="": turn_journal.deliver(
                     timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
                 send_text=lambda part: turn_journal.deliver(
@@ -163,17 +176,28 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
                 on_delivery=lambda: timing.mark("first_sent"))
         elif decision.voice and channel.buffered:
             channel.defer_text = False
-            await deliver_voice_reply(
-                buffered=list(channel.buffered),
-                synth=lambda seg: synthesize(seg, mood=core.mood.load(), rewrite=rewrite),
-                send_voice=lambda path, seg="": turn_journal.deliver(
-                    timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
-                send_text=lambda part: turn_journal.deliver(
-                    timing.rid, "text", lambda: channel.send_text(session, part), text=part),
-                record_delivery=lambda part, refs: core.record_delivery(
-                    session, part, references=refs, turn_id=timing.rid),
-                mode=voice_mode, tag=f"[{platform}]",
-                on_delivery=lambda: timing.mark("first_sent"))
+            if synthesize is not None:
+                await deliver_voice_reply(
+                    buffered=list(channel.buffered),
+                    synth=lambda seg: synthesize(seg, mood=_safe_mood(core), rewrite=rewrite),
+                    send_voice=lambda path, seg="": turn_journal.deliver(
+                        timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
+                    send_text=lambda part: turn_journal.deliver(
+                        timing.rid, "text", lambda: channel.send_text(session, part), text=part),
+                    record_delivery=lambda part, refs: core.record_delivery(
+                        session, part, references=refs, turn_id=timing.rid),
+                    mode=voice_mode, tag=f"[{platform}]",
+                    on_delivery=lambda: timing.mark("first_sent"))
+            else:
+                for part in list(channel.buffered):
+                    res = await turn_journal.deliver(
+                        timing.rid, "text", lambda p=part: channel.send_text(session, p), text=part)
+                    confirmed = ConfirmedText()
+                    if confirmed.add(part, res):
+                        timing.mark("first_sent")
+                        await core.record_delivery(
+                            session, confirmed.parts[0],
+                            references=tuple(confirmed.references), turn_id=timing.rid)
         elif decision.voice and channel.sent_text:
             asyncio.create_task(speak("".join(channel.sent_text), rewrite=rewrite))
         if decision.draw:
@@ -278,7 +302,7 @@ class TurnRunner:
             return await self._send_part(
                 session, _Part("text", "（这条本来是语音，这里发不了）"), timeout)
         if part.form == "drawing" and "image" in forms:
-            # 不支持「生成图」的通道就退化成普通图片（docs/02-系统与扩展.md 的降级规则）
+            # 不支持「生成图」的通道就退化成普通图片（docs/01-架构与扩展.md 的降级规则）
             return await self._send_part(session, _Part("image", part.content), timeout)
         log.info("[runner] 通道 %s 不支持 %s，已跳过", getattr(self.channel, "caps", "?"), part.form)
         return False
@@ -313,7 +337,8 @@ class TurnRunner:
         if sent == 0 or getattr(self.channel, "defer_text", False):
             return await self._send_part(session, _Part("text", text), timeout=left, project_text=True)
         try:
-            m = mood.settle(mood.load())
+            port = self.engine.core._affect_port()
+            m = port.read() if port else {}
         except Exception:  # noqa: BLE001
             m = {}
         gap = pacing.gap_seconds(sent) if sent else 0.0

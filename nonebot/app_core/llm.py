@@ -297,3 +297,20 @@ class LLM:
     async def record_usage(self, model: str, usage: dict, latency_ms: int = 0,
                            purpose: str = "", retry_429: int = 0) -> None:
         await http_client.record_usage(self.db, model, usage, latency_ms, purpose, retry_429)
+
+
+def default_gateway(cfg, db):
+    """Construct a provider adapter without coupling the runtime to route details."""
+    from app_core.provider_routes import chat_routes, validate_services
+    settings = cfg["llm"]
+    summary = cfg.get("summary") or {}
+    route, summary_route = chat_routes(settings, summary)
+    validate_services(cfg.get("provider_routes") or {})
+    model = settings.get("model") or "deepseek-flash"
+    summary_model = summary.get("model") or model
+    return LLM(db, api=route.api, model=model,
+               temperature=float(settings.get("temperature", 1.0)),
+               max_tokens=int(settings.get("max_tokens", 8192)), thinking=bool(settings.get("thinking")),
+               summary_model=summary_model, summary_max=int(summary.get("max_tokens", 1600)),
+               summary_retry=summary.get("retry_model") or summary_model,
+               summary_thinking=bool(summary.get("thinking")), route=route, summary_route=summary_route)

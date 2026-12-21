@@ -20,13 +20,12 @@ from nonebot.adapters.onebot.v11 import (
     PrivateMessageEvent,
 )
 
-from app_core import asr, config, pacing
+from app_core import config, pacing
 from app_core import turn as turn_mod
 from app_core.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
 from app_core.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt
 from app_core.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
-from app_core.files import (MAX_IMAGES, VIDEO_EXT, inspect_video, parse,
-                            remember_pending, save_from_segment, save_image, save_video)
+from app_core.files import MAX_IMAGES, parse, remember_pending, save_from_segment, save_image
 from adapters.qq import to_inbound
 from companion_core import shared_application
 
@@ -35,6 +34,21 @@ core = _application.core
 engine = _application.engine
 QQ_CAPS = Capability(name="qq")
 driver = get_driver()
+asr, tts = _application.channel_media()
+if getattr(core, "minimal", False):
+
+    async def _owner_send(text):
+        if not core.admin_uid or not _bot():
+            return False
+        try:
+            response = await _bot().call_api("send_private_msg", user_id=int(core.admin_uid), message=text)
+        except ActionFailed:
+            return False
+        except Exception:
+            return DELIVERY_UNKNOWN
+        return Receipt("qq", str((response or {}).get("message_id") or ""))
+
+    core.proactive_channels.register("qq", _owner_send)
 
 _SETTLE_CFG = dict(config.load().get("chat") or {})
 # 第一段是否引用他的消息。默认关：实测每条回复都挂引用框太重，只在长对话里才像接话。
@@ -46,30 +60,30 @@ chat = on_message(priority=10, block=False)
 
 
 async def _draw_later(sid: str, ask: str) -> None:
-    """后台画图并发送。公共编排在 app_core/outbound.py，这里只提供通道回调。"""
-    from app_core import image_provider, outbound
-    from app_core.message import Part
+    """画图功能已精简，保留回调签名兼容 runner。"""
+    return None
 
-    await outbound.draw_later(
-        ask=ask,
-        generate=image_provider.generate,
-        cleanup=image_provider._cleanup,
-        send_image=lambda p: QQChannel().send_part(sid, Part("drawing", p)),
-        send_text=lambda t: QQChannel().send_text(sid, t),
-        record=lambda text, kind: core.record_assistant(sid, text, kind=kind),
-        tag="[chat]",
-    )
+
+def _image_payload(path: Path) -> bytes:
+    """优先借用 meme_ext 的图片压缩逻辑，未启用时直接读原始字节。"""
+    try:
+        from extensions.meme_ext import meme as _meme
+        return _meme.payload(str(path))
+    except Exception:  # noqa: BLE001
+        return path.read_bytes()
 
 
 async def _speak_later(sid: str, text: str, rewrite: bool = True) -> None:
     """后台合成语音并发送。公共编排在 app_core/outbound.py。"""
-    from app_core import outbound, tts
+    if tts is None:
+        return
+    from app_core import outbound
     from app_core.message import Part
 
     ch = QQChannel()
     await outbound.speak_later(
         text=text,
-        synth=lambda seg: tts.synth(seg, mood=core.mood.load(), rewrite=rewrite),
+        synth=lambda seg: tts.synth(seg, mood=None, rewrite=rewrite),
         send_voice=lambda p: ch.send_part(sid, Part("voice", p)),
         send_text=lambda t: ch.send_text(sid, t),
         record=lambda text, kind: core.record_assistant(sid, text, kind=kind),
@@ -138,7 +152,7 @@ class QQChannel:
                 return False
             # 传 bytes → 适配器编码成 base64；传 Path 会变成 file:// 宿主机路径，
             # 而 OneBot 跑在容器里看不到宿主机目录（实测 ENOENT，表情包一张都发不出去）。
-            data = await asyncio.to_thread(core.meme.payload, str(p))
+            data = await asyncio.to_thread(_image_payload, p)
             await chat.send(MessageSegment.image(data))
             return True
         except Exception as e:  # noqa: BLE001
@@ -170,8 +184,6 @@ class QQChannel:
 
 
 async def _run_turn(sid: str, turn: turn_mod.Turn) -> None:
-    from app_core import tts
-
     meta = turn.meta
     ch = QQChannel(reply_to=meta.get("event_id"))
     inbound = to_inbound(
@@ -182,7 +194,8 @@ async def _run_turn(sid: str, turn: turn_mod.Turn) -> None:
         voice=bool(meta.get("voice")), image_sources=meta.get("image_sources"))
 
     async def on_timeout(partial_reply: bool) -> None:
-        await core.mood_event("timeout")
+        if hasattr(core, "mood_event"):
+            await core.mood_event("timeout")
         if partial_reply:
             await send_delivery(core, sid, "先说到这。", partial(_send_text, tries=1))
         else:
@@ -191,7 +204,7 @@ async def _run_turn(sid: str, turn: turn_mod.Turn) -> None:
     try:
         await run_private_turn(
             turn, inbound, ch, engine=engine, caps=QQ_CAPS, voice_mode=VOICE_REPLY_MODE,
-            synthesize=tts.synth,
+            synthesize=tts.synth if tts else None,
             speak=partial(_speak_later, sid), draw=partial(_draw_later, sid),
             notify=partial(ch.send_text, sid), on_timeout=on_timeout)
     except Exception as exc:
@@ -301,38 +314,6 @@ async def _collect_file(sid: str, seg: MessageSegment, caption: str = "",
     _add(sid, text=caption.strip() or None, file=(name, body, note), meta=meta)
 
 
-async def _collect_video(sid: str, seg, caption: str, *, meta: dict, is_file: bool = False) -> None:
-    """把 QQ 短视频或视频文件转成 3×2 关键帧分镜图 + 音轨转写，交给多模态主模型。"""
-    bot = _bot()
-    if bot is None:
-        return
-    path = None
-    try:
-        if is_file:
-            path, _name = await save_from_segment(bot, seg)
-        else:
-            path = await save_video(bot, seg)
-        if not path or not path.is_file():
-            await _send_text("视频没下下来，再发一次或者截几张关键帧给我？")
-            return
-        info = await inspect_video(path)
-    finally:
-        if path and path.is_file():
-            try:
-                path.unlink(missing_ok=True)
-            except Exception:
-                pass
-    summary = str(info.get("summary") or "[发了视频]")
-    merged = f"{caption}\n{summary}".strip() if caption else summary
-    board = info.get("image")
-    if board:
-        async def _ready_board(p=str(board)):
-            return p
-        _add(sid, text=merged, meta=meta, image_loaders=(_ready_board,))
-    else:
-        _add(sid, text=merged, meta=meta)
-
-
 async def _load_voice(segment) -> str:
     """先由入站队列占位，再下载并转写。"""
     url = str(segment.data.get("url") or segment.data.get("file") or "")
@@ -425,13 +406,24 @@ async def _handle(event: MessageEvent):
     _owner = core.is_owner(sid)
 
     # 外人版人格写着「0 点到 8 点不回复」。只对别人生效——主人半夜找它不该被晾着。
-    if not _owner and core.relational.is_quiet_hour(datetime.now().hour):
+    if not _owner and hasattr(core, "relational") and core.relational.is_quiet_hour(datetime.now().hour):
         return
     file_segs = [s for s in event.message if getattr(s, "type", "") == "file"]
     video_segs = [s for s in event.message if getattr(s, "type", "") == "video"]
     rec_segs = [s for s in event.message if getattr(s, "type", "") == "record"]
     img_segs = [s for s in event.message if getattr(s, "type", "") == "image"]
     media = "文件" if file_segs else "视频" if video_segs else "语音" if rec_segs else "图片" if img_segs else ""
+    if video_segs:
+        await chat.send("暂不支持解析短视频，可以发关键帧截图或文字给我。")
+        return
+    if rec_segs and getattr(core, "minimal", False) and not asr:
+        await chat.send("当前未启用语音媒体扩展，请发送文字或图片。")
+        return
+    if not media and text.startswith("/") and getattr(core, "minimal", False):
+        result = await core.extensions.dispatch_text(text, session=sid, is_owner=_owner)
+        if result:
+            await chat.send(result)
+        return
     if not media and (not text or text.startswith("/")):
         return
     spec = None
@@ -450,15 +442,7 @@ async def _handle(event: MessageEvent):
     if not await core.stage_inbound(sid, f"qq:{event.user_id}", meta["event_id"], text,
                                     media=media, attachment_spec=spec):
         return
-    if video_segs:
-        await _collect_video(sid, video_segs[0], text, meta=meta, is_file=False)
-        return
     if file_segs:
-        _fname = str((getattr(file_segs[0], "data", None) or {}).get("file")
-                     or (getattr(file_segs[0], "data", None) or {}).get("name") or "")
-        if Path(_fname).suffix.lower() in VIDEO_EXT:
-            await _collect_video(sid, file_segs[0], text, meta=meta, is_file=True)
-            return
         await _collect_file(sid, file_segs[0], text, owner=_owner, meta=meta)
         return
 

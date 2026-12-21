@@ -163,7 +163,7 @@ def check_direction(mods: dict[Path, str], core: Path) -> None:
             if tag == "domain" and other == "orchestration":
                 FAILS.append(
                     f"{name}: domain 不得 import 编排层：{target}"
-                    "（纯规则留在 domain；编排放 orchestration，见 docs/02-系统与扩展.md）")
+                    "（纯规则留在 domain；编排放 orchestration，见 docs/01-架构与扩展.md）")
             if tag == "infra" and other == "orchestration":
                 FAILS.append(
                     f"{name}: infra 不得 import 编排层：{target}（地基不能反向依赖业务）")
@@ -315,7 +315,7 @@ def check_outsourced(core: Path) -> None:
                 hit = (f"app_core.{mod}" in t) or (
                     t.startswith("from app_core import") and re.search(rf"\b{mod}\b", t))
                 if hit:
-                    WARNS.append(f"{p.name}:{i}: import 外包模块 {mod}（见 docs/01-定义与决策.md）")
+                    WARNS.append(f"{p.name}:{i}: import 外包模块 {mod}（见 docs/01-架构与扩展.md）")
 
 
 def main() -> int:

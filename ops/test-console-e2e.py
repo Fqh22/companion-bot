@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M2.1：用真实 ChatCore + fake LLM 跑通 console 完整链路。"""
+"""M2.1：用真实 Runtime + fake LLM 跑通 console 完整链路。"""
 from __future__ import annotations
 
 import asyncio
@@ -26,8 +26,9 @@ sys.path.insert(0, str(CODE))
 sys.path.insert(0, str(HERE.parent))
 
 from adapters.fake import FakeChannel  # noqa: E402
-from app_core.chat import ChatCore  # noqa: E402
+from app_core import config  # noqa: E402
 from app_core.engine import Engine, InboundMessage  # noqa: E402
+from app_core.runtime import Runtime  # noqa: E402
 
 from harness import check, report  # noqa: E402
 
@@ -52,12 +53,8 @@ async def fake_embed(texts):
 
 
 async def main():
-    core = ChatCore()
+    core = Runtime(config.load(), gateway=FakeLLM())
     await core.init_db()
-    core.llm = FakeLLM()
-    core.memory.embed = fake_embed
-    core._schedule_summary = lambda session: None
-    core._schedule_shadow = lambda *a, **k: None
 
     engine = Engine(core)
     ch = FakeChannel()

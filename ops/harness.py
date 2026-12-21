@@ -87,65 +87,24 @@ def redirect_paths(root, chat_db: str = "chat.db") -> dict[str, list[str]]:
     """
     from pathlib import Path as _P
 
-    from app_core import (chat, files, followup_store, history, kb, learn,
-                          learn_store, memory, mood_store, summary, wiki)
-    from app_core.scheduling import remind as sched_remind
-    from app_core.scheduling import scheduler as sched
+    from app_core import files, history
 
     root = _P(root)
     root.mkdir(parents=True, exist_ok=True)
     db = root / chat_db
-    learn_root = root / "learn"
     done: dict[str, list[str]] = {}
 
     def setp(mod, name, value):
         setattr(mod, name, value)
         done.setdefault(mod.__name__.rsplit(".", 1)[-1], []).append(name)
 
-    # 对话库：chat / summary / history / followup_store / kb / memory 各有一份常量
-    for mod in (chat, summary, history, followup_store, kb, memory):
-        setp(mod, "DB", db)
-    setp(chat, "DATA", root)
-
-    # 学习层的存储（learn_store 是真相源，learn 只是 re-export 旧入口）
-    for name, value in (
-        ("LEARN", learn_root),
-        ("PROFILE", learn_root / "self_profile.md"),
-        ("PROFILE_JSON", learn_root / "profile.json"),
-        ("CORRECTIONS", learn_root / "corrections.md"),
-        ("CURIOUS", learn_root / "curious.md"),
-        ("SKILLS", learn_root / "skills"),
-        ("NOTES", learn_root / "notes"),
-        ("RAW", learn_root / "raw"),
-        ("MEM_DB", root / "livingmemory.db"),
-        ("CHAT_DB", db),
-    ):
-        setp(learn_store, name, value)
-    # learn 保留的函数（note_write / skill_* / archive_raw）读自己的全局
-    for name in ("NOTES", "SKILLS", "RAW", "CHAT_DB", "MEM_DB"):
-        if hasattr(learn, name):
-            setp(learn, name, getattr(learn_store, name))
-
-    # 情绪：状态文件与历史表
-    setp(mood_store, "STATE_DIR", root / "mood")
-    setp(mood_store, "STATE", root / "mood" / "state.json")
-    setp(mood_store, "CHAT_DB", db)
-
-    # 定时与提醒
-    setp(sched_remind, "DB", db)
-    setp(sched, "CHAT_DB", db)
-    setp(sched, "CLEANUP_LOG", root / "memory-cleanup.log")
-
-    # 知识索引
-    setp(wiki, "DB", db)
-    setp(wiki, "NOTES", learn_root / "notes")
-    setp(wiki, "SKILLS", learn_root / "skills")
+    # 对话库
+    setp(history, "DB", db)
 
     # 文件与图片
     setp(files, "SAVE_DIR", root / "files")
     setp(files, "IMAGE_DIR", root / "files" / "images")
     setp(files, "PENDING_JSON", root / "last-file.json")
 
-    # 选配路径可能不存在（老版本模块）：只记录改到的
     return done
 

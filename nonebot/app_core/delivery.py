@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app_core.prompt import split_reply
+from app_core.text_layout import split_reply
 
 # 通道收下了文本，但还没投递给用户（语音先缓冲，等合成后再发）。
 # 真值：调用方不要再发一遍。不是 True：历史要等真正送达再写。

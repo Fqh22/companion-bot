@@ -51,7 +51,7 @@ def publish(options) -> None:
 
     print(f"01 保存旧版本快照 {snapshot}", flush=True)
     remote(f"sudo -n mkdir -p /opt/backup && sudo -n tar czf {snapshot} "
-           f"-C {CURRENT} --ignore-failed-read app_core plugins adapters companion_core "
+           f"-C {CURRENT} --ignore-failed-read app_core plugins adapters companion_core extensions "
            "personas ops bot.py config.example.yaml requirements.txt README.md .env.example .deployed_sha")
     print(f"02 构建候选版本 {release}", flush=True)
     remote(f"sudo -n mkdir {release} && sudo -n mkdir {release}/ops")

@@ -73,7 +73,8 @@ def _bundle(path: Path, *, with_memory: bool, messages: int,
     if with_memory:
         files["sqlite/qqbot-data/livingmemory.db"] = _db_bytes(
             {"documents": 1, "memory_atoms": 0})
-    files["code/app_core/chat.py"] = b"# chat\n"
+    files["code/app_core/runtime.py"] = b"# runtime\n"
+    files["code/extensions/md_memory/__init__.py"] = b"# md_memory\n"
     files["code/plugins/chat/__init__.py"] = b"from adapters.qq import to_inbound\n"
     files["code/plugins/feishu/__init__.py"] = (
         b"from adapters.feishu import parse_content, to_inbound\n")

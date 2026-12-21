@@ -321,23 +321,4 @@ async def web_open(core, url: str) -> str:
     if len(text) < 200:
         return f"页面几乎没抓到正文（{len(text)} 字，HTTP {status}），可能需要 JS 渲染"
     body = text[:MAX_CHARS]
-    digest = ""
-    if len(text) >= MIN_DIGEST:
-        try:
-            # 提炼是总结任务，不需要思考模式（思考会先吃掉输出预算）
-            msg = await core.complete_raw(
-                [{"role": "system", "content": SYSTEM},
-                 {"role": "user", "content": f"标题：{title}\n\n正文：\n{text[:DIGEST_CHARS]}"}],
-                max_tokens=600, thinking=False, purpose="web")
-            digest = (msg.get("content") or "").strip()
-        except Exception:
-            digest = ""
-    if digest and digest.strip() not in ("无", "無"):
-        from app_core import learn
-        name = f"网页-{title or '无标题'}"
-        # 存原始地址和抓取时间：不存的话这篇笔记以后无法回溯，
-        # 模型只能把它当成「自己知道的事」，而它其实只是一段二手转述。
-        learn.note_write(name, digest, tag="网页学习",
-                         source=f"网页 {final}（{datetime.now():%Y-%m-%d %H:%M} 抓取）")
-        return f"[标题] {title}\n[正文]\n{body}\n\n[已提炼要点，存入学习笔记]"
     return f"[标题] {title}\n[正文]\n{body}"

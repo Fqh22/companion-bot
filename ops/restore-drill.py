@@ -45,7 +45,8 @@ REQUIRED_DBS = {
 # 代码文件：与发布清单对齐。缺 adapters 时 QQ/飞书插件导入即失败，
 # 只抽查 chat.py 会让「能解压、通道起不来」的备份通过演练。
 CODE_FILES = [
-    "code/app_core/chat.py",
+    "code/app_core/runtime.py",
+    "code/extensions/md_memory/__init__.py",
     "code/plugins/chat/__init__.py",
     "code/plugins/feishu/__init__.py",
     "code/adapters/qq.py",

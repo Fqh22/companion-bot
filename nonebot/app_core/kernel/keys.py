@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 from pathlib import Path
 
@@ -57,6 +58,9 @@ def data() -> dict:
 
 
 def get(name: str, default: str = "") -> str:
+    if isinstance(name, str) and name.startswith("env:"):
+        env_name = name[4:].strip()
+        return str(os.environ.get(env_name) or default) if env_name else default
     return str(_load().get(name) or default)
 
 

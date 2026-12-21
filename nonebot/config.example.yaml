@@ -132,11 +132,50 @@ tools:
 mcp:
   enabled: false
   servers: []
+  # 社区常用 MCP 挂载示例（启用时将 enabled 改为 true，写操作默认强制走 /approve 授权门）：
+  # servers:
+  #   - name: "fetch"
+  #     command: "uvx"
+  #     args: ["mcp-server-fetch"]
+  #     tools:
+  #       - name: "fetch"
+  #         read_only: true
+  #         description: "抓取网页并转为干净 Markdown 正文（替代自研 web_open）"
+  #   - name: "fs"
+  #     command: "npx"
+  #     args: ["-y", "@modelcontextprotocol/server-filesystem", "/opt/qqbot-data/workspace"]
+  #     tools:
+  #       - name: "read_file"
+  #         read_only: true
+  #         description: "读取工作区文件"
+  #       - name: "write_file"
+  #         read_only: false
+  #         description: "写入工作区文件（默认需 /approve 批准）"
+  #   - name: "qmd"
+  #     transport: "streamable_http"  # 或 "sse"（url 以 /sse 结尾也可自动推断）
+  #     url: "http://127.0.0.1:8181/mcp"
+  #     # 认证凭证放 /opt/qqbot-data/keys.json 的 mcp_qmd 字段（支持 bearer/token/api_key/headers）
+  #     tools:
+  #       - name: "query"
+  #         read_only: true
+  #         description: "检索本地笔记知识库"
 
-proactive:
-  # 主动消息发到哪个通道。默认 qq；改成 feishu 需要飞书插件启用、
-  # 且主人先跟它说过话（有 chat_id 映射）。发不出去自动回退 QQ。
-  channel: "qq"
+kernel:
+  # 仅保留 minimal 微内核模式：只保留基础对话与原始历史，扩展按 enabled 显式启用
+  mode: "minimal"
+  context_chars: 4000  # 扩展上下文字符预算
+
+extensions:
+  # 推荐云端组合：providers: {memory: md_memory}
+  providers: {}
+  timeout_seconds: 3.0
+  # 启用的独立扩展名（对应 nonebot/extensions/<name>/ 或 <name>.py）。
+  # 推荐云端组合：["core_memory", "md_memory", "history_search", "media", "meme_ext", "kb_ext", "web_ext", "ops_cmd", "mcp_connector"]
+  enabled: []
+  # 各扩展的私有配置，键名为扩展名。
+  # 说明：md_memory.auto_recall 默认为 false（仅靠 md_mem_search 按需检索，避免闲聊尾区噪声注入）；
+  # 如需每轮按规则联想注入，可显式设为 {md_memory: {auto_recall: true}}。
+  config: {}
 
 context:
   # 高低水位长上下文：平时只追加不移动头部（保前缀缓存），满高水位后一次截到低水位。
@@ -167,40 +206,9 @@ chat:
   media_settle_seconds: 1.5
   # 纯图片无配字时等待补充提问的窗口。
   media_only_settle_seconds: 4.5
-  # off = 关闭每轮前置 [自检] 标签，让第一字直接进入口语；sample = 10% 抽样；always = 每轮输出。
-  self_check_mode: "off"
   # 引用回复：第一段带「回复你那条」。默认 false——实测每条都挂引用框太重；
   # 想开就改成 true，只有第一段带，流式后续段不带。
   quote_reply: false
-  # 记忆契约（docs/01-定义与决策.md）：fact 召回、总结写入、画像读写走 MemoryPort。
-  # false 一键退回旧路径（排障用），行为与迁移前一致。
-  memory_port: true
-  # 背景块注入预算：
-  #   legacy = 先取 3 条记忆再按 fact / insight 分（旧行为，prompt 快照基线）
-  #   tiered = 两类各按自己的配额取，推断不挤占「他说过的话」的名额
-  # 默认 legacy，一键可回退；转正前先跑 prompt A/B（docs/04-评测与实验.md）。
-  budget_mode: "legacy"
-  # 影子模式：只记日志、不发消息。
-  #   shadow-positive.jsonl  他说「哈哈/笑死/懂了」时记一条正例（之前只有纠错闭环）
-
-group:
-  # 群聊是独立链路（无长期记忆、无情绪、无工具），见 app_core/group.py。
-  # 默认关闭；白名单为空时即使 enabled=true 也不回任何群（空跑期用这个状态）。
-  enabled: false
-  whitelist: []            # 群号列表，例如 [123456789]
-  context_turns: 20        # 进程内短期上下文条数，重启即忘
-  rate_per_minute: 3       # 每群每分钟最多回几条
-  cooldown_seconds: 5      # 两次回复的最小间隔
-  daily_token_budget: 50000   # 每群每天 token 上限，超了静默停
-  reply_max_tokens: 300    # 群里说短句，别刷屏
-
-watch:
-  # 话题巡检：每周日 20:30 主动搜一次，只报「真的变了」的（没变化就沉默）。
-  # 这里只是初始值；会写进 /opt/nonebot/data/watchlist.json，
-  # 之后直接改那个 JSON 即可，不用重启。
-  topics:
-    - "RTX 4080 SUPER 价格"
-    - "DeepSeek 最新模型版本"
 
 image:
   # 图片长边与 JPEG 质量。1600 是为了手机截图里的小字还读得清：
@@ -209,17 +217,6 @@ image:
   max_side: 1600
   quality: 90
   gen_model: cogview-4
-
-mood:
-  # 情绪动力学。都是水龙头：tau_* 越小忘得越快，burst_cost 越大连发越容易累。
-  tau_valence_hours: 5.0    # 单次心情波动回到基线的尺度
-  tau_base_hours: 72.0      # 天级基线追随当前心情的尺度
-  tau_energy_hours: 8.0     # 白天闲下来时精力回静息的尺度
-  tau_social_hours: 6.0     # 互动热度的记忆长度
-  night_drain: 0.06         # 0-5 点每小时掉多少精力
-  sleep_recover_hours: 2.0  # 6-9 点向满电恢复的尺度
-  energy_base_cost: 0.004   # 每条消息的基础精力成本
-  energy_burst_cost: 0.016  # 连发时额外加的成本（乘连发系数）
 
 weather:
   # 留空 = 不查天气；填城市名（如 深圳）才会在「天气/下雨/出门」类消息里查一次。
@@ -243,52 +240,6 @@ meme:
   # 老键：三档都缺省时作为回落值，保留是为了兼容云端还没更新成三档的配置
   mood_threshold: 0.20
 
-memory:
-  # 同一段文字（去空白后完全相同）在这么多分钟内不重复写第二条。
-  # 两道幂等：range_key 管「同一段对话」，这个管「同一段文字」——
-  # 加 range 之前的老记忆没有 range_key，只能靠文本兜底。设 0 = 关掉。
-  dup_window_minutes: 10
-  # 记忆归档（软删，可恢复）。召回时会刷新 last_access_time，
-  # 所以「天天被想起来」的记忆永远不会被归档。
-  #
-  # 按重要性分层保留期，而不是一刀切：
-  #   重要的旧事不该因为放久了就被删掉。
-  cleanup_days_important: 180    # importance ≥ 0.8：半年没想起才归档
-  cleanup_days_normal: 90        # 0.5 ~ 0.8：三个月
-  cleanup_days_low: 30           # < 0.5：一个月
-  # 总量兜底：活跃记忆超过这个数，按 importance × 新鲜度淘汰最差的。
-  # 按每天 5 条算，3000 条约等于一年半的积累，那时召回信噪比才开始下降。
-  cleanup_max_active: 3000
-  # pull = 默认按需查记忆（日常连聊 0 被动注入，由模型按需调工具查）；push = 旧每轮自动召回。
-  recall_mode: "pull"
-  # 召回相似度下限：过滤弱相关旧记忆，避免干扰当前语境。
-  recall_min_score: 0.48
-  # 时间/重要性调制：最终分 = cos × (1-w+w×exp(-天数/τ)) × (1+w_i×importance)
-  # 相似度仍是主导，时间只在「差不多相关」时让新的胜出。
-  # 现在记忆时间跨度只有几天，这几个参数暂时看不出差异；
-  # 攒够两三周后看日志里 cos 与 f 的排序是否发生变化，再决定怎么调。
-  recall_time_tau_days: 30      # 时间衰减半衰期（天）
-  recall_time_weight: 0.3       # 时间最多把分数拉低 30%
-  recall_importance_weight: 0.1 # 重要性最多加 10%
-  recall_keep_important: 0.8    # importance ≥ 此值不做时间衰减（保底）
-  # 矛盾检测：新记忆写入时，找几条高度相似的活跃旧记忆问一次模型「是不是同一件事的
-  # 两个版本」；是就把旧的标成 superseded（软删，/memory_restore 能捞回来）。
-  #   off    = 不查
-  #   shadow = 只记 data/contradictions.jsonl，不改任何状态（先看判定准不准）
-  #   on     = 真的标记取代
-  # 四道闸：相似度 >=0.5 才问、>=0.6 才改、每次最多 2 条、必须给理由。
-  contradiction_check: on
-  # 「刚说过的事」降权：窗口内被召回过的记忆压低权重，避免同一句连着翻出来。
-  recall_repeat_window_min: 30
-  recall_repeat_penalty: 0.35
-
-# 自我画像注入（每天 03:40 的复盘会更新 profile.json）。
-# off    = 不注入、也不记影子
-# shadow = 只把「本来会注入的那 200 字」写进 data/shadow-profile.jsonl，不改回复
-# on     = 真的拼进 prompt（放在纪要之前，属于稳定前缀）
-profile:
-  inject: shadow
-
 # 费用估算，单位：元 / 百万 token。按官网高峰价保守估算，空闲时段约半价。
 # 注意：deepseek-chat 目前实际路由到 deepseek-flash。
 # cache_in 是「上下文缓存命中」的输入单价，约未命中的 1/4。
@@ -302,3 +253,26 @@ pricing:
     in: 2.0
     out: 8.0
     cache_in: 0.5
+
+# 可选：通过 nanobot-ai 外设包接入多平台通道（无 NoneBot，见 nonebot/run_nanobot.py）。
+# 敏感凭证统一放 /opt/qqbot-data/keys.json 的 nanobot_<通道名> 字段，不写入此文件。
+nanobot_channels:
+  max_text_chars: 4000
+  # 跨平台主人身份映射：命中后会汇入同一个 private:<admin.user_id> 会话。
+  owner_identities: []
+  # 示例：
+  # owner_identities:
+  #   - platform: "feishu"
+  #     user_id: "ou_xxx"
+  #   - platform: "telegram"
+  #     user_id: "123456789"
+  channels:
+    napcat:
+      enabled: false
+      ws_url: "ws://127.0.0.1:3001"
+    feishu:
+      enabled: false
+      domain: "feishu"
+    telegram:
+      enabled: false
+      mode: "polling"

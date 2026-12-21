@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import logging
 from pathlib import Path
 
@@ -22,33 +23,6 @@ DEFAULTS = {
         # 多入口管理员：QQ 继续用 user_id；console/其他平台登记到这里。
         # 例如 [{"platform": "console", "user_id": "local"}]
         "identities": [],
-    },
-    "tts": {
-        # 语音合成 provider：breeze（Breeze TTS 2，音色设计/语气指令）|
-        # zhipu（智谱 cogtts）| deepseek。
-        # fallback=true 时主 provider 失败按顺序换下一家——单点靠互备解决。
-        "provider": "zhipu",
-        # 主 provider 的音色。智谱可用：tongtong / female / xiaochen / chuichui /
-        # male / jam / kazi / douji / luodo；DeepSeek 只有 stella / tide。
-        "voice": "tongtong",
-        # Breeze 的音色 id（音色设计/克隆后保存的 voc_...）与语气指令。
-        "breeze_voice": "",
-        "breeze_instructions": "",
-        # Breeze 生成控制：guidance 越高越"照着语气指令演"（1–10，默认 1）；
-        # speed 0.5–2（默认 1，忽略时走模型默认）。
-        "breeze_guidance": 1.0,
-        "breeze_speed": 1.0,
-        # 语音结尾补的静音/淡出（毫秒）：反馈"结尾收太快"就加长
-        "tail_silence_ms": 300,
-        "tail_fade_ms": 30,
-        # 语速，智谱 0.5–2（DeepSeek 不支持，忽略）。
-        "speed": 1.0,
-        "fallback": True,
-        # 情绪 → 语气指令（Breeze 生效）：心情/精力/时段决定怎么"演"这句话。
-        "mood_instructions": True,
-        # 合成前先把书面回复改写成口语（念稿感是「AI 味」的一半）。
-        # 失败自动退回原文，不会因为改写挂掉语音。
-        "script_rewrite": True,
     },
     "feishu": {
         # 飞书自建应用（长连接）通道。只做私聊，只认 owner_open_id。
@@ -97,16 +71,6 @@ DEFAULTS = {
         # 不是 chat 段——此前 yaml 写在 llm 下、代码读 chat 下，两边都以为对方有。
         "prepare_parallel": {"search": False, "weather": False},
     },
-    "summary": {
-        "api": "",
-        "protocol": "",
-        "key_ref": "",
-        "model": "deepseek-chat",
-        "max_tokens": 1600,
-        "retry_model": "deepseek-chat",
-        # 结构化 JSON 输出不需要思维链，关掉更稳更快，也不会被推理吃掉输出预算
-        "thinking": False,
-    },
     "provider_routes": {
         "search": {"api": "", "key_ref": ""},
         "search_model": {"api": "", "key_ref": ""},
@@ -118,62 +82,37 @@ DEFAULTS = {
         "image_gen": {"api": "", "key_ref": ""},
         "speech_rewrite": {"api": "", "key_ref": "", "protocol": "", "model": ""},
     },
+    # 微内核运行模式：仅保留 minimal（基础对话与原始历史，扩展按 enabled 显式启用）
+    "kernel": {"mode": "minimal", "context_chars": 4000},
+    "chat": {
+        "voice_reply_mode": "voice",
+        "text_settle_seconds": 2.4,
+        "media_settle_seconds": 1.5,
+        "media_only_settle_seconds": 4.5,
+        "quote_reply": False,
+    },
+    "weather": {
+        "city": "",
+        "cache_minutes": 30,
+    },
+    "summary": {
+        "api": "",
+        "protocol": "",
+        "key_ref": "",
+        "model": "deepseek-chat",
+        "max_tokens": 1600,
+        "retry_model": "deepseek-chat",
+        "thinking": False,
+    },
     "embedding": {
-        # provider 只用于取默认 api/model/dim；显式写这三个人会覆盖它。
-        # 维度必须显式登记：embed_provider.spec() 用它校验写入与召回。
         "provider": "zhipu",
         "key_ref": "",
         "api": "https://open.bigmodel.cn/api/paas/v4/embeddings",
         "model": "embedding-3",
         "dim": 2048,
     },
-    "weather": {
-        # 留空 = 不查天气；填城市名（如 深圳）才会在「天气/下雨/出门」类消息里查一次。
-        "city": "",
-        "cache_minutes": 30,
-    },
-    "meme": {
-        # 按 valence 正负分档；缺省时回落到 mood_threshold（见 ChatCore.__init__）
-        # 2026-11-01 重标定：旧值 0.15/0.20/0.18 是按「线性累加」时代定的；
-        # 新情绪模型冲量带饱和，一条正面词只到 0.154、两条负面才到 -0.089，
-        # 负向 0.18 要连说三条才触发，越改越难发。现在按新曲线重定。
-        "threshold_positive": 0.12,
-        "threshold_neutral": 0.16,
-        "threshold_negative": 0.08,
-        "mood_threshold": 0.20,
-    },
-    "memory": {
-        # pull = 默认按需查记忆（仅显式回忆/长时隔触发被动召回，日常连聊 0 注入，依赖工具按需查）；
-        # push = 旧行为（每轮自动向量召回）。
-        "recall_mode": "pull",
-        "recall_min_score": 0.48,
-        # 时间/重要性调制（详见 memory.recall）。相似度仍是主导。
-        "recall_time_tau_days": 30,
-        "recall_time_weight": 0.3,
-        "recall_importance_weight": 0.1,
-        "recall_keep_important": 0.8,
-        # 「刚说过的事」降权：窗口内被召回过的记忆乘 (1 - penalty × 剩余比例)。
-        # 原来只在 memory.py 里 get 兜底，没进 DEFAULTS，面板当未知键、改不了。
-        "recall_repeat_window_min": 30,
-        "recall_repeat_penalty": 0.35,
-        # 同一段文字（去空白后完全相同）在这个窗口内不重复写第二条。
-        # range_key 只保护带 range 的新记忆，老数据没有 range，只能靠文本兜底。
-        "dup_window_minutes": 10,
-        "cleanup_days_important": 180,
-        "cleanup_days_normal": 90,
-        "cleanup_days_low": 30,
-        "cleanup_max_active": 3000,
-        # 矛盾检测：新记忆写入时，检查有没有旧记忆被它推翻（「在找工作」→「已入职」）。
-        # off = 不查；shadow = 只记 data/contradictions.jsonl 不改状态；on = 真的标记取代。
-        # 取代是软删，/memory_restore 能捞回来。
-        "contradiction_check": "on",
-    },
-    # 自我画像注入。off=不注入也不记；shadow=只把「本来会注入的那段」落盘；
-    # on=真的拼进 prompt。默认 shadow，攒够样本再开。
-    "profile": {
-        "inject": "shadow",
-    },
-    "mcp": {"enabled": False, "servers": []},
+    # 微内核扩展：enabled 填入 nonebot/extensions/<name> 的目录名或文件名即启用。
+    "extensions": {"enabled": [], "config": {}, "providers": {}, "timeout_seconds": 3.0},
     "tools": {
         # 单个工具调用的超时；总预算是一轮回复里所有工具调用的上限
         "timeout_seconds": 30,
@@ -181,11 +120,6 @@ DEFAULTS = {
         # C 的授权门：开启后写类工具（note_write / remind_* / meme_send / web_open）
         # 先落待授权请求，主人 /approve <id> 批准后才执行。默认关，旧行为不变。
         "require_approval": False,
-    },
-    # 主动消息发到哪个通道。默认 qq（现状）；feishu 需飞书插件启用且主人先跟它说过话
-    # （要有 chat_id 映射），发不出去会自动回退 QQ，不会静默丢消息。
-    "proactive": {
-        "channel": "qq",
     },
     "context": {
         "history_max_chars": 40000,
@@ -198,62 +132,6 @@ DEFAULTS = {
         "recall_query_items": 2,
         "summary_idle_minutes": 30,
     },
-    # 情绪动力学（详见 mood.py 顶部说明）。都是水龙头，调错了会立刻可感：
-    # tau_* 越小 = 忘得越快；energy_burst_cost 越大 = 连发越容易累。
-    "mood": {
-        "tau_valence_hours": 5.0,
-        "tau_base_hours": 72.0,
-        "tau_energy_hours": 8.0,
-        "tau_social_hours": 6.0,
-        "night_drain": 0.06,
-        "sleep_recover_hours": 2.0,
-        "energy_base_cost": 0.004,
-        "energy_burst_cost": 0.016,
-    },
-    "chat": {
-        # 语音回复形态：text_then_voice（先文字后语音，旧行为）|
-        # voice_then_text（先语音再文字）| voice（只发语音，失败才退回文字）。
-        # 只在「他发语音 / 明确要语音」时生效；普通文字聊天不受影响。
-        "voice_reply_mode": "voice",
-        "text_settle_seconds": 2.4,
-        "media_settle_seconds": 1.5,
-        # 纯图片无配字时等待补充提问的窗口（发截图后打字往往需要 4 秒左右）。
-        "media_only_settle_seconds": 4.5,
-        # off = 不再每轮强迫模型先输出 [自检] 分类标签；sample = 10% 抽样；always = 每轮都开。
-        "self_check_mode": "off",
-        # 引用回复：第一段带「回复你那条」。默认关——用户实测觉得每条都挂引用框太重。
-        "quote_reply": False,
-        # false 时关闭事实召回，其他读写沿用兼容行为。
-        "memory_port": True,
-        # 分析类问题先搜一轮（给材料，防止拿印象编数据）；false 关掉。
-        "force_search": True,
-        # 背景块预算：legacy = 先取 3 条记忆再按类型分（旧行为，prompt 快照基线）；
-        # tiered = fact / insight 各按自己的配额取，推断不挤占「他说过的话」的名额。
-        # 默认 legacy，一键可回退；转正前先跑 prompt A/B（见 docs/04）。
-        "budget_mode": "legacy",
-    },
-    # 群聊：独立链路（见 app_core/group.py）。默认关闭，白名单为空 = 空跑。
-    "group": {
-        "enabled": False,
-        "whitelist": [],             # 群号列表；空 = 任何群都不回
-        "context_turns": 20,         # 进程内短期上下文条数（重启即忘）
-        "rate_per_minute": 3,        # 每群每分钟最多回几条
-        "cooldown_seconds": 5,       # 两次回复的最小间隔
-        "daily_token_budget": 50000, # 每群每天 token 上限，超了静默停
-        "reply_max_tokens": 300,     # 群里说短句
-    },
-    # 话题巡检：每周日 20:30 主动查一次会变的事，只报变化（见 app_core/watch.py）
-    "watch": {
-        # 只在 watchlist.json 不存在时用来初始化；之后直接改那个文件即可
-        "topics": [],
-    },
-    # 图片：长边与 JPEG 质量。1600 是为了让手机截图里的字还读得清
-    # （1024 时 13px 正文只剩约 5px，报错码和路径会被读错）。
-    "image": {
-        "max_side": 1600,
-        "quality": 90,
-        "gen_model": "cogview-4",
-    },
     "pricing": {
         # 按 DeepSeek 官网高峰价估算（闲时 5 折）。
         # cache_in 为缓存命中输入单价。
@@ -263,7 +141,31 @@ DEFAULTS = {
         "deepseek-v4-pro": {"in": 9.0, "out": 27.0, "cache_in": 0.30},
         "cache_in": 0.04,
     },
+    "nanobot_channels": {
+        "max_text_chars": 4000,
+        "owner_identities": [],
+        "channels": {
+            "napcat": {"enabled": False, "ws_url": "ws://127.0.0.1:3001"},
+            "feishu": {"enabled": False, "domain": "feishu"},
+            "telegram": {"enabled": False, "mode": "polling"},
+        },
+    },
 }
+
+# Only data files from the bundled distribution. Do not execute disabled extension code.
+def _compatibility_defaults():
+    root = Path(__file__).resolve().parents[1] / "extensions"
+    for name in ("media", "meme_ext", "mcp_connector"):
+        path = root / name / "defaults.json"
+        if path.is_file():
+            values = json.loads(path.read_text(encoding="utf-8"))
+            if DEFAULTS.keys() & values.keys():
+                raise ValueError(f"duplicate compatibility section in {name}")
+            DEFAULTS.update(values)
+
+
+_compatibility_defaults()
+
 
 _cache: dict | None = None
 # 上一次读 config.yaml 的错误（空 = 正常）。YAML 写错时**不能静默回落到默认值**：

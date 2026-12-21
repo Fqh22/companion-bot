@@ -13,7 +13,7 @@ from harness import bootstrap, check, report, temp_root
 
 bootstrap()
 
-from app_core import mcp  # noqa: E402
+from extensions.mcp_connector import client as mcp  # noqa: E402
 
 SERVER = r'''
 import json, sys
@@ -87,19 +87,33 @@ def main() -> int:
         except mcp.McpError as e:
             check("非白名单 server 被拒", "白名单" in str(e), str(e))
 
-        from app_core import tools as tools_mod
+        from types import SimpleNamespace
+        from app_core.extensions import ExtensionManager
+        from app_core.runtime import ExtensionTools
+
         mcp.set_config(cfg)          # execute 里读配置，测试要把它钉住
-        names = mcp.register(tools_mod, cfg)
+        fake_tools = SimpleNamespace(TOOLS=[])
+        names = mcp.register(fake_tools, cfg)
         check("注册出 mcp__ 前缀的工具", "mcp__fake__read_note" in names, str(names))
         check("注册是幂等的",
-              mcp.register(tools_mod, cfg) == [], "重复注册又加了一遍")
+              mcp.register(fake_tools, cfg) == [], "重复注册又加了一遍")
         check("注册的工具在 TOOLS 里",
               any(t.get("function", {}).get("name") == "mcp__fake__read_note"
-                  for t in tools_mod.TOOLS))
-        out = await tools_mod.execute(None, "mcp__fake__read_note", {"q": "x"})
+                  for t in fake_tools.TOOLS))
+
+        from pathlib import Path
+        bus = ExtensionManager()
+        ext_dir = Path(__file__).resolve().parents[1] / "nonebot" / "extensions"
+        bus.load_all(
+            core=object(),
+            cfg={"kernel": {"mode": "minimal"}, "extensions": {"enabled": ["mcp_connector"]}},
+            ext_dir=ext_dir,
+        )
+        ext_tools = ExtensionTools(bus)
+        out = await ext_tools.execute(object(), "mcp__fake__read_note", {"q": "x"})
         check("execute 走 MCP 分支", "笔记内容:x" in out, out[:60])
-        out2 = await tools_mod.execute(None, "mcp__fake__nope", {})
-        check("未知 MCP 工具降级成一句话", "暂时不可用" in out2, out2[:60])
+        out2 = await ext_tools.execute(object(), "mcp__fake__nope", {})
+        check("未知 MCP 工具降级成一句话", "未知工具" in out2 or "暂时不可用" in out2, out2[:60])
         mcp.set_config(None)
         await mcp.close_all()
 

@@ -18,12 +18,12 @@ import aiosqlite
 
 from app_core import paths as _paths
 from app_core.grounding import CAPTION_MARK
-from app_core import prompt as prompt_mod, recall_context
+from app_core import recall_context
+from app_core.text_layout import clip as _clip
 
 log = logging.getLogger("qqbot.chat")
 
 DB = _paths.DATA / "chat.db"
-_clip = prompt_mod.clip
 
 
 def prompt_blocks(msgs: list[dict]) -> list[dict]:
@@ -98,7 +98,10 @@ class HistoryMixin:
 
         # rows 按 id 降序（0 是最新一条）。近期保留全文，远期折叠长图注。
         prepared: list[tuple[int, str, str, float]] = []
+        from app_core import forget_policy
         for idx, (mid, role, content, ts) in enumerate(rows):
+            if forget_policy.is_suppressed(msg_ids=(mid,), text=content, db_path=DB):
+                continue
             shown = _clip(content, self.history_item_max)
             if fold_after > 0 and idx >= fold_after:
                 shown = _fold_old_caption(shown)
@@ -136,8 +139,8 @@ class HistoryMixin:
 
     async def search_history(self, session: str, query: str, limit: int = 5,
                              context_window: int = 2) -> list[dict]:
-        """按关键词检索本会话历史原话，并附带命中消息前后各 context_window 条上下文。"""
-        from app_core import forget_policy, timenorm
+        """按关键词检索本会话历史原话（优先走 L0 FTS5，不足时回落子串扫描），并附带前后上下文。"""
+        from app_core import forget_policy, history_fts, timenorm
 
         raw_q = (query or "").strip().lower()
         if not (session and raw_q):
@@ -149,22 +152,35 @@ class HistoryMixin:
         win = max(0, min(4, int(context_window or 2)))
 
         async with aiosqlite.connect(DB, timeout=5) as db:
-            cur = await db.execute(
-                f"SELECT id, role, content, ts FROM messages "
-                f"WHERE session=? AND role IN ('user','assistant') AND ({where}) "
-                f"ORDER BY id DESC LIMIT ?",
-                (session, *terms, max_hits * 4))
-            candidates = await cur.fetchall()
+            fts_rows = await history_fts.search_async(db, session, raw_q, limit=max_hits * 4)
+            seen_ids: set[int] = set()
+            candidates: list[tuple[int, str, str, float]] = []
+            for row in fts_rows:
+                mid = int(row[0])
+                if mid not in seen_ids:
+                    seen_ids.add(mid)
+                    candidates.append(row)
+            if len(candidates) < max_hits:
+                cur = await db.execute(
+                    f"SELECT id, role, content, ts FROM messages "
+                    f"WHERE session=? AND role IN ('user','assistant') AND ({where}) "
+                    f"ORDER BY id DESC LIMIT ?",
+                    (session, *terms, max_hits * 4))
+                for mid, role, content, ts in await cur.fetchall():
+                    imid = int(mid)
+                    if imid not in seen_ids:
+                        seen_ids.add(imid)
+                        candidates.append((imid, str(role), str(content or ""), float(ts or 0)))
             hits = []
-            for mid, role, content, ts in candidates:
+            for rank, (mid, role, content, ts) in enumerate(candidates):
                 if forget_policy.is_suppressed(msg_ids=(int(mid),), text=str(content), db_path=DB):
                     continue
-                # 多词查询时按命中词数排序
+                # 多词查询时按命中词数排序，同分保留 FTS5 BM25 / 时间新近顺序
                 low = str(content or "").lower()
                 score = sum(1 for t in terms if t in low)
-                hits.append((score, int(mid), role, str(content or ""), float(ts or 0)))
-            hits.sort(key=lambda x: (-x[0], -x[1]))
-            chosen = hits[:max_hits]
+                hits.append((score, -rank, int(mid), role, str(content or ""), float(ts or 0)))
+            hits.sort(key=lambda x: (-x[0], -x[1], -x[2]))
+            chosen = [(h[0], h[2], h[3], h[4], h[5]) for h in hits[:max_hits]]
 
             results: list[dict] = []
             for _score, mid, _role, _content, _ts in chosen:
@@ -196,134 +212,6 @@ class HistoryMixin:
                 if lines:
                     results.append({"id": mid, "snippet": "\n".join(lines)})
             return results
-
-    async def history_evidence(self, session: str, text: str, kind: str, *,
-                               before: int, reference: str | None, semantic: set[int],
-                               now: float) -> recall_context.Selection:
-        """读取同一主人会话的有限候选和原始证据，不写入派生副本。"""
-        if not self._is_owner(session):
-            return recall_context.Selection(kind)
-        bound = before or 2**63 - 1
-        bounds = recall_context.time_bounds(text, now)
-        ref_id = 0
-        async with aiosqlite.connect(DB, timeout=1) as db:
-            if reference:
-                cur = await db.execute(
-                    "SELECT m.id FROM messages m JOIN ("
-                    "SELECT message_id AS id FROM inbound_image_refs WHERE session=? AND platform_ref=? "
-                    "UNION ALL SELECT assistant_msg_id FROM delivery_refs WHERE session=? AND platform_ref=?"
-                    ") r ON r.id=m.id WHERE m.session=? AND m.id<? LIMIT 1",
-                    (session, reference, session, reference, session, bound))
-                row = await cur.fetchone()
-                ref_id = int(row[0]) if row else 0
-
-            select = ("SELECT m.id,m.role,substr(m.content,1,1800),m.ts,"
-                      "EXISTS (SELECT 1 FROM inbound_image_refs r "
-                      "WHERE r.session=m.session AND r.message_id=m.id) "
-                      "FROM messages m WHERE m.session=? AND m.id<? AND m.role IN ('user','assistant')")
-            args = (session, bound)
-            if bounds:
-                cur = await db.execute(select + " AND m.ts>=? AND m.ts<? ORDER BY m.id DESC LIMIT 1600",
-                                       (*args, *bounds))
-            else:
-                cur = await db.execute(select + " ORDER BY m.id DESC LIMIT ?", (*args, 1600))
-            found = {row[0]: row for row in await cur.fetchall()}
-            # 近期窗口之外也可按明确主题找原话。连接超出回合预算时中止扫描。
-            if not bounds and not reference and (query_terms := recall_context.terms(text)):
-                until = time.monotonic() + 0.15
-                await db.set_progress_handler(lambda: int(time.monotonic() > until), 1000)
-                anchors = sorted(query_terms, key=lambda term: (-len(term), term))[:8]
-                where = " OR ".join("instr(lower(m.content),?)>0" for _ in anchors)
-                try:
-                    cur = await db.execute(select + f" AND ({where}) ORDER BY m.id DESC LIMIT 96",
-                                           (*args, *anchors))
-                    found.update((row[0], row) for row in await cur.fetchall())
-                except sqlite3.OperationalError as exc:
-                    if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_INTERRUPT:
-                        raise
-                finally:
-                    await db.set_progress_handler(None, 0)
-            # 从语义命中的长期记忆回到其原始来源；较早的命中也读取前后相邻消息。
-            for mid in sorted(semantic | ({ref_id} if ref_id else set()), reverse=True)[:16]:
-                for op, order in (("<=", "DESC"), (">", "ASC")):
-                    cur = await db.execute(select + f" AND m.id{op}? ORDER BY m.id {order} LIMIT 3",
-                                           (*args, mid))
-                    found.update((row[0], row) for row in await cur.fetchall())
-        from app_core import forget_policy
-
-        rows = [
-            recall_context.Message(
-                int(mid), role, body, float(ts),
-                bool(image) or CAPTION_MARK in body or "附了" in body and "张图" in body,
-            )
-            for mid, role, body, ts, image in (found[k] for k in sorted(found))
-            if not forget_policy.is_suppressed(msg_ids=(int(mid),), text=body, db_path=DB)
-        ]
-        return recall_context.select(rows, text, kind, reference=ref_id, semantic=semantic,
-                                     now=now, bounds=bounds)
-
-    async def history_evidence_images(self, session: str, message_id: int, *, window: str = "") -> list[str]:
-        """重新校验同一会话的图片指针与本地文件。"""
-        if not self._is_owner(session):
-            return []
-        async with aiosqlite.connect(DB, timeout=1) as db:
-            cur = await db.execute(
-                "SELECT platform_ref FROM inbound_image_refs WHERE session=? AND message_id=? "
-                "AND (?='' OR message_id IN (SELECT message_id FROM inbound_image_windows WHERE window=?))",
-                (session, message_id, window, window))
-            for reference, in await cur.fetchall():
-                image = await self.recalled_image(session, reference)
-                if image and image["paths"]:
-                    return image["paths"][:2]
-        return []
-
-    async def image_history(self, session: str, limit: int = 12, *, window: str = "") -> list[dict]:
-        """回查本会话近期有图注的原消息，独立于普通上下文窗口。"""
-        from app_core import forget_policy
-
-        async with aiosqlite.connect(DB, timeout=15) as db:
-            cur = await db.execute(
-                "SELECT m.id, m.content, m.ts, COALESCE(w.window, '') FROM messages m "
-                "LEFT JOIN inbound_image_windows w ON w.message_id=m.id "
-                "WHERE m.session=? AND m.role='user' "
-                "AND m.ts>=? AND instr(m.content, '｜图注：')>0 "
-                "AND (?='' OR w.window=?) "
-                "ORDER BY m.id DESC LIMIT ?",
-                (session, time.time() - 30 * 86400, window, window, limit))
-            rows = await cur.fetchall()
-        return [
-            {"id": row[0], "content": row[1], "ts": row[2], "window": row[3]}
-            for row in rows
-            if not forget_policy.is_suppressed(msg_ids=(int(row[0]),), text=row[1], db_path=DB)
-        ]
-
-    async def resolve_reference_speaker(self, session: str, reference: str | None) -> str:
-        """核实平台引用是否指向本会话已登记的用户入站或机器人送达记录。"""
-        if not (session and reference):
-            return ""
-        plat, _, raw_evt = reference.partition(":")
-        evt = raw_evt or reference
-        async with aiosqlite.connect(DB, timeout=2) as db:
-            cur = await db.execute(
-                "SELECT 1 FROM delivery_refs WHERE session=? AND platform_ref=? LIMIT 1",
-                (session, reference),
-            )
-            if await cur.fetchone():
-                return "assistant"
-            cur = await db.execute(
-                "SELECT 1 FROM inbound_image_refs WHERE session=? AND platform_ref=? LIMIT 1",
-                (session, reference),
-            )
-            if await cur.fetchone():
-                return "user"
-            cur = await db.execute(
-                "SELECT 1 FROM inbound_event_refs r JOIN messages m ON m.id=r.message_id "
-                "WHERE m.session=? AND r.event_id=? AND (?='' OR r.window LIKE ? || ':%') LIMIT 1",
-                (session, evt, plat, plat),
-            )
-            if await cur.fetchone():
-                return "user"
-        return ""
 
     async def existing_message_ids(self, ids: tuple[int, ...] | list[int], *, session: str = "") -> set[int] | None:
         clean = sorted({int(x) for x in (ids or ()) if str(x).isdigit() and int(x) > 0})
@@ -364,74 +252,6 @@ class HistoryMixin:
             if not forget_policy.is_suppressed(msg_ids=(int(r[0]),), text=str(r[1]), db_path=DB)
         ]
         return out[:max(1, int(limit))]
-
-    async def recalled_image(self, session: str, reference: str, *, window: str = "") -> dict | None:
-        if window and reference.partition(":")[0] != window.partition(":")[0]:
-            return None
-        async with aiosqlite.connect(DB, timeout=15) as db:
-            cur = await db.execute(
-                "SELECT m.id, m.content, m.ts, r.paths FROM inbound_image_refs r JOIN messages m "
-                "ON m.id=r.message_id AND m.session=r.session "
-                "LEFT JOIN inbound_image_windows w ON w.message_id=r.message_id "
-                "WHERE r.session=? AND r.platform_ref=? AND (?='' OR w.window IS NULL OR w.window=?)",
-                (session, reference, window, window))
-            row = await cur.fetchone()
-        if not row:
-            return None
-        from app_core import files
-
-        base = files.SAVE_DIR.resolve()
-        paths = [(base / name).resolve() for name in json.loads(row[3])]
-        return {"id": row[0], "content": row[1], "ts": row[2],
-                "paths": [str(path) for path in paths if path.is_relative_to(base) and path.is_file()]}
-
-    async def trailing_unanswered_images(self, session: str, max_age: float = 90.0, *,
-                                         window: str = "") -> list[str]:
-        """若最新一条消息是刚发不久且未回复的用户发图，返回其有效本地图片路径。"""
-        async with aiosqlite.connect(DB, timeout=15) as db:
-            cur = await db.execute(
-                "SELECT id, role, ts FROM messages WHERE session=? ORDER BY id DESC LIMIT 1",
-                (session,))
-            last = await cur.fetchone()
-            if not last or last[1] != "user" or time.time() - float(last[2] or 0) > max_age:
-                return []
-            cur = await db.execute(
-                "SELECT paths FROM inbound_image_refs WHERE session=? AND message_id=? "
-                "AND (?='' OR message_id IN (SELECT message_id FROM inbound_image_windows WHERE window=?))",
-                (session, int(last[0]), window, window))
-            rows = await cur.fetchall()
-        if not rows:
-            return []
-        from app_core import files
-
-        base = files.SAVE_DIR.resolve()
-        out: list[str] = []
-        for (raw,) in rows:
-            for name in json.loads(raw):
-                path = (base / name).resolve()
-                if path.is_relative_to(base) and path.is_file() and str(path) not in out:
-                    out.append(str(path))
-        return out
-
-    async def save_image_references(self, session: str, row_id: int, sources: dict[str, list[str]], *,
-                                    window: str = "") -> None:
-        from app_core import files
-
-        base = files.SAVE_DIR.resolve()
-        rows = []
-        for reference, paths in sources.items():
-            relative = [str(path.relative_to(base)) for name in paths if
-                        (path := Path(name).resolve()).is_relative_to(base) and path.is_file()]
-            if relative:
-                rows.append((session, reference, row_id, json.dumps(relative)))
-        if rows:
-            async with aiosqlite.connect(DB, timeout=15) as db:
-                await db.executemany("INSERT OR IGNORE INTO inbound_image_refs "
-                                     "(session, platform_ref, message_id, paths) VALUES (?, ?, ?, ?)", rows)
-                if window:
-                    await db.execute("INSERT OR IGNORE INTO inbound_image_windows VALUES (?, ?)",
-                                     (row_id, window))
-                await db.commit()
 
     async def message_ts(self, row_id: int) -> float:
         """某条消息的落库时间戳；拿不到返回 0。
@@ -547,11 +367,13 @@ class HistoryMixin:
         if not (session and (content or "").strip()):
             return 0
         if window and event_ids:
+            from app_core import history_fts
             async with aiosqlite.connect(DB, timeout=15) as db:
                 cur = await db.execute(
                     "INSERT INTO messages(session, role, content, ts) VALUES (?,'user',?,?)",
                     (session, content, time.time()))
                 message_id = int(cur.lastrowid or 0)
+                await history_fts.upsert_async(db, message_id, session, "user", content)
                 await db.executemany(
                     "INSERT INTO inbound_event_refs(window,event_id,message_id,turn_id) VALUES (?,?,?,?)",
                     [(window, event_id, message_id, turn_id) for event_id in event_ids])
@@ -573,27 +395,26 @@ class HistoryMixin:
             return
 
     def note_followup_asked(self, text: str, msg_id: int = 0) -> None:
-        """实际发出的助手文本如果在问某条跟进，和主动消息共用提问记录。"""
-        try:
-            from app_core import followup
-            followup.note_asked(text, msg_id=msg_id)
-        except Exception:  # noqa: BLE001
-            return
+        return None
 
     async def record_delivery(self, session: str, text: str, *,
                               references: tuple[tuple[str, str], ...] = (),
                               topic_key: str = "", topic: str = "",
                               track_followup: bool = True, turn_id: str = "") -> int:
-        """统一写入一条已经送达的回复或主动消息。"""
-        from app_core import followup_store
+        """统一写入一条已经送达的回复。"""
+        from app_core import conversation_store
 
         if not (session and text.strip()):
             return 0
         try:
-            return await asyncio.to_thread(
-                followup_store.record_delivery, DB, session, text,
+            mid = await asyncio.to_thread(
+                conversation_store.record_delivery, DB, session, text,
                 track_followup=track_followup and self._is_owner(session), references=references,
                 topic_key=topic_key, topic=topic, turn_id=turn_id)
+            if hasattr(self, "extensions"):
+                await self.extensions.emit("delivered", {"session": session, "owner": self.is_owner(session),
+                                                        "message_id": mid, "text": text})
+            return mid
         except Exception as e:  # noqa: BLE001
             log.warning("已送达消息入账失败：%s", e)
             return 0
@@ -631,12 +452,19 @@ class HistoryMixin:
         if not row_id or not suffix:
             return False
         try:
+            from app_core import history_fts
             async with aiosqlite.connect(DB, timeout=15) as db:
                 # 并发的同步与后台图注即使措辞不同，也只保留先成功写入的一份。
                 marker = CAPTION_MARK if suffix.startswith(CAPTION_MARK) else suffix
                 cur = await db.execute(
                     "UPDATE messages SET content = content || ? WHERE id = ? AND instr(content, ?) = 0",
                     (suffix, int(row_id), marker))
+                if cur.rowcount > 0:
+                    row_cur = await db.execute(
+                        "SELECT session, role, content FROM messages WHERE id = ?", (int(row_id),))
+                    row = await row_cur.fetchone()
+                    if row:
+                        await history_fts.upsert_async(db, int(row_id), str(row[0]), str(row[1]), str(row[2]))
                 await db.commit()
             return cur.rowcount > 0
         except Exception as e:  # noqa: BLE001
@@ -645,40 +473,12 @@ class HistoryMixin:
 
     async def remember(self, session: str, role: str, content: str) -> int:
         """写一条消息，返回行号。行号用来事后补写（比如给图片补图注）。"""
+        from app_core import history_fts
         async with aiosqlite.connect(DB, timeout=15) as db:
             cur = await db.execute(
                 "INSERT INTO messages(session, role, content, ts) VALUES (?,?,?,?)",
                 (session, role, content, time.time()))
+            msg_id = int(cur.lastrowid or 0)
+            await history_fts.upsert_async(db, msg_id, session, role, content)
             await db.commit()
-            return int(cur.lastrowid or 0)
-
-    async def _log_prompt(self, session: str, msgs: list[dict], **flags) -> None:
-        """留一份 prompt 快照：出问题时能对上「当时到底发了什么、带了哪些块」。
-
-        存 sha/长度 + 正文前 6000 字（只留最近 100 条）。正文里有他的原话，
-        是刻意的取舍：只留哈希的话按 /prompt_last 时查不出问题；靠表行数上限控体积。
-        """
-        try:
-            import hashlib
-
-            blob = json.dumps(msgs, ensure_ascii=False).encode()
-            tag = ",".join(k for k, v in flags.items() if v)
-            body = blob.decode("utf-8", errors="replace")[:6000]
-            # 分块账：和正文一起落，事后才答得上「哪块在长」。
-            blocks = json.dumps(prompt_blocks(msgs), ensure_ascii=False)
-            async with aiosqlite.connect(DB, timeout=15) as db:
-                await db.execute(
-                    "INSERT INTO prompt_log(ts,session,sha,chars,flags,body,blocks) "
-                    "VALUES(?,?,?,?,?,?,?)",
-                    (time.time(), session, hashlib.sha256(blob).hexdigest()[:16],
-                     # chars 记**字符数**，与 prompt_blocks / `/prompt_last` 的展示同口径。
-                     # 原来存 len(blob)（UTF-8 字节数），中文下约为字符数的 3 倍，
-                     # 同一行「字符」与「分块合计」永远对不上。
-                     len(blob.decode("utf-8", errors="replace")), tag, body, blocks))
-                # 只留最近 100 条：正文占空间，排障也只看最近的
-                await db.execute(
-                    "DELETE FROM prompt_log WHERE id < "
-                    "(SELECT COALESCE(MAX(id), 0) - 100 FROM prompt_log)")
-                await db.commit()
-        except Exception as e:  # noqa: BLE001
-            log.debug("prompt 快照失败：%s", e)
+            return msg_id

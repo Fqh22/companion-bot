@@ -1,0 +1,21 @@
+{
+  "tts": {
+    "provider": "zhipu",
+    "voice": "tongtong",
+    "breeze_voice": "",
+    "breeze_instructions": "",
+    "breeze_guidance": 1.0,
+    "breeze_speed": 1.0,
+    "tail_silence_ms": 300,
+    "tail_fade_ms": 30,
+    "speed": 1.0,
+    "fallback": true,
+    "mood_instructions": true,
+    "script_rewrite": true
+  },
+  "image": {
+    "max_side": 1600,
+    "quality": 90,
+    "gen_model": "cogview-4"
+  }
+}
