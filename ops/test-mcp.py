@@ -101,9 +101,11 @@ def main() -> int:
               any(t.get("function", {}).get("name") == "mcp__fake__read_note"
                   for t in fake_tools.TOOLS))
 
+        import os
         from pathlib import Path
         bus = ExtensionManager()
-        ext_dir = Path(__file__).resolve().parents[1] / "nonebot" / "extensions"
+        code_root = Path(os.environ.get("QQBOT_CODE_DIR") or "").resolve() if os.environ.get("QQBOT_CODE_DIR") else Path(__file__).resolve().parents[1]
+        ext_dir = code_root / "extensions" if (code_root / "extensions").is_dir() else code_root / "nonebot" / "extensions"
         bus.load_all(
             core=object(),
             cfg={"kernel": {"mode": "minimal"}, "extensions": {"enabled": ["mcp_connector"]}},
