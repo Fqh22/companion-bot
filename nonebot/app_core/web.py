@@ -163,13 +163,34 @@ async def search_via_model(query: str, timeout: float = 30.0) -> str:
 
 
 async def search(query: str, count: int = 5) -> str:
-    """联网搜索。DeepSeek 官方 Search API，5 元 / 1000 次。"""
+    """联网搜索：支持 OpenAI 兼容 enable_search（如百炼 qwen3.8-flash）与 /v1/tools/search。"""
     q = (query or "").strip()[:128]
     if not q:
         return "搜索词为空"
     count = max(1, min(int(count or 5), 10))
     try:
         route = service_route("search")
+        if route.api.rstrip("/").endswith("/chat/completions") or route.model:
+            r = await http_client.request(
+                "POST", route.api,
+                headers=route.headers({"Content-Type": "application/json"}),
+                json={
+                    "model": route.model or "qwen3.8-flash",
+                    "messages": [
+                        {"role": "system", "content": "基于联网搜索结果，用简洁中文列出事实要点，尽量附出处名称或日期，不要编造。"},
+                        {"role": "user", "content": f"检索：{q}（最多 {count} 条要点）"},
+                    ],
+                    "max_tokens": 800,
+                    "enable_search": True,
+                    "search_options": {"forced_search": True},
+                },
+                timeout=25.0, retries=1,
+            )
+            data = r.json() or {}
+            text = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")).strip()
+            if not text:
+                return f"没搜到「{q}」的结果"
+            return "搜索结果：\n" + text[:2500]
         r = await http_client.request(
             "POST", route.api,
             headers=route.headers({"Content-Type": "application/json"}),

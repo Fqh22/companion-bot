@@ -300,6 +300,46 @@ async def run() -> None:
             check("/reload_persona 重载成功", "已重载" in (reload_out or ""), reload_out)
             check("/help 动态列出核心与扩展命令",
                   all(cmd in (help_out or "") for cmd in ("/ping", "/usage", "/inspect", "/corrections", "/mdmem", "/forget")), help_out)
+
+            # >80 条回归：legacy-* 在 ASCII 倒序里排在 2026* 前面，验证召回与去重不再被前 80 条截断
+            from extensions import md_memory as md_mod
+
+            md_root = paths.DATA / "extensions" / "md_memory"
+            notes_dir = md_root / "notes"
+            notes_dir.mkdir(parents=True, exist_ok=True)
+            for i in range(85):
+                nid = f"legacy-{i:03d}"
+                if i == 0:
+                    title, body = "咖啡机叫小黑", "去年买过一台咖啡机叫小黑，每天早上做美式"
+                else:
+                    title, body = f"归档记录{i:03d}", f"普通历史填充内容序号{i:03d}"
+                (notes_dir / f"{nid}.md").write_text(
+                    f"---\nid: {nid}\ntitle: {title}\ntags:\n- migrated\n"
+                    f"valid_from: '2025-01-01 00:00:00'\ninvalid_at: ''\n"
+                    f"supersedes: ''\nsource_msg_ids: []\n---\n\n{body}\n",
+                    encoding="utf-8",
+                )
+            save_new = await rt.tools.execute(rt, "md_mem_save", {
+                "title": "老家特产是桂花糕",
+                "content": "老家特产是桂花糕，每年中秋都会寄一盒",
+                "tags": ["hometown"],
+            })
+            await rt.extensions.dispatch_text("/mdmem rebuild", session=session, is_owner=True)
+            _, dyn_new = await rt.extensions.context(
+                {"session": session, "owner": True, "user_text": "还记得老家特产是什么吗"},
+            )
+            _, dyn_old = await rt.extensions.context(
+                {"session": session, "owner": True, "user_text": "还记得去年买过的咖啡机叫什么吗"},
+            )
+            md_store = md_mod._Store(md_root)
+            all_active = md_store.list_items(None)
+            all_ids = [it["id"] for it in all_active]
+            check("md_memory 超过 80 条时 legacy-* 与 2026* 均可被 auto_recall 命中",
+                  "已保存" in save_new and "桂花糕" in dyn_new and "小黑" in dyn_old,
+                  f"new={dyn_new!r} old={dyn_old!r}")
+            check("md_memory list_items(None) 覆盖全部活跃记忆且无重复编号",
+                  len(all_active) >= 86 and len(all_ids) == len(set(all_ids)) and "legacy-000" in all_ids,
+                  f"count={len(all_active)}")
         finally:
             await rt.shutdown()
 

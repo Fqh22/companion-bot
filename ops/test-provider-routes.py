@@ -12,9 +12,9 @@ os.environ["QQBOT_ROOT"] = str(temp_root("provider-routes-"))
 bootstrap()
 
 import httpx
-from app_core import config, llm, ocr, web
+from app_core import config, llm, web
 from extensions.media import asr, tts
-from app_core.provider_routes import DEEPSEEK_CHAT, chat_routes, embedding_key_ref, service_route, validate_services
+from app_core.provider_routes import DEEPSEEK_CHAT, chat_routes, service_route, validate_services
 
 
 async def main() -> int:
@@ -32,10 +32,22 @@ async def main() -> int:
             return httpx.Response(200, text="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n")
         if request.url.path == "/search":
             return httpx.Response(200, json={"results": [{"title": "资料", "url": "https://fixture.invalid/"}]})
-        if request.url.path == "/ocr":
-            return httpx.Response(200, json={"pages": [{"text": "测试文字"}]})
+        if request.url.path == "/compatible-mode/v1/chat/completions":
+            assert payload.get("enable_search") is True
+            assert payload.get("search_options") == {"forced_search": True}
+            return httpx.Response(200, json={"choices": [{"message": {"content": "1. 百炼联网结果"}}]})
         if request.url.path == "/asr":
             return httpx.Response(200, json={"text": "测试转写"})
+        if request.url.path == "/api/v1/services/aigc/multimodal-generation/generation":
+            content = payload["input"]["messages"][0]["content"]
+            assert content[0]["type"] == "input_audio"
+            return httpx.Response(200, json={"sentence": {"text": "百炼转写结果"}})
+        if request.url.path == "/api/v1/services/audio/tts/SpeechSynthesizer":
+            return httpx.Response(200, json={"output": {"audio": {"url": "https://audio.invalid/out.wav"}}})
+        if request.url.path == "/out.wav":
+            # 流式 RIFF 头（chunk size 设为 0x7fffffbf），验证 _wav_to_pcm 能正确剥离
+            wav = b"RIFF\xbf\xff\xff\x7fWAVEfmt " + (16).to_bytes(4, "little") + b"\x00" * 16 + b"data\xbf\xff\xff\x7f" + (b"\x01\x02" * 1000)
+            return httpx.Response(200, content=wav)
         if request.url.path == "/speak":
             return httpx.Response(200, content=b"x" * 2000)
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"ok":true}'}}]})
@@ -98,29 +110,57 @@ async def main() -> int:
                   and calls[-1][2]["response_format"] == {"type": "json_object"})
 
         services = {name: {"api": f"https://media.invalid/{path}", "key_ref": name}
-                    for name, path in (("ocr", "ocr"), ("asr", "asr"), ("search", "search"),
+                    for name, path in (("asr", "asr"), ("search", "search"),
                                        ("tts_deepseek", "speak"), ("speech_rewrite", "rewrite"))}
         validate_services(services)
-        check("语音及 OCR 默认服务沿用原凭证", service_route("asr").key_ref == service_route("ocr").key_ref == "deepseek")
-        check("画图、模型搜索路径与认证头规范化",
-              service_route("image_gen").key_ref == "zhipu"
+        check("语音默认服务沿用原凭证", service_route("asr").key_ref == "deepseek")
+        check("百炼 TTS 与模型搜索路径及认证头规范化",
+              service_route("tts_dashscope").key_ref == "env:DASHSCOPE_API_KEY"
               and service_route("search_model").api == DEEPSEEK_CHAT
-              and service_route("tts_breeze").auth == "xi-api-key"
-              and embedding_key_ref("siliconflow") == "siliconflow"
-              and embedding_key_ref("zhipu") == "zhipu")
+              and service_route("tts_breeze").auth == "xi-api-key")
         with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
                 config, "load", return_value={"provider_routes": services}), patch.object(
                 httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=transport, **kw)), patch.object(
                 asr, "duration", return_value=1), patch.object(tts, "REWRITE", True):
             media = temp_root("provider-media-") / "fixture.wav"
             media.write_bytes(b"fixture")
-            check("搜索、语音转写、OCR、合成与改写的入口均使用独立路由",
+            check("搜索、语音转写、合成与改写的入口均使用独立路由",
                   "资料" in await web.search("测试") and (await asr.transcribe(media))["text"] == "测试转写"
-                  and await ocr.ocr_text(media) == "测试文字" and len(await tts._pcm_deepseek("测试")) == 2000
+                  and len(await tts._pcm_deepseek("测试")) == 2000
                   and json.loads(await tts.spoken_script("测试")) == {"ok": True})
-            check("外围服务凭证只发给各自端点", [(api.split("/")[-1], auth) for api, auth, _ in calls[-5:]] == [
-                ("search", "Bearer fx-search"), ("asr", "Bearer fx-asr"), ("ocr", "Bearer fx-ocr"),
+            check("外围服务凭证只发给各自端点", [(api.split("/")[-1], auth) for api, auth, _ in calls[-4:]] == [
+                ("search", "Bearer fx-search"), ("asr", "Bearer fx-asr"),
                 ("speak", "Bearer fx-tts_deepseek"), ("rewrite", "Bearer fx-speech_rewrite")])
+
+        bailian = {
+            "search": {
+                "api": "https://bailian.invalid/compatible-mode/v1/chat/completions",
+                "key_ref": "bailian",
+                "model": "qwen3.8-flash",
+            },
+            "asr": {
+                "api": "https://bailian.invalid/api/v1/services/aigc/multimodal-generation/generation",
+                "key_ref": "bailian",
+                "model": "qwen-audio-3.0-asr-flash",
+            },
+            "tts_dashscope": {
+                "api": "https://bailian.invalid/api/v1/services/audio/tts/SpeechSynthesizer",
+                "key_ref": "bailian",
+                "model": "qwen-audio-3.0-tts-plus",
+            },
+        }
+        validate_services(bailian)
+        with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
+                config, "load", return_value={"provider_routes": bailian, "tts": {"provider": "dashscope"}}), patch.object(
+                httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=transport, **kw)), patch.object(
+                asr, "duration", return_value=1):
+            media = temp_root("provider-bailian-") / "fixture.wav"
+            media.write_bytes(b"RIFFdata")
+            pcm = await tts._pcm_dashscope("你好")
+            check("百炼联网搜索走 enable_search 分支", "百炼联网结果" in await web.search("新闻", 2))
+            check("百炼 ASR 走 multimodal-generation 并解析 sentence.text",
+                  (await asr.transcribe(media))["text"] == "百炼转写结果")
+            check("百炼 TTS 解析流式 WAV 头并提取裸 PCM", pcm == b"\x01\x02" * 1000)
     return report()
 
 

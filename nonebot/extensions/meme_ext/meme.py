@@ -1,48 +1,18 @@
-"""[orchestration] 表情包：优先按语义匹配（caption + tags 向量），回退到分类。"""
+"""[orchestration] 表情包：纯本地关键词匹配（tags + caption + category 2-gram 加权），回退到分类。"""
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import random
-import sqlite3
+import re
 import time
 from pathlib import Path
 
 from app_core import paths as _paths
 
-from app_core.vec import cos, pack, unpack
-
-
-async def _embed(texts: list[str]) -> list[list[float]]:
-    if not texts:
-        return []
-    from app_core import config as cfg_mod, embed_provider
-    from app_core.kernel import keys
-    from app_core.provider_routes import embedding_key_ref
-
-    emb = (cfg_mod.load().get("embedding") or {})
-    spec = embed_provider.spec(
-        provider=str(emb.get("provider") or "zhipu"),
-        api=str(emb.get("api") or ""),
-        model=str(emb.get("model") or ""),
-        dim=int(emb.get("dim") or 0),
-    )
-    key = keys.get(embedding_key_ref(
-        provider=str(emb.get("provider") or ""),
-        key_ref=str(emb.get("key_ref") or ""),
-        api=spec["api"],
-    ))
-    if not key or not spec["api"] or not spec["model"]:
-        return [[] for _ in texts]
-    return await embed_provider.embed(
-        texts, api=spec["api"], model=spec["model"], key=key, dim=spec["dim"]
-    )
-
 log = logging.getLogger("qqbot.meme")
 
 PACKS = _paths.QDATA / "meme_packs"
-CHAT_DB = _paths.DATA / "chat.db"
 EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 CAT_KEYS = {
@@ -129,14 +99,9 @@ def stats() -> dict:
     cats: dict[str, int] = {}
     for c, _ in items:
         cats[c] = cats.get(c, 0) + 1
-    try:
-        c = _conn()
-        n = c.execute("SELECT COUNT(*) FROM meme_vectors").fetchone()[0]
-        c.close()
-    except Exception:  # noqa: BLE001
-        n = 0
-    return {"total": len(items), "categories": cats, "described": len(meta()),
-            "vectorized": int(n), "recent_24h": len(_recent_paths()),
+    m = meta()
+    return {"total": len(items), "categories": cats, "described": len(m),
+            "vectorized": len(m), "recent_24h": len(_recent_paths()),
             "hits": dict(_hits)}
 
 
@@ -167,46 +132,6 @@ def _remember(path: str, now: float | None = None) -> None:
                                encoding="utf-8")
     except Exception as e:  # noqa: BLE001
         log.debug("表情包去重记录写入失败：%s", e)
-
-
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(CHAT_DB, timeout=15)
-    c.execute("PRAGMA journal_mode=WAL")
-    return c
-
-
-def init() -> None:
-    c = _conn()
-    with c:
-        c.execute("CREATE TABLE IF NOT EXISTS meme_vectors (path TEXT PRIMARY KEY, vec BLOB NOT NULL, ts REAL NOT NULL)")
-    c.close()
-
-
-async def ensure_vectors(batch: int = 16) -> int:
-    init()
-    m = meta()
-    if not m:
-        return 0
-    c = _conn()
-    have = {r[0] for r in c.execute("SELECT path FROM meme_vectors").fetchall()}
-    c.close()
-    todo = [(p, d) for p, d in m.items() if p not in have]
-    if not todo:
-        return 0
-    done = 0
-    for i in range(0, len(todo), batch):
-        chunk = todo[i:i + batch]
-        texts = [((d["caption"] or "") + " " + " ".join(d["tags"]))[:800] for _, d in chunk]
-        vecs = await _embed(texts)
-        c = _conn()
-        with c:
-            for (path, _), v in zip(chunk, vecs):
-                if v:
-                    c.execute("INSERT OR REPLACE INTO meme_vectors(path, vec, ts) VALUES (?,?,?)",
-                              (path, pack(v), time.time()))
-                    done += 1
-        c.close()
-    return done
 
 
 def _pick(cands: list[str]) -> str:
@@ -268,39 +193,60 @@ def payload(path: str) -> bytes:
     return raw
 
 
-def _vectors() -> list[tuple[str, bytes]]:
-    """同步读向量。调用方用 asyncio.to_thread 包住，别阻塞事件循环。"""
-    init()
-    c = _conn()
-    try:
-        return c.execute("SELECT path, vec FROM meme_vectors").fetchall()
-    finally:
-        c.close()
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
+_WORD_RE = re.compile(r"[a-z0-9]{2,}")
+
+
+def _tokens(text: str) -> set[str]:
+    low = (text or "").lower()
+    out = set(_WORD_RE.findall(low))
+    for run in _CJK_RE.findall(low):
+        if len(run) == 1:
+            out.add(run)
+        else:
+            out.update(run[i:i + 2] for i in range(len(run) - 1))
+    return out
+
+
+def _score_item(q_tokens: set[str], q_lower: str, item: dict) -> float:
+    raw_tags = [str(t).strip().lower() for t in (item.get("tags") or []) if str(t).strip()]
+    caption = str(item.get("caption") or "").lower()
+    cat = str(item.get("category") or "").strip().lower()
+    tag_tokens = _tokens(" ".join(raw_tags))
+    cap_tokens = _tokens(caption)
+
+    q_n = max(1, len(q_tokens))
+    tag_hit = len(q_tokens & tag_tokens) / q_n if q_tokens else 0.0
+    cap_hit = len(q_tokens & cap_tokens) / q_n if q_tokens else 0.0
+    cat_hit = 1.0 if cat and (
+        cat in q_lower or any(k in q_lower for k in CAT_KEYS.get(cat, []))
+    ) else 0.0
+    sub_hit = 0.0
+    if any(t == q_lower for t in raw_tags):
+        sub_hit = 1.0
+    elif any((len(t) >= 2 and t in q_lower) or (len(q_lower) >= 2 and q_lower in t) for t in raw_tags):
+        sub_hit = 0.5
+    return min(1.0, 0.70 * tag_hit + 0.60 * cap_hit + 0.25 * cat_hit + 0.35 * sub_hit)
 
 
 async def find_ex(query: str) -> tuple[str, str, float]:
-    """返回 (路径, 匹配方式, 分数)。方式：semantic / category / none。
-
-    为什么要把方式返回出去：语义命中 top-1 和掉进随机分类是两件事，
-    模型需要知道这张到底贴不贴，才能决定要不要补一句。
-    """
+    """返回 (路径, 匹配方式, 分数)。方式：semantic / category / none。"""
     q = (query or "").strip()
     if q:
-        try:
-            rows = await asyncio.to_thread(_vectors)
-            if rows:
-                qv = (await _embed([q]))[0]
-                if qv:
-                    scored = [(p, cos(qv, unpack(v))) for p, v in rows]
-                    scored.sort(key=lambda x: -x[1])
-                    top = [p for p, s in scored[:8] if s >= 0.30]
-                    if top:
-                        _hits["semantic"] += 1
-                        return _pick(top), "semantic", round(scored[0][1], 3)
-            else:
-                log.warning("表情包向量库为空，落回分类匹配")
-        except Exception as e:  # noqa: BLE001
-            log.warning("表情包语义匹配失败，回退分类：%s", e)
+        m = meta()
+        if m:
+            q_lower = q.lower()
+            q_tokens = _tokens(q_lower)
+            scored = []
+            for p, item in m.items():
+                score = _score_item(q_tokens, q_lower, item)
+                if score >= 0.20:
+                    scored.append((p, score))
+            if scored:
+                scored.sort(key=lambda x: -x[1])
+                top = [p for p, _ in scored[:8]]
+                _hits["semantic"] += 1
+                return _pick(top), "semantic", round(scored[0][1], 3)
     path = _category_fallback(q)
     mode = "category" if path else "none"
     _hits[mode] = _hits.get(mode, 0) + 1

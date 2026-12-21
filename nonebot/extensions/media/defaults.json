@@ -1,6 +1,8 @@
 {
   "tts": {
-    "provider": "zhipu",
+    "provider": "dashscope",
+    "dashscope_voice": "longanlingxin",
+    "dashscope_model": "qwen-audio-3.0-tts-plus",
     "voice": "tongtong",
     "breeze_voice": "",
     "breeze_instructions": "",
@@ -10,12 +12,10 @@
     "tail_fade_ms": 30,
     "speed": 1.0,
     "fallback": true,
-    "mood_instructions": true,
-    "script_rewrite": true
+    "script_rewrite": false
   },
   "image": {
     "max_side": 1600,
-    "quality": 90,
-    "gen_model": "cogview-4"
+    "quality": 90
   }
 }

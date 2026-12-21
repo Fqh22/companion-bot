@@ -1,8 +1,0 @@
-{
-  "meme": {
-    "threshold_positive": 0.12,
-    "threshold_neutral": 0.16,
-    "threshold_negative": 0.08,
-    "mood_threshold": 0.2
-  }
-}

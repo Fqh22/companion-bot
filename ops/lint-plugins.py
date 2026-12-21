@@ -201,7 +201,7 @@ CORE_API = {
     "caption_images",
     # 记忆门面（不许插件直接 core.memory.*）
     "memory_cleanup", "memory_superseded", "memory_forgotten",
-    "memory_embed", "memory_restore",
+    "memory_restore",
     # 写历史（插件发消息后必须回写，否则机器人不记得自己说过什么）
     "record_assistant", "record_delivery", "append_to_message", "note_user_active",
     "stage_inbound", "register_media_fetcher",
@@ -216,7 +216,7 @@ CORE_API = {
     "kb.index", "kb.recall",
     "wiki.refresh", "wiki.resolve", "wiki.set_verified",
     "diary.list_days", "diary.read", "diary.write_day",
-    "meme.find_ex", "meme.find", "meme.stats", "meme.ensure_vectors", "meme.payload",
+    "meme.find_ex", "meme.find", "meme.stats", "meme.payload",
     "mood.recent", "mood.summary", "mood.load",
     "remind.describe_pending", "remind.add", "remind.cancel",
     "profile.forget", "profile.clear", "profile.load",
@@ -437,7 +437,7 @@ def check_slot_writes() -> list[str]:
 def check_gather_local_sync() -> list[str]:
     """R3：asyncio.gather 里不许放同步阻塞取数（recall / knowledge / profile）。
 
-    这些走 sqlite3 + numpy，gather 不会让它们并行，还会碰 check_same_thread。
+    这些走 sqlite3，gather 不会让它们并行，还会碰 check_same_thread。
     """
     banned = {"recall", "_prepare_recall", "_prepare_knowledge", "_prepare_profile"}
     fails = []

@@ -1,7 +1,7 @@
 """外置扩展：meme_ext（表情包发送与统计）。
 
 在 kernel.mode=minimal 下把表情包能力作为可插拔扩展按需挂载；
-直接复用原有 meme_packs 目录与向量缓存。
+直接复用原有 meme_packs 目录与本地元数据匹配。
 
 启用方式：在 config.yaml 的 extensions.enabled 中加入 "meme_ext"。
 """

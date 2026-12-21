@@ -19,7 +19,6 @@
   「校验通过的空快照」，等于把事故伪装成成功。
 
 **刻意不导出**：
-- 向量 blob：换 embedding 后本来就要重建（`ops/rebuild-vectors.py --apply`）；
 - `keys.json` / `config.yaml`：凭证与部署配置不是主体，导出反而危险；
 - 聊天历史：体量大且含隐私，主体是「人格 + 记忆 + 关系状态」，不是流水。
 
@@ -60,8 +59,7 @@ README = """# companion 主体快照 · format_version {version}
 | `followups.json` | 还没跟进的话头；`source_ts` 是「他什么时候说的」，与入库时间分开 |
 | `manifest.json` | 每份文件的 sha256 / 字节数 / 条目数，源状态与导出错误 |
 
-**没导出的**：向量 blob（换 embedding 后跑 `ops/rebuild-vectors.py --apply` 重建）、
-`keys.json` / `config.yaml`（凭证与部署配置）、聊天历史（体量与隐私）。
+**没导出的**：`keys.json` / `config.yaml`（凭证与部署配置）、聊天历史（体量与隐私）。
 
 校验：`python ops/export-subject.py --verify <本目录>`
 换引擎时按 `memory.jsonl` 的列名映射即可，不依赖本项目的 SQLite 结构。

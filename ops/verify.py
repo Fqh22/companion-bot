@@ -30,7 +30,6 @@ SUITES = {
     "scan-secrets.py": "static".split(),
     "check-links.py": "static".split(),
     "test-check-links.py": "static".split(),
-    "test-embed-guard.py": "static".split(),
     "test-kernel.py": "ci all".split(),
     "test-engine.py": "ci all".split(),
     "test-console.py": "ci all".split(),

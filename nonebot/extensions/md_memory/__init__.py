@@ -308,26 +308,49 @@ class _Store:
             return "该记忆已被遗忘或禁提，不可读取。"
         return p.read_text(encoding="utf-8")[:2000]
 
-    def list_items(self, limit: int = 80) -> list[dict]:
+    def _load_item(self, path: Path) -> dict | None:
+        meta, body = _parse_md(path)
+        if meta.get("invalid_at"):
+            return None
+        nid = str(meta.get("id") or path.stem)
+        if _is_suppressed(meta, nid, body):
+            return None
+        return {
+            "id": nid,
+            "title": str(meta.get("title") or nid),
+            "body": body,
+            "valid_from": str(meta.get("valid_from") or ""),
+            "source_msg_ids": list(meta.get("source_msg_ids") or ()),
+            "confidence": float(meta.get("confidence", 1.0) or 1.0),
+            "sensitive": bool(meta.get("sensitive", False)),
+        }
+
+    def get_items(self, note_ids) -> list[dict]:
+        """按编号精准读取活跃 Markdown 记忆，避免 list_items(80) 截断已命中条目。"""
+        items: list[dict] = []
+        seen: set[str] = set()
+        for raw_id in note_ids:
+            nid = _valid_id(str(raw_id or ""))
+            if not nid or nid in seen:
+                continue
+            seen.add(nid)
+            path = self._note_path(nid)
+            if path is None or not path.exists():
+                continue
+            item = self._load_item(path)
+            if item is not None:
+                items.append(item)
+        return items
+
+    def list_items(self, limit: int | None = 80) -> list[dict]:
         """返回活跃 Markdown 记忆的完整元数据，供 rule-policy 候选组装与去重使用。"""
         items: list[dict] = []
         for p in sorted(self.notes_dir.glob("*.md"), reverse=True):
-            meta, body = _parse_md(p)
-            if meta.get("invalid_at"):
+            item = self._load_item(p)
+            if item is None:
                 continue
-            nid = str(meta.get("id") or p.stem)
-            if _is_suppressed(meta, nid, body):
-                continue
-            items.append({
-                "id": nid,
-                "title": str(meta.get("title") or nid),
-                "body": body,
-                "valid_from": str(meta.get("valid_from") or ""),
-                "source_msg_ids": list(meta.get("source_msg_ids") or ()),
-                "confidence": float(meta.get("confidence", 1.0) or 1.0),
-                "sensitive": bool(meta.get("sensitive", False)),
-            })
-            if len(items) >= limit:
+            items.append(item)
+            if limit is not None and limit > 0 and len(items) >= limit:
                 break
         return items
 
@@ -545,7 +568,7 @@ def setup(ctx) -> None:
                     found_ids.add(str(hit["id"]))
         if not found_ids:
             return ""
-        all_items = await asyncio.to_thread(store.list_items, 80)
+        matched_items = await asyncio.to_thread(store.get_items, sorted(found_ids))
         candidates = [
             MemoryItem(
                 type="fact",
@@ -559,7 +582,7 @@ def setup(ctx) -> None:
                     "source_msg_ids": tuple(it["source_msg_ids"]),
                 },
             )
-            for it in all_items if it["id"] in found_ids
+            for it in matched_items
         ]
         if not candidates:
             return ""
@@ -600,7 +623,7 @@ def setup(ctx) -> None:
         entries = _json.loads(m.group(0))
         if not isinstance(entries, list):
             return
-        existing = await asyncio.to_thread(store.list_items, 80)
+        existing = await asyncio.to_thread(store.list_items, None)
         for item in entries[:2]:
             if not isinstance(item, dict):
                 continue

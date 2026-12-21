@@ -8,9 +8,11 @@ admin:
   user_id: "0"
 
 tts:
-  # 语音合成 provider：breeze（Breeze TTS 2）| zhipu（智谱 cogtts）| deepseek。
+  # 语音合成 provider：dashscope（百炼 qwen-audio-3.0-tts-plus）| breeze | zhipu | deepseek。
   # 失败按顺序换下一家。
-  provider: zhipu
+  provider: dashscope
+  dashscope_voice: longanlingxin
+  dashscope_model: qwen-audio-3.0-tts-plus
   # 智谱：tongtong(温柔女) / female / xiaochen / chuichui / male / jam / kazi / douji / luodo
   # DeepSeek：stella(女) / tide(男)
   voice: tongtong
@@ -23,13 +25,11 @@ tts:
   # 语音结尾补的静音/淡出（毫秒）：嫌结尾收得太快就加长
   tail_silence_ms: 300
   tail_fade_ms: 30
-  # 智谱 0.5–2；DeepSeek 不支持（忽略）
+  # 智谱 0.5–2；DeepSeek / 百炼忽略
   speed: 1.0
   fallback: true
-  # 情绪 → 语气指令（仅 Breeze 生效）：心情低就轻/慢，深夜就压低声音。
-  mood_instructions: true
   # 合成前先把书面回复改写成口语（去书面词、加语气词），失败退回原文。
-  script_rewrite: true
+  script_rewrite: false
 
 feishu:
   # 飞书自建应用（长连接）通道：只做私聊，只认 owner_open_id。
@@ -74,15 +74,6 @@ llm:
   # 输出 token 更多（每次约 +100），且思考模式下 temperature 完全不生效。
   # 2026-10-31 实测取舍后选择开启；想更快更省改成 false。
   thinking: true
-  # true = 开启闲聊分流：短句、没问号、没技术词、不带图时关思考，恢复自然口语；正事/工具轮仍开思考。
-  thinking_casual: true
-  # 强档推理模型：遇到求助截图、被纠正、多条件排错时自动切过去（如 deepseek-v4-pro）；model 留空不启用。
-  strong:
-    model: ""
-    api: ""
-    protocol: ""
-    key_ref: ""
-    thinking: true
 
 summary:
   api: ""
@@ -97,28 +88,16 @@ summary:
   retry_model: deepseek-chat
   thinking: false
 
-# 各能力可单独覆盖 HTTPS 端点和凭证引用。留空沿用原服务。
+# 各能力可单独覆盖 HTTPS 端点、凭证引用与模型名。留空沿用默认服务。
 provider_routes:
-  search: {api: "", key_ref: ""}
+  search: {api: "", key_ref: "", model: ""}
   search_model: {api: "", key_ref: ""}
-  ocr: {api: "", key_ref: ""}
-  asr: {api: "", key_ref: ""}
+  asr: {api: "", key_ref: "", model: ""}
+  tts_dashscope: {api: "", key_ref: "", model: ""}
   tts_deepseek: {api: "", key_ref: ""}
   tts_zhipu: {api: "", key_ref: ""}
   tts_breeze: {api: "", key_ref: ""}
-  image_gen: {api: "", key_ref: ""}
   speech_rewrite: {api: "", key_ref: "", protocol: "", model: ""}
-
-embedding:
-  # provider 只用来取默认 api/model/dim；显式写 api/model 会覆盖它。
-  # 内置：zhipu（embedding-3, 2048） / siliconflow（BAAI/bge-m3, 1024）
-  provider: zhipu
-  key_ref: ""
-  api: https://open.bigmodel.cn/api/paas/v4/embeddings
-  model: embedding-3
-  # 维度。换家时必须一起改并重建向量（ops/rebuild-vectors.py --apply）。
-  # 写侧由 embed_provider 校验，读侧由 check_dim 校验并记 alert，不再静默退化。
-  dim: 2048
 
 tools:
   # 单个工具调用超时；总预算是一轮回复里所有工具调用的上限。
@@ -216,29 +195,12 @@ image:
   # 降到 1024 能省约一半视觉 token、快 1.5 秒，但字会糊。
   max_side: 1600
   quality: 90
-  gen_model: cogview-4
 
 weather:
   # 留空 = 不查天气；填城市名（如 深圳）才会在「天气/下雨/出门」类消息里查一次。
   # 失败/超时不会编，只在被问到且没查到时说一句「没查到」。
   city: ""
   cache_minutes: 30
-
-meme:
-  # 情绪强度 = |valence| + max(0, energy-0.7)×0.5，达到阈值才把 meme_send 工具给模型。
-  # 只用「高于静息值」的精力做兴奋加成：疲倦不是情绪强烈。
-  # 阈值按 valence 正负分三档，因为正负词表的单次分值不对称：
-  # 正向 +0.06/词、负向 -0.10/词，用同一个门槛会出现「开心容易发、吐槽发不出来」。
-  # 实测：平淡 ~0.09、连续 5 条开心 ~0.28、连续 4 条吐槽 ~0.30。
-  # 负向给 0.18（比中性低一点，让吐槽也能发）、但仍高于正向（避免一抱怨就甩图）。
-  # 2026-11-01 重标定：旧值 0.15/0.20/0.18 是线性累加时代定的；新情绪模型
-  # 冲量带饱和（一条正面词只到 0.154、两条负面才到 -0.089），旧负向阈值要连说三条
-  # 才触发。现在按新曲线重定：正向 1 句、负向 2 句就能发。
-  threshold_positive: 0.12
-  threshold_neutral: 0.16
-  threshold_negative: 0.08
-  # 老键：三档都缺省时作为回落值，保留是为了兼容云端还没更新成三档的配置
-  mood_threshold: 0.20
 
 # 费用估算，单位：元 / 百万 token。按官网高峰价保守估算，空闲时段约半价。
 # 注意：deepseek-chat 目前实际路由到 deepseek-flash。

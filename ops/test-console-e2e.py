@@ -48,10 +48,6 @@ class FakeLLM:
         return "{}"
 
 
-async def fake_embed(texts):
-    return [[0.1, 0.2, 0.3] for _ in texts]
-
-
 async def main():
     core = Runtime(config.load(), gateway=FakeLLM())
     await core.init_db()

@@ -55,31 +55,19 @@ DEFAULTS = {
         # 思考模式：开着回复更有内容但更慢更贵，且 temperature 会失效。
         # 2026-10-31 实测后选择开启（首字 +0.8s，每次多约 100 输出 token）。
         "thinking": True,
-        # True = 开启闲聊分流：短句/无问号/无技术词/不带图时关思考，恢复自然口语并避免过度审视；
-        # 正事、问号、长句、带图和工具轮仍开思考。
-        "thinking_casual": True,
-        # 排错、报错截图、被纠正或多条件对比时自动切到强推理模型（如 deepseek-v4-pro）；model 留空不启用分流。
-        "strong": {
-            "model": "",
-            "api": "",
-            "protocol": "",
-            "key_ref": "",
-            "thinking": True,
-        },
         # 取数并发（S2）：默认全 false = 与改造前完全一致。打开后 search/weather 并发跑，
         # 受首字预算与总闸约束。读的是 llm.prepare_parallel（chat_turn.py），
         # 不是 chat 段——此前 yaml 写在 llm 下、代码读 chat 下，两边都以为对方有。
         "prepare_parallel": {"search": False, "weather": False},
     },
     "provider_routes": {
-        "search": {"api": "", "key_ref": ""},
+        "search": {"api": "", "key_ref": "", "model": ""},
         "search_model": {"api": "", "key_ref": ""},
-        "ocr": {"api": "", "key_ref": ""},
-        "asr": {"api": "", "key_ref": ""},
+        "asr": {"api": "", "key_ref": "", "model": ""},
+        "tts_dashscope": {"api": "", "key_ref": "", "model": ""},
         "tts_deepseek": {"api": "", "key_ref": ""},
         "tts_zhipu": {"api": "", "key_ref": ""},
         "tts_breeze": {"api": "", "key_ref": ""},
-        "image_gen": {"api": "", "key_ref": ""},
         "speech_rewrite": {"api": "", "key_ref": "", "protocol": "", "model": ""},
     },
     # 微内核运行模式：仅保留 minimal（基础对话与原始历史，扩展按 enabled 显式启用）
@@ -103,13 +91,6 @@ DEFAULTS = {
         "max_tokens": 1600,
         "retry_model": "deepseek-chat",
         "thinking": False,
-    },
-    "embedding": {
-        "provider": "zhipu",
-        "key_ref": "",
-        "api": "https://open.bigmodel.cn/api/paas/v4/embeddings",
-        "model": "embedding-3",
-        "dim": 2048,
     },
     # 微内核扩展：enabled 填入 nonebot/extensions/<name> 的目录名或文件名即启用。
     "extensions": {"enabled": [], "config": {}, "providers": {}, "timeout_seconds": 3.0},
@@ -155,7 +136,7 @@ DEFAULTS = {
 # Only data files from the bundled distribution. Do not execute disabled extension code.
 def _compatibility_defaults():
     root = Path(__file__).resolve().parents[1] / "extensions"
-    for name in ("media", "meme_ext", "mcp_connector"):
+    for name in ("media", "mcp_connector"):
         path = root / name / "defaults.json"
         if path.is_file():
             values = json.loads(path.read_text(encoding="utf-8"))

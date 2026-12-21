@@ -58,29 +58,12 @@ def chat_routes(llm: dict, summary: dict) -> tuple[ModelRoute, ModelRoute | None
     return chat, None if legacy else ModelRoute(DEEPSEEK_CHAT)
 
 
-def strong_route(llm: dict, base: ModelRoute) -> tuple[str, ModelRoute, bool] | None:
-    """解析 llm.strong 强档模型配置；model 留空表示不启用分流。"""
-    strong = llm.get("strong") or {}
-    model = str(strong.get("model") or "").strip()
-    if not model:
-        return None
-    if any(strong.get(key) for key in ("api", "protocol", "key_ref")):
-        opts = {
-            "api": strong.get("api") or base.api,
-            "protocol": strong.get("protocol") or base.protocol,
-            "key_ref": strong.get("key_ref") or "",
-        }
-        route = model_route(opts)
-    else:
-        route = base
-    return model, route, bool(strong.get("thinking", True))
-
-
 @dataclass(frozen=True)
 class ServiceRoute:
     api: str
     key_ref: str
     auth: str = "bearer"
+    model: str = ""
 
     def key(self) -> str:
         return keys.get(self.key_ref)
@@ -101,25 +84,12 @@ class ServiceRoute:
 _SERVICE_DEFAULTS = {
     "search": ("https://api.deepseek.com/v1/tools/search", "deepseek", "bearer"),
     "search_model": ("https://api.deepseek.com/v1/chat/completions", "deepseek", "bearer"),
-    "ocr": ("https://api.deepseek.com/v1/tools/ocr", "deepseek", "bearer"),
     "asr": ("https://api.deepseek.com/v1/tools/asr", "deepseek", "bearer"),
+    "tts_dashscope": ("https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer", "env:DASHSCOPE_API_KEY", "bearer"),
     "tts_deepseek": ("https://api.deepseek.com/v1/tools/tts", "deepseek", "bearer"),
     "tts_zhipu": ("https://open.bigmodel.cn/api/paas/v4/audio/speech", "zhipu", "bearer"),
     "tts_breeze": ("https://api.breeze.blue/v1/text-to-speech", "breeze", "xi-api-key"),
-    "image_gen": ("https://open.bigmodel.cn/api/paas/v4/images/generations", "zhipu", "bearer"),
 }
-
-
-def embedding_key_ref(provider: str = "", key_ref: str = "", api: str = "") -> str:
-    """解析 embedding 凭证键名：显式 key_ref 优先，否则按 provider 自动映射。"""
-    default_key = "siliconflow" if str(provider or "").strip().lower() == "siliconflow" else "zhipu"
-    explicit = str(key_ref or "").strip()
-    if api:
-        default_api = ("https://api.siliconflow.cn/v1/embeddings"
-                       if default_key == "siliconflow"
-                       else "https://open.bigmodel.cn/api/paas/v4/embeddings")
-        return _credential_ref(api, default_api, explicit, default_key)
-    return explicit or default_key
 
 
 def service_route(name: str, routes: dict | None = None) -> ServiceRoute:
@@ -130,7 +100,8 @@ def service_route(name: str, routes: dict | None = None) -> ServiceRoute:
     options = routes.get(name) or {}
     api = str(options.get("api") or default_api).strip()
     ref = str(options.get("key_ref") or "").strip()
-    return ServiceRoute(api, _credential_ref(api, default_api, ref, default_key), auth)
+    model = str(options.get("model") or "").strip()
+    return ServiceRoute(api, _credential_ref(api, default_api, ref, default_key), auth, model)
 
 
 def validate_services(routes: dict) -> None:

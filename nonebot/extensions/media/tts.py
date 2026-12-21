@@ -1,20 +1,12 @@
-"""[infra] 语音合成：provider 可切换（智谱 cogtts / DeepSeek），失败自动回退。
+"""[infra] 语音合成：provider 可切换（百炼 dashscope / Breeze / 智谱 cogtts / DeepSeek），失败自动回退。
 
-链路：text --(provider /audio/speech)--> PCM 24k mono
+链路：text --(provider)--> PCM 24k mono
       --(pilk.encode)--> silk（#!SILK_V，QQ 能直接发）
 飞书通道再 silk→opus 发语音气泡。
-
-为什么可切换：2026-11-15 用户充了智谱的钱（之前为「去单点」换到 DeepSeek）；
-现在把智谱设为主、DeepSeek 设兜底——单点问题靠「两家互为 fallback」解决，
-不靠二选一。哪家失败就换另一家，不抛异常：一条语音合成失败不该让整轮回复崩。
-
-念稿感是「AI 味」的一半：合成前先用廉价模型改写成口语（见 spoken_script），
-失败退回原文。
 """
 from __future__ import annotations
 
-import os
-import tempfile
+import base64
 import time
 from pathlib import Path
 
@@ -26,15 +18,17 @@ from app_core.kernel import keys
 audio_duration_ms = audio.duration_ms
 silk_to_opus = audio.silk_to_opus
 
-# ---- 两家 provider -------------------------------------------------------
+# ---- provider ------------------------------------------------------------
+DASHSCOPE_MODEL = "qwen-audio-3.0-tts-plus"
+DASHSCOPE_VOICE = "longanlingxin"
 ZHIPU_MODEL = "cogtts"
 ZHIPU_VOICES = ("tongtong", "female", "xiaochen", "chuichui", "male",
                 "jam", "kazi", "douji", "luodo")
 DEEPSEEK_VOICES = ("stella", "tide")
 # BreezBlue / Breeze TTS 2：支持音色设计、用自然语言"导演"语气；
-# 直接请求 pcm_24000，省掉解码，和智谱/DeepSeek 的 PCM 链路一致。
+# 直接请求 pcm_24000，省掉解码，和其它 provider 的 PCM 链路一致。
 BREEZE_MODEL = "breeze-tts-2"
-PCM_RATE = 24000          # 三家都是 24k mono 16bit，pilk.encode 不用改
+PCM_RATE = 24000          # 各家统一 24k mono 16bit，pilk.encode 不用改
 MAX_CHARS = 300           # 一条语音别太长（约 30 秒）
 
 # ---- 口语化改写 ----------------------------------------------------------
@@ -44,28 +38,29 @@ REWRITE_SYSTEM = (
     "可以加语气词；只输出改写后的一句话，不要解释。")
 
 _TTS_CFG = (config.load().get("tts") or {})
-PROVIDER = str(_TTS_CFG.get("provider") or "zhipu").strip().lower()
+PROVIDER = str(_TTS_CFG.get("provider") or "dashscope").strip().lower()
 VOICE = str(_TTS_CFG.get("voice") or "").strip()
 SPEED = float(_TTS_CFG.get("speed") or 1.0)
 FALLBACK = bool(_TTS_CFG.get("fallback", True))
-REWRITE = bool(_TTS_CFG.get("script_rewrite", True))
+REWRITE = bool(_TTS_CFG.get("script_rewrite", False))
 BREEZE_VOICE = str(_TTS_CFG.get("breeze_voice") or "").strip()
 BREEZE_INSTRUCTIONS = str(_TTS_CFG.get("breeze_instructions") or "").strip()
-# 情绪 → 语气指令：心情/精力/时段会影响 Breeze 怎么"演"这句话。
-MOOD_INSTRUCTIONS = bool(_TTS_CFG.get("mood_instructions", True))
 # Breeze 的生成控制：guidance 越高越"照着指令演"（1–10，默认 1）；speed 0.5–2。
 BREEZE_GUIDANCE = float(_TTS_CFG.get("breeze_guidance") or 1.0)
 BREEZE_SPEED = float(_TTS_CFG.get("breeze_speed") or 1.0)
 # 结尾补多长静音/淡出（反馈「结尾收得太快」可加长）
 TAIL_SILENCE_MS = int(_TTS_CFG.get("tail_silence_ms") or 300)
 TAIL_FADE_MS = int(_TTS_CFG.get("tail_fade_ms") or 30)
-PROVIDERS = ("breeze", "zhipu", "deepseek")
+PROVIDERS = ("dashscope", "breeze", "zhipu", "deepseek")
 if PROVIDER not in PROVIDERS:
-    PROVIDER = "zhipu"
+    PROVIDER = "dashscope"
 
 
 def voice_for(provider: str) -> str:
     """各 provider 用各自的音色配置；兜底那家用默认音色。"""
+    if provider == "dashscope":
+        cfg = config.load().get("tts") or {}
+        return str(cfg.get("dashscope_voice") or DASHSCOPE_VOICE).strip() or DASHSCOPE_VOICE
     if provider == "breeze":
         return BREEZE_VOICE
     if provider == "zhipu":
@@ -116,49 +111,73 @@ async def _pcm_zhipu(text: str, retries: int = 2,
     return await _post_pcm(route, payload, retries)
 
 
-def mood_instructions(mood: dict | None, hour: int | None = None) -> str:
-    """把情绪/时段翻译成 Breeze 的语气指令（纯函数）。
+def _wav_to_pcm(raw: bytes) -> bytes:
+    """从 WAV（含流式 RIFF 头）中提取裸 PCM bytes。"""
+    if not raw:
+        return b""
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return raw
+    pos = 12
+    while pos + 8 <= len(raw):
+        cid = raw[pos:pos + 4]
+        csize = int.from_bytes(raw[pos + 4:pos + 8], "little")
+        data_start = pos + 8
+        if cid == b"data":
+            if 0 < csize <= len(raw) - data_start:
+                return raw[data_start:data_start + csize]
+            return raw[data_start:]
+        if csize <= 0 or data_start + csize > len(raw):
+            break
+        pos = data_start + csize + (csize & 1)
+    idx = raw.find(b"data", 12)
+    if idx != -1 and idx + 8 <= len(raw):
+        return raw[idx + 8:]
+    return raw[44:] if len(raw) > 44 else b""
 
-    只描述"怎么念"，不描述"说什么"——事实层不受影响。任何异常都返回空串。
-    """
-    if not MOOD_INSTRUCTIONS:
-        return ""
-    m = mood or {}
+
+async def _pcm_dashscope(text: str, retries: int = 2,
+                         mood: dict | None = None) -> bytes | None:
+    route = service_route("tts_dashscope")
+    if not route.key():
+        return None
+    cfg = config.load().get("tts") or {}
+    model = str(cfg.get("dashscope_model") or DASHSCOPE_MODEL).strip() or DASHSCOPE_MODEL
+    voice = str(cfg.get("dashscope_voice") or DASHSCOPE_VOICE).strip() or DASHSCOPE_VOICE
+    payload = {
+        "model": model,
+        "input": {
+            "text": text,
+            "voice": voice,
+            "format": "wav",
+            "sample_rate": PCM_RATE,
+        },
+    }
     try:
-        v = float(m.get("valence") or 0.0)
-        e = float(m.get("energy") or 0.5)
-        b = float(m.get("valence_base") or 0.0)
+        r = await http_client.request(
+            "POST", route.api,
+            headers=route.headers({"Content-Type": "application/json"}),
+            json=payload, timeout=40.0,
+            retries=max(0, retries - 1), backoff=1.5,
+        )
+        audio_info = ((r.json() or {}).get("output") or {}).get("audio") or {}
+        url = str(audio_info.get("url") or "").strip()
+        raw = b""
+        if url:
+            dl = await http_client.request(
+                "GET", url, timeout=40.0,
+                retries=max(0, retries - 1), backoff=1.5,
+            )
+            raw = dl.content
+        elif audio_info.get("data"):
+            raw = base64.b64decode(audio_info["data"])
+        pcm = _wav_to_pcm(raw)
+        return pcm if len(pcm) >= 1600 else None
     except Exception:  # noqa: BLE001
-        v, e, b = 0.0, 0.5, 0.0
-    parts: list[str] = []
-    if v <= -0.25:
-        parts.append("心情偏低：声音放软放轻，语速慢一点，不要劝人")
-    elif v >= 0.25 and e >= 0.4:
-        # 精力很低时别同时喊「轻快」——两句指令会互相打架（2026-11-16 实测
-        # 当时 valence 0.52 / energy 0.09，组合出「轻快 + 轻慢」自相矛盾）。
-        parts.append("心情不错：语气轻快一点，带一点笑意")
-    if b <= -0.2:
-        parts.append("这一阵基调偏低：整体别太亮")
-    elif b >= 0.2:
-        parts.append("这一阵基调偏暖：自然放松")
-    if e <= 0.3:
-        # 只轻不拖：2026-11-16 反馈「前段太慢」——低精力改音量，不改语速。
-        parts.append("精力低：声音轻一点，语速别拖，别用力")
-    elif e >= 0.75:
-        parts.append("精力足：语速正常偏快，吐字清楚")
-    if hour is None:
-        import time as _time
-        hour = _time.localtime().tm_hour
-    if hour >= 23 or hour < 6:
-        parts.append("深夜：压低声音，像怕吵到人")
-    elif 6 <= hour <= 9:
-        parts.append("早上：声音清一点，别太亢奋")
-    return ("语气：" + "；".join(parts)) if parts else ""
+        return None
 
 
 def _breeze_instructions(mood: dict | None = None) -> str:
-    dynamic = mood_instructions(mood)
-    return " ".join(x for x in (BREEZE_INSTRUCTIONS, dynamic) if x).strip()
+    return BREEZE_INSTRUCTIONS
 
 
 async def _breeze_request(text: str, output_format: str, retries: int = 2,
@@ -220,8 +239,19 @@ async def _post_pcm(route, payload: dict, retries: int) -> bytes | None:
         return None
 
 
-_PCM_FUNCS = {"breeze": _pcm_breeze, "zhipu": _pcm_zhipu,
-              "deepseek": _pcm_deepseek}
+_PCM_FUNCS = {"dashscope": _pcm_dashscope, "breeze": _pcm_breeze,
+              "zhipu": _pcm_zhipu, "deepseek": _pcm_deepseek}
+
+
+def _provider_order() -> list[str]:
+    cfg = config.load().get("tts") or {}
+    prov = str(cfg.get("provider") or PROVIDER).strip().lower()
+    if prov not in PROVIDERS:
+        prov = PROVIDER
+    order = [prov]
+    if bool(cfg.get("fallback", FALLBACK)):
+        order += [p for p in PROVIDERS if p != prov]
+    return order
 
 
 def _clip_text(t: str, limit: int = MAX_CHARS) -> str:
@@ -269,10 +299,7 @@ async def synth_opus(text: str, *, retries: int = 2,
     if rewrite:
         t = await spoken_script(t)
     t = _clip_text(t)
-    order = [PROVIDER]
-    if FALLBACK:
-        order += [p for p in PROVIDERS if p != PROVIDER]
-    for prov in order:
+    for prov in _provider_order():
         pcm = await _PCM_FUNCS[prov](t, retries, mood)
         if pcm:
             return _pcm_to_opus(_pad_pcm(pcm))
@@ -284,7 +311,7 @@ async def synth(text: str, *, voice: str | None = None,
                 rewrite: bool = True) -> Path | None:
     """合成一条 silk，返回路径；失败返回 None。
 
-    voice 参数保留兼容旧调用；实际音色由 config.tts.voice 决定。
+    voice 参数保留兼容旧调用；实际音色由 config.tts.voice / dashscope_voice 决定。
     """
     t = (text or "").strip()
     if not t:
@@ -293,11 +320,8 @@ async def synth(text: str, *, voice: str | None = None,
         t = await spoken_script(t)
     t = _clip_text(t)
 
-    order = [PROVIDER]
-    if FALLBACK:
-        order += [p for p in PROVIDERS if p != PROVIDER]
     pcm: bytes | None = None
-    for prov in order:
+    for prov in _provider_order():
         pcm = await _PCM_FUNCS[prov](t, retries, mood)
         if pcm:
             break
