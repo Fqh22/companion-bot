@@ -1,48 +1,35 @@
 # Companion Bot
 
-极简微内核个人陪伴机器人。面向单主人私聊（QQ / 飞书，可扩展多平台适配器），支持任意 OpenAI 兼容模型热切换。
+![Python](https://img.shields.io/badge/Python-3.12+-5B7C99?style=flat)
+![Memory](https://img.shields.io/badge/Memory-SQLite%20%2B%20Markdown-6B8E78?style=flat)
+![Channels](https://img.shields.io/badge/Channels-QQ%20%7C%20Feishu%20%7C%20MCP-8C7A6B?style=flat)
+![License](https://img.shields.io/badge/License-MIT-7A7A7A?style=flat)
 
-[文档索引](docs/README.md) · [配置示例](nonebot/config.example.yaml) · [安全说明](SECURITY.md) · [MIT](LICENSE)
+一个给日常留一点温度的私人 AI 陪伴底座。
 
-## 设计原则
+我并不想造什么无所不能的“超级助手”，只是希望在每天都会打开的 QQ 和飞书里，有一个熟悉、坦诚、能记住生活细碎片段的伙伴——想聊时接得住话，不想聊时安静待着；哪怕以后模型一代代更迭，留下的记忆与相处感依然还在。
 
-- **内核极简**：只负责对话编排、原始历史、身份隔离与投递，不夹带业务逻辑。
-- **能力外置**：记忆、语音、表情包、笔记、联网与 MCP 均为可拔插扩展，关闭后仍可正常对话。
-- **数据归自己**：原话在 SQLite，记忆与笔记是纯本地 Markdown + 可重建 FTS5，无向量库锁定。
-- **模型可换**：通过 `openai_compatible` 或 `deepseek` 协议配置路由，切模型不丢记忆与关系。
+> 删删改改这么久，最后留给它的标准其实很简单：  
+> **用得越久，我还愿意继续和它聊下去吗？**
 
-## 目录结构
+## 一点不算宏大、但认真的坚持
 
-| 路径 | 职责 |
-|---|---|
-| `nonebot/app_core/` | 微内核与基础设施（`runtime` / `history` / `llm` / `extensions` / `delivery`） |
-| `nonebot/extensions/` | 独立可扩展能力模块（通过 `setup(ctx)` 注册工具、钩子与命令） |
-| `nonebot/adapters/` | 平台消息适配（QQ、飞书及可选 `nanobot` 桥接） |
-| `nonebot/plugins/` | NoneBot 通道入口（`chat` / `feishu`） |
-| `ops/` | 部署、原子切换、备份恢复、健康检查与离线校验脚本 |
+- **把主动权还给“人”，而不是功能清单**  
+  能做的事可以很多，但不需要每一轮都急着刷存在感。记忆平时安静躺着，用到时再翻；后台的主动心跳帮你留意邮件、GitHub 和刚冒头的 AI 圈动态，绝大多数时候保持沉默（`SILENT`），只在真的值得提一嘴时，像朋友顺手发来一句消息。
+- **工程守住边界，语气留给当下**  
+  以前也试过写很多条条框框去规范 AI 怎么说话，后来发现越管越像客服。现在把分工想明白了：代码只负责把底子打稳（不断流、不丢话、保护隐私、半夜不打扰），至于怎么接话、认真还是打趣，交给模型和当下的语境。换模型像换电池，记忆与关系原封不动。
+- **所有记忆，都该是人打开就能读懂的文字**  
+  放弃了黑盒向量库。聊过的原话留在 SQLite，沉淀下来的记忆和笔记都是纯本地 Markdown（配上随时可重建的 FTS5 索引）。就算哪天不再运行这套程序，它们依然是干干净净、属于你自己的记录。
 
-## 内置推荐扩展
+## 房间布局
 
-| 扩展 | 能力 |
-|---|---|
-| `core_memory` | 稳定前缀 3 块（`user` / `focus` / `style`），支持自动捕捉长期纠正 |
-| `md_memory` | Markdown 双时态记忆 + FTS5（默认 `auto_recall: false`，按需检索） |
-| `history_search` | 只读检索 `chat.db` L0 历史原话（FTS5） |
-| `media` | 语音收发与主动 `voice_send` 工具 |
-| `meme_ext` | 表情包工具 `meme_send` 与媒体压缩 |
-| `draw_ext` | 按需生图工具 `draw_image`（复用百炼 `qwen-image-3.0-pro` 等多模态生图端点） |
-| `heartbeat_ext` | 可插拔主动心跳（默认 `dry_run: true`，`email` / `github` / `ai_radar` 实时源 + 国内精搜，`/heartbeat` 控制） |
-| `kb_ext` | 本地 Markdown 笔记读写与 FTS5 检索 |
-| `web_ext` | 联网搜索、网页抓取与天气感知 |
-| `ops_cmd` | `/ping` `/usage` `/inspect` `/reload_persona` `/help` |
-| `mcp_connector` | 外接标准 MCP 服务（stdio / SSE / Streamable HTTP） |
+- `nonebot/app_core/` — 极简微内核（对话循环、原始历史、身份与隐私隔离、流式投递、安全防护）
+- `nonebot/extensions/` — 按需装卸的扩展：`core_memory` · `md_memory` · `history_search` · `web_ext` · `draw_ext` · `heartbeat_ext` · `mcp_connector`（另有 `media` / `meme_ext` / `kb_ext` / `ops_cmd` 按需启用）
+- `nonebot/adapters/` & `plugins/` — QQ / 飞书 / 终端 / 可选 `nanobot` 通道适配
+- `ops/` — 原子发布、备份恢复演练与 22 项离线验证（`python ops/verify.py --profile all`）
 
-## 离线验证
+[架构与扩展](docs/01-架构与扩展.md) · [部署与运维](docs/02-部署与运维.md) · [配置示例](nonebot/config.example.yaml) · [安全说明](SECURITY.md) · [MIT](LICENSE)
 
-```sh
-python -m pip install -e ".[all]"
-python ops/verify.py --profile static
-python ops/verify.py --profile all
-```
+---
 
-多工作树或独立运行目录时，用 `QQBOT_CODE_DIR` 指向目标 `nonebot/`，用 `QQBOT_ROOT` 隔离数据根。
+这不是一个追求大而全或一键开箱的商业框架，只是一块我打算长期打理的自留地。如果你恰好路过，在这里看到了某一点有共鸣的思路，那把它敞开门放在这里，就已经很值得了。
