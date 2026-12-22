@@ -31,6 +31,7 @@
 | `media` | 语音收发与主动 `voice_send` 工具 |
 | `meme_ext` | 表情包工具 `meme_send` 与媒体压缩 |
 | `draw_ext` | 按需生图工具 `draw_image`（复用百炼 `qwen-image-3.0-pro` 等多模态生图端点） |
+| `heartbeat_ext` | 可插拔主动心跳（默认 `dry_run: true`，首批接入 `email` / `github` / `ai_radar`，`/heartbeat` 控制） |
 | `kb_ext` | 本地 Markdown 笔记读写与 FTS5 检索 |
 | `web_ext` | 联网搜索、网页抓取与天气感知 |
 | `ops_cmd` | `/ping` `/usage` `/inspect` `/reload_persona` `/help` |

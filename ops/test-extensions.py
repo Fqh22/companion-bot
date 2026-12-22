@@ -590,6 +590,322 @@ async def run_checks() -> None:
         finally:
             await rt_draw.shutdown()
 
+        # 12. heartbeat_ext：零工具污染、三源采集过滤与去重、护栏、dry_run/live 投递与 /heartbeat 命令
+        import datetime as _dt
+        import email.message as _emsg
+        import httpx as _httpx
+        from app_core import proactive_channels as _pc, web as _web_mod
+        from app_core.delivery import Receipt as _Receipt
+        from app_core.kernel import keys as _keys_mod
+
+        hb_dir = tmp / "hb-test"
+        hb_dir.mkdir(parents=True, exist_ok=True)
+        hb_cfg = {
+            "admin": {"user_id": "123456"},
+            "feishu": {"enabled": True, "owner_open_id": "ou_test"},
+            "llm": {"model": "fake", "api": "https://example.invalid/v1/chat/completions"},
+            "extensions": {
+                "enabled": ["heartbeat_ext"],
+                "config": {
+                    "heartbeat_ext": {
+                        "dry_run": True,
+                        "channel": "feishu",
+                        "interval_minutes": 60,
+                        "quiet_start": "23:30",
+                        "quiet_end": "08:30",
+                        "max_daily": 2,
+                        "chat_cooldown_minutes": 20,
+                        "unanswered_cooldown_hours": 12,
+                        "sources": ["email", "github", "ai_radar"],
+                        "sources_config": {
+                            "ai_radar": {"slots": ["12:30", "19:30"], "slot_window_minutes": 90},
+                        },
+                    }
+                },
+            },
+        }
+        sent_hb: list[tuple[str, str]] = []
+        recorded_hb: list[tuple[str, str, str]] = []
+        judge_calls: list[list[dict]] = []
+        judge_reply_box = {"text": "刚看到个值得留意的事：OpenAI 发了新版本。"}
+        history_rows: list[dict] = []
+
+        class _FakeHbCore:
+            cfg = hb_cfg
+            admin_uid = "123456"
+            platform_owner_session = "feishu:ou_test"
+            proactive_channels = _pc
+
+            def is_owner(self, sess: str) -> bool:
+                return sess in ("private:123456", "feishu:ou_test")
+
+            def persona_for(self, _sess: str) -> dict:
+                return {"system_prompt": "你是他熟悉的日常伙伴。"}
+
+            async def history(self, _sess: str, max_items: int = 4):
+                return history_rows[-max_items:]
+
+            async def complete(self, messages, max_tokens=None):
+                judge_calls.append(messages)
+                return judge_reply_box["text"]
+
+            async def record_assistant(self, sess: str, text: str, kind: str = "push"):
+                recorded_hb.append((sess, text, kind))
+
+            def spawn_background(self, coro):
+                return asyncio.create_task(coro)
+
+        async def _fake_feishu_send(text: str):
+            sent_hb.append(("feishu", text))
+            return _Receipt("feishu", "msg-hb-1")
+
+        fake_hb_core = _FakeHbCore()
+        loaded_hb = extensions.manager.load_all(core=fake_hb_core, cfg=hb_cfg, ext_dir=CODE / "extensions")
+        check("heartbeat_ext 加载成功且注册零工具",
+              loaded_hb == ["heartbeat_ext"]
+              and len(extensions.manager.tool_specs()) == 0
+              and extensions.manager.get_command("heartbeat") is not None,
+              f"loaded={loaded_hb} tools={len(extensions.manager.tool_specs())}")
+
+        import sys as _sys
+        hb_mod = _sys.modules["companion_ext_heartbeat_ext"]
+        hb_email_mod = _sys.modules["companion_ext_heartbeat_ext.sources.email_imap"]
+        hb_gh_mod = _sys.modules["companion_ext_heartbeat_ext.sources.github_source"]
+        hb_ai_mod = _sys.modules["companion_ext_heartbeat_ext.sources.ai_radar"]
+        hb_engine_mod = _sys.modules["companion_ext_heartbeat_ext.engine"]
+
+        # 验证 startup 钩子在异步主循环中正常工作，shutdown 可干净回收后台任务
+        await extensions.manager.emit("startup", {})
+        await extensions.manager.emit("shutdown", {})
+
+        # 邮件过滤与脱敏 + IMAP BODY.PEEK[] 只读检查
+        assert hb_email_mod.filter_and_sanitize_email("您的验证码是 123456", "a@b.com", "code 123456") is None
+        assert hb_email_mod.filter_and_sanitize_email("限时特惠大促领券", "shop@b.com", "快来买") is None
+        assert hb_email_mod.filter_and_sanitize_email("重要通知", "noreply@b.com", "您的登录验证码为 889900，请勿泄露") is None
+        fake_key = "sk" + "-" + "1234567890abcdef1234"
+        fake_card = "62220212" + "34567890123"
+        kept_mail = hb_email_mod.filter_and_sanitize_email(
+            "面试邀请", "hr@example.com", f"请于明日沟通，密钥 {fake_key} 卡号 {fake_card}"
+        )
+        check("heartbeat_ext 邮件过滤验证码/广告并脱敏密钥与卡号",
+              kept_mail is not None
+              and fake_key not in kept_mail["snippet"]
+              and fake_card not in kept_mail["snippet"]
+              and "[已脱敏密钥]" in kept_mail["snippet"]
+              and "[已脱敏卡号/长号]" in kept_mail["snippet"],
+              kept_mail)
+
+        imap_calls: list[tuple] = []
+
+        class _FakeImap:
+            def __init__(self, host, port, timeout=12):
+                imap_calls.append(("init", host, port))
+
+            def login(self, _u, _p):
+                return "OK", [b""]
+
+            def select(self, mbox, readonly=False):
+                imap_calls.append(("select", mbox, readonly))
+                return "OK", [b"1"]
+
+            def response(self, code):
+                return code, [b"42"]
+
+            def uid(self, cmd, *args):
+                imap_calls.append(("uid", cmd, args))
+                if cmd == "SEARCH":
+                    return "OK", [b"10 11"]
+                raw = _emsg.EmailMessage()
+                raw["Subject"] = "验证码 111111" if args[0] == b"10" else "合作确认"
+                raw["From"] = "alice@example.com"
+                raw["Date"] = "Tue, 22 Dec 2026 12:00:00 +0800"
+                raw.set_content("明天下午三点见")
+                return "OK", [(b"11 (BODY[] {10})", raw.as_bytes())]
+
+            def logout(self):
+                return "BYE", [b""]
+
+        with _patch.object(hb_email_mod.imaplib, "IMAP4_SSL", _FakeImap), \
+             _patch.object(_keys_mod, "get", side_effect=lambda k, d="": "fake-imap-code" if k == "qqmail_imap" else "fake-gh-tok"):
+            esrc = hb_email_mod.EmailSource({"key_ref": "qqmail_imap", "lookback_hours": 12}, hb_cfg)
+            esigs, eerrs = await esrc.collect({}, now=_dt.datetime(2026, 12, 22, 13, 0, tzinfo=_dt.timezone(_dt.timedelta(hours=8))))
+        check("heartbeat_ext IMAP 使用 readonly 与 BODY.PEEK[] 并生成稳定 UID",
+              not eerrs and len(esigs) == 1 and esigs[0].id == "email:42:11"
+              and ("select", "INBOX", True) in imap_calls
+              and all("BODY.PEEK[]" in str(c[2]) for c in imap_calls if c[0] == "uid" and c[1] == "FETCH"),
+              f"sigs={esigs} calls={imap_calls}")
+
+        # GitHub 信号源（通知 + Star Release + 404 忽略）
+        class _FakeGhResp:
+            def __init__(self, status_code: int, payload):
+                self.status_code = status_code
+                self._payload = payload
+                self.request = _httpx.Request("GET", "https://api.github.com/fake")
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise _httpx.HTTPStatusError("err", request=self.request, response=self)
+
+            def json(self):
+                return self._payload
+
+        class _FakeGhClient:
+            def __init__(self, timeout=8.0):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_a):
+                return False
+
+            async def get(self, url, headers=None):
+                if "/notifications" in url:
+                    return _FakeGhResp(200, [{
+                        "id": "99",
+                        "unread": True,
+                        "reason": "mention",
+                        "updated_at": "2026-12-22T04:00:00Z",
+                        "subject": {"type": "Issue", "title": "Need review"},
+                        "repository": {"full_name": "acme/demo", "html_url": "https://github.com/acme/demo"},
+                    }])
+                if "/user/starred" in url:
+                    return _FakeGhResp(200, [{"full_name": "org/has-rel"}, {"full_name": "org/no-rel"}])
+                if "/org/has-rel/releases/latest" in url:
+                    return _FakeGhResp(200, {
+                        "tag_name": "v2.0.0",
+                        "name": "Major v2",
+                        "published_at": "2026-12-22T03:00:00Z",
+                        "html_url": "https://github.com/org/has-rel/releases/tag/v2.0.0",
+                        "body": "新特性",
+                    })
+                return _FakeGhResp(404, {})
+
+        with _patch.object(hb_gh_mod.httpx, "AsyncClient", _FakeGhClient), \
+             _patch.object(_keys_mod, "get", return_value="fake-gh-tok"):
+            gsrc = hb_gh_mod.GitHubSource({"release_hours": 48}, hb_cfg)
+            gsigs, gerrs = await gsrc.collect({}, now=_dt.datetime(2026, 12, 22, 13, 0, tzinfo=_dt.timezone(_dt.timedelta(hours=8))))
+        check("heartbeat_ext GitHub 采集通知与新 Release 并忽略 404",
+              not gerrs and {s.id for s in gsigs} == {
+                  "github:notif:99:2026-12-22T04:00:00Z",
+                  "github:release:org/has-rel:v2.0.0",
+              },
+              f"errs={gerrs} sigs={gsigs}")
+
+        # AI Radar 窗口门控 + RSS 解析
+        search_calls: list[str] = []
+
+        async def _fake_web_search(q: str, count: int = 5):
+            search_calls.append(q)
+            return "搜索结果：\n1. 某大模型发布新版（2026-12-22）"
+
+        with _patch.object(_web_mod, "search", _fake_web_search):
+            asrc = hb_ai_mod.AiRadarSource({"slots": ["12:30", "19:30"], "slot_window_minutes": 90}, hb_cfg)
+            st_ai: dict = {"ai_radar_slots_done": [], "_pending_ai_slots": []}
+            outside_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 10, 0))
+            check("heartbeat_ext ai_radar 窗口外不调用 web.search",
+                  not outside_sigs and not search_calls, str(search_calls))
+            in_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 12, 45))
+            st_ai["ai_radar_slots_done"] = list(st_ai["_pending_ai_slots"])
+            st_ai["_pending_ai_slots"] = []
+            calls_after_first = len(search_calls)
+            again_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 13, 15))
+            check("heartbeat_ext ai_radar 窗口内触发一次且同窗口不重复搜索",
+                  len(in_sigs) == 2 and calls_after_first == 2 and not again_sigs and len(search_calls) == 2,
+                  f"in={len(in_sigs)} calls={len(search_calls)} again={len(again_sigs)}")
+
+        parsed_rss = hb_ai_mod.parse_feed_xml(
+            "<rss><channel><item><title>AI News</title><link>https://example.com/1</link>"
+            "<description>&lt;b&gt;Release&lt;/b&gt;</description></item></channel></rss>"
+        )
+        check("heartbeat_ext RSS 解析去标签",
+              len(parsed_rss) == 1 and parsed_rss[0]["title"] == "AI News" and parsed_rss[0]["summary"] == "Release",
+              parsed_rss)
+
+        # HeartbeatEngine 护栏：免打扰 / 无信号 / dry_run / SILENT / live 投递 / 去重 / 每日上限
+        fake_sig = hb_mod.base.Signal(id="email:1:1", source="email", title="重要邮件", summary="请查收", ts="12-22 12:00")
+        sig_box = {"items": [fake_sig]}
+
+        class _FakeSrc:
+            name = "email"
+
+            async def collect(self, _st, *, now, force=False):
+                return list(sig_box["items"]), []
+
+        orig_load_hb = cfg_mod.load
+        cfg_mod.load = lambda force=False: hb_cfg
+        _pc.register("feishu", _fake_feishu_send)
+        try:
+            with _patch.object(hb_engine_mod, "build_sources", return_value=[_FakeSrc()]):
+                eng = hb_engine_mod.HeartbeatEngine(
+                    fake_hb_core, dict(hb_cfg["extensions"]["config"]["heartbeat_ext"]), hb_dir / "eng", extensions.log
+                )
+                r_quiet_1 = await eng.tick(now=_dt.datetime(2026, 12, 22, 23, 45))
+                r_quiet_2 = await eng.tick(now=_dt.datetime(2026, 12, 23, 7, 0))
+                check("heartbeat_ext 免打扰时段跳过且不调模型",
+                      r_quiet_1["decision"] == "SKIPPED" and r_quiet_1["reason"] == "quiet_hours"
+                      and r_quiet_2["decision"] == "SKIPPED" and not judge_calls,
+                      f"{r_quiet_1} {r_quiet_2}")
+
+                sig_box["items"] = []
+                r_empty = await eng.tick(now=_dt.datetime(2026, 12, 22, 14, 0))
+                check("heartbeat_ext 无信号时不调模型",
+                      r_empty["decision"] == "NO_SIGNAL" and not judge_calls, r_empty)
+
+                sig_box["items"] = [fake_sig]
+                r_dry = await eng.tick(now=_dt.datetime(2026, 12, 22, 14, 10))
+                check("heartbeat_ext dry_run 只记草稿不发飞书不写历史",
+                      r_dry["decision"] == "DRY_RUN" and not sent_hb and not recorded_hb and len(judge_calls) == 1,
+                      f"r={r_dry} sent={sent_hb} rec={recorded_hb}")
+
+                # 去重生效：相同信号不再触发模型
+                r_dedup = await eng.tick(now=_dt.datetime(2026, 12, 22, 15, 0))
+                check("heartbeat_ext 去重生效（已见信号跳过）",
+                      r_dedup["decision"] == "NO_SIGNAL" and len(judge_calls) == 1, r_dedup)
+
+                # live + SILENT 不发送
+                eng.ext_cfg["dry_run"] = False
+                eng.ext_cfg["max_daily"] = 1
+                judge_reply_box["text"] = "SILENT"
+                sig_box["items"] = [hb_mod.base.Signal(id="email:1:2", source="email", title="水文", summary="无")]
+                r_silent = await eng.tick(now=_dt.datetime(2026, 12, 22, 15, 30))
+                check("heartbeat_ext SILENT 不发送飞书",
+                      r_silent["decision"] == "SILENT" and not sent_hb and not recorded_hb, r_silent)
+
+                # live 正常发送 + 回写历史 + 撞每日上限
+                judge_reply_box["text"] = "刚看到一条重要邮件，顺手喊你看一下。"
+                sig_box["items"] = [hb_mod.base.Signal(id="email:1:3", source="email", title="面试通知", summary="明日")]
+                r_live = await eng.tick(now=_dt.datetime(2026, 12, 22, 16, 0))
+                r_cap = await eng.tick(now=_dt.datetime(2026, 12, 22, 17, 0))
+                check("heartbeat_ext live 推送飞书、写回历史并受每日上限约束",
+                      r_live["decision"] == "SENT" and len(sent_hb) == 1 and sent_hb[0][0] == "feishu"
+                      and len(recorded_hb) == 1 and recorded_hb[0][2] == "proactive:heartbeat"
+                      and r_cap["decision"] == "SKIPPED" and r_cap["reason"] == "daily_cap",
+                      f"live={r_live} cap={r_cap} sent={sent_hb}")
+
+                # /heartbeat 命令链路（status / pause / resume / run）
+                c_status = await extensions.manager.dispatch_text(
+                    "/heartbeat status", session="feishu:ou_test", user_id="ou_test", is_owner=True
+                )
+                c_pause = await extensions.manager.dispatch_text(
+                    "/heartbeat pause", session="feishu:ou_test", user_id="ou_test", is_owner=True
+                )
+                c_resume = await extensions.manager.dispatch_text(
+                    "/heartbeat resume", session="feishu:ou_test", user_id="ou_test", is_owner=True
+                )
+                c_run = await extensions.manager.dispatch_text(
+                    "/heartbeat run", session="feishu:ou_test", user_id="ou_test", is_owner=True
+                )
+                check("heartbeat_ext /heartbeat 命令全链路可用",
+                      c_status is not None and "Heartbeat 状态" in c_status and "chat_followup" in c_status
+                      and c_pause == "Heartbeat 已暂停。"
+                      and c_resume == "Heartbeat 已恢复。"
+                      and c_run is not None and "DRY_RUN" in c_run,
+                      f"status={c_status} run={c_run}")
+        finally:
+            _pc.unregister("feishu")
+            cfg_mod.load = orig_load_hb
+
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})
         check("清空 enabled 后扩展完全卸载", not extensions.manager.loaded() and not extensions.manager.tool_specs())

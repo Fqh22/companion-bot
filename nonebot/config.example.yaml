@@ -154,6 +154,22 @@ extensions:
   # 各扩展的私有配置，键名为扩展名。
   # 说明：md_memory.auto_recall 与 md_memory.auto_extract 均默认为 false（交由主循环按需检索与显式写入）；
   # 如需开启规则联想或后台自动提炼，可显式设为 {md_memory: {auto_recall: true, auto_extract: true}}。
+  # heartbeat_ext 示例（默认 dry_run: true，零工具污染，首批接入 email/github/ai_radar，其他空位通过注册表扩展）：
+  # config:
+  #   heartbeat_ext:
+  #     dry_run: true
+  #     channel: feishu
+  #     interval_minutes: 60
+  #     quiet_start: "23:30"
+  #     quiet_end: "08:30"
+  #     max_daily: 2
+  #     chat_cooldown_minutes: 20
+  #     unanswered_cooldown_hours: 12
+  #     sources: ["email", "github", "ai_radar"]
+  #     sources_config:
+  #       email: {imap_host: "imap.qq.com", imap_port: 993, key_ref: "qqmail_imap", lookback_hours: 12, max_emails: 15}
+  #       github: {key_ref: "github", api_bases: ["https://api.github.com"], release_hours: 48, max_notifications: 15, max_star_releases: 10}
+  #       ai_radar: {slots: ["12:30", "19:30"], slot_window_minutes: 90, feeds: [], watch_repos: []}
   config: {}
 
 context:
