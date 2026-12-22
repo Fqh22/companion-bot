@@ -40,6 +40,7 @@ _TEXT_ONLY_RE = re.compile(
 _VOICE_HINTS = ("用语音", "语音说", "发语音", "语音回", "亲口说", "读给我听", "念给我听")
 _READ_ALOUD_HINTS = ("读一遍", "念一遍", "读一下", "念一下", "朗读", "照着读", "照着念", "原样念", "一字不差", "读给我听", "念给我听")
 ACTIVE_SESSION: contextvars.ContextVar[str] = contextvars.ContextVar("active_session", default="")
+ACTIVE_INBOUND_ID: contextvars.ContextVar[int] = contextvars.ContextVar("active_inbound_id", default=0)
 
 
 def _strip_leading_timestamp(text: str) -> str:
@@ -435,12 +436,14 @@ class Runtime(HistoryMixin):
                     defer_history=False, window="", event_ids=(), quote_text=None, **kwargs):
         async with self._locks[session]:
             _session_tok = ACTIVE_SESSION.set(session)
+            _inbound_tok = ACTIVE_INBOUND_ID.set(0)
             try:
                 return await self._reply_locked(
                     session, user_text, images=images, on_sentence=on_sentence,
                     store_text=store_text, defer_history=defer_history,
                     window=window, event_ids=event_ids, quote_text=quote_text, **kwargs)
             finally:
+                ACTIVE_INBOUND_ID.reset(_inbound_tok)
                 ACTIVE_SESSION.reset(_session_tok)
 
     def last_inspect(self, session: str) -> dict | None:
@@ -501,8 +504,10 @@ class Runtime(HistoryMixin):
             history = await self.history(session)
             last_ts = await self.last_user_ts(session)
             gap_hours = max(0.0, (time.time() - last_ts) / 3600.0) if last_ts else 0.0
-            await self.persist_inbound(session, user_text if store_text is None else store_text,
-                                       window=window, event_ids=event_ids, turn_id=view["rid"])
+            inbound_mid = await self.persist_inbound(session, user_text if store_text is None else store_text,
+                                                     window=window, event_ids=event_ids, turn_id=view["rid"])
+            if inbound_mid and int(inbound_mid) > 0:
+                ACTIVE_INBOUND_ID.set(int(inbound_mid))
             if timing:
                 timing.mark("inbound_saved")
 

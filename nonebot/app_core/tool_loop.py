@@ -136,8 +136,11 @@ async def run(core, msgs: list[dict], *,
         calls = msg.get("tool_calls") or []
         if not calls:
             return await publish(msg)
+        dropped = msg.get("content") or ""
+        if dropped:
+            log.info("工具轮未投递的中间正文（%d 字）已丢弃，下一轮将完整回复", len(dropped))
         work.append({"role": "assistant",
-                     "content": msg.get("content") or "",
+                     "content": "",
                      "tool_calls": calls})
         # 官方要求：带 tools 的请求必须把每轮 reasoning_content 原样回传，
         # 否则后续请求可能 400。关闭思考时该字段为空，不用带。

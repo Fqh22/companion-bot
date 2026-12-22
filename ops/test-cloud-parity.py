@@ -340,6 +340,57 @@ async def run() -> None:
             check("md_memory list_items(None) 覆盖全部活跃记忆且无重复编号",
                   len(all_active) >= 86 and len(all_ids) == len(set(all_ids)) and "legacy-000" in all_ids,
                   f"count={len(all_active)}")
+
+            # 工具轮未投递的中间正文不回灌给模型，避免下一轮误以为用户已收到
+            import re as _re
+            from types import SimpleNamespace
+            from app_core import tool_loop as tl_mod
+            from app_core.runtime import ACTIVE_INBOUND_ID
+
+            seen_assistant_contents: list[str] = []
+
+            async def fake_tl_complete(msgs, tools_arg):
+                for m in msgs:
+                    if m.get("role") == "assistant" and m.get("tool_calls"):
+                        seen_assistant_contents.append(str(m.get("content") or ""))
+                if not seen_assistant_contents:
+                    return {
+                        "content": "这是未投递的中间长回复",
+                        "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "dummy", "arguments": "{}"}}],
+                    }
+                return {"content": "完整最终回复", "tool_calls": []}
+
+            async def fake_tl_exec(_core, _name, _args, _imgs):
+                return "ok"
+
+            fake_tl_tools = SimpleNamespace(
+                TOOLS=[{"type": "function", "function": {"name": "dummy"}}],
+                READ_ONLY_TOOLS={"dummy"},
+                execute=fake_tl_exec,
+            )
+            tl_out = await tl_mod.run(
+                rt, [{"role": "user", "content": "问题"}],
+                complete=fake_tl_complete, stream=None,
+                tools_mod=fake_tl_tools, tools_banned=set(),
+                max_rounds=3, tool_timeout=5.0, total_timeout=10.0,
+            )
+            check("tool_loop 不把未投递的中间正文回灌给下一轮模型",
+                  seen_assistant_contents == [""] and tl_out == "完整最终回复",
+                  f"seen={seen_assistant_contents!r} out={tl_out!r}")
+
+            tok_mid = ACTIVE_INBOUND_ID.set(12345)
+            try:
+                save_src = await rt.tools.execute(rt, "md_mem_save", {
+                    "title": "溯源测试",
+                    "content": "绑定原始消息编号",
+                })
+            finally:
+                ACTIVE_INBOUND_ID.reset(tok_mid)
+            m_id = _re.search(r"\[([A-Za-z0-9_-]+)\]", save_src)
+            src_raw = (notes_dir / f"{m_id.group(1)}.md").read_text(encoding="utf-8") if m_id else ""
+            check("md_mem_save 自动写入当前入站消息编号到 source_msg_ids",
+                  bool(m_id) and "source_msg_ids:" in src_raw and "12345" in src_raw,
+                  f"res={save_src!r}")
         finally:
             await rt.shutdown()
 

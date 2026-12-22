@@ -445,9 +445,18 @@ def setup(ctx) -> None:
             return "title 和 content 不能为空。"
         tags = (args or {}).get("tags") or []
         supersedes = str((args or {}).get("supersedes") or "").strip()
+        src_ids: list[int] = []
+        try:
+            from app_core.runtime import ACTIVE_INBOUND_ID
+
+            mid = int(ACTIVE_INBOUND_ID.get() or 0)
+            if mid > 0:
+                src_ids = [mid]
+        except Exception:  # noqa: BLE001
+            src_ids = []
         try:
             meta = store.save(title, content, tags=tags if isinstance(tags, list) else [],
-                              supersedes=supersedes)
+                              supersedes=supersedes, source_msg_ids=src_ids)
         except ValueError as e:
             return str(e)
         extra = f"（已取代旧记忆 {supersedes}）" if supersedes else ""
@@ -477,7 +486,7 @@ def setup(ctx) -> None:
     )
     ctx.add_tool(
         "md_mem_save",
-        "写入一条可读可迁移的 Markdown 长期记忆；若更新旧结论，填 supersedes=旧编号 形成双时态取代链。",
+        "写入一条长期稳定的事实、决定或明确偏好（不记录讨论中未定论的临时猜测）；若后续推翻或更新旧结论，必须填 supersedes=旧编号 将旧条目失效。",
         {
             "type": "object",
             "properties": {
