@@ -286,6 +286,34 @@ async def main() -> None:
                               (("feishu:test-message-id", "实际送达"),))],
           ledger.records)
 
+    # 11. 多气泡落库保留换行（不再用空串粘连）
+    multi_core = FakeCore()
+    await TurnRunner(
+        FakeEngine(["第一段。", "第二段。"], OutboundMessage(chunks=["第三段。"]), core=multi_core),
+        FakeChannel(), deadline=5).run(InboundMessage(session="private:multi", text="hi"))
+    check("多气泡确认送达后以换行拼接写回历史",
+          multi_core.lines == ["第一段。\n第二段。\n第三段。"], str(multi_core.lines))
+
+    # 12. 长等待后收敛人工停顿，并扣减流式自然间隔
+    orig_pace, orig_gap = pacing.pace_seconds, pacing.gap_seconds
+    try:
+        pacing.pace_seconds = lambda *a, **k: 1.5
+        pacing.gap_seconds = lambda *a, **k: 1.5
+        pr = TurnRunner(FakeEngine([], OutboundMessage()), FakeChannel(), deadline=30)
+        t_start_old = time.monotonic() - 5.0
+        t0 = time.monotonic()
+        await pr._pace_and_send("private:pace1", "第二段", 1, t_start_old, last_sent_at=None)
+        dt_capped = time.monotonic() - t0
+        check("总等待 ≥4.5s 后人工停顿收敛到 ≤0.15s", dt_capped < 0.35, f"{dt_capped:.3f}s")
+
+        t0 = time.monotonic()
+        await pr._pace_and_send("private:pace2", "第二段", 1, t_start_old, last_sent_at=time.monotonic() - 0.5)
+        dt_deducted = time.monotonic() - t0
+        check("流式已自然间隔超过阈值时不额外 sleep", dt_deducted < 0.08, f"{dt_deducted:.3f}s")
+    finally:
+        pacing.pace_seconds = orig_pace
+        pacing.gap_seconds = orig_gap
+
     return report()
 
 

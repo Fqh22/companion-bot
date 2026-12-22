@@ -216,13 +216,6 @@ class LLM:
                 delta = choice.get("delta") or {}
                 if delta.get("reasoning_content"):
                     reasoning += delta["reasoning_content"]
-                if delta.get("content"):
-                    content += delta["content"]
-                    if on_text:
-                        try:
-                            await on_text(delta["content"])
-                        except Exception:
-                            pass
                 for tc in (delta.get("tool_calls") or []):
                     try:
                         idx = int(tc.get("index", 0))
@@ -238,6 +231,13 @@ class LLM:
                         slot["function"]["name"] += fn["name"]
                     if fn.get("arguments"):
                         slot["function"]["arguments"] += fn["arguments"]
+                if delta.get("content"):
+                    content += delta["content"]
+                    if on_text and not calls:
+                        try:
+                            await on_text(delta["content"])
+                        except Exception:
+                            pass
 
         if usage:
             try:

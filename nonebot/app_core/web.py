@@ -177,12 +177,12 @@ async def search(query: str, count: int = 5) -> str:
                 json={
                     "model": route.model or "qwen3.8-flash",
                     "messages": [
-                        {"role": "system", "content": "基于联网搜索结果，用简洁中文列出事实要点，尽量附出处名称或日期，不要编造。"},
-                        {"role": "user", "content": f"检索：{q}（最多 {count} 条要点）"},
+                        {"role": "system", "content": "基于联网搜索结果，直接用中文短句列出最关键的事实要点（尽量附出处或日期）。不写开场白和总结，不要编造。"},
+                        {"role": "user", "content": f"检索：{q}（最多 {count} 条精炼要点）"},
                     ],
-                    "max_tokens": 800,
+                    "max_tokens": 400,
                     "enable_search": True,
-                    "search_options": {"forced_search": True},
+                    "search_options": {"forced_search": True, "search_strategy": "turbo"},
                     "enable_thinking": False,
                 },
                 timeout=25.0, retries=1,

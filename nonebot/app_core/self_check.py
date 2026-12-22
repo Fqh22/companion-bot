@@ -85,3 +85,18 @@ def clean_reply(text: str, tool_names, *, show_tool_examples: bool = False) -> s
     s = call_line.sub("", remove_json(s))
     s = _INTERNAL.sub("", s)
     return re.sub(r"\x00(\d+)\x00", lambda m: fences[int(m[1])] if int(m[1]) < len(fences) else "", s).strip()
+
+
+def is_stream_safe(segment: str, tool_names, *, show_tool_examples: bool = False) -> bool:
+    """判定一个待流式提前放行的片段是否不含工具协议/内部提示块/未闭合围栏。"""
+    s = (segment or "").strip()
+    if not s:
+        return False
+    if s.count("```") % 2 != 0:
+        return False
+    if s.startswith(("{", "<")) or re.match(r"^\[\s*\{", s):
+        return False
+    if (_TOOL_FRAGMENT.search(s) or _TOOL_BLOCK.search(s)
+            or _TOKEN_BLOCK.search(s) or _INTERNAL.search(s)):
+        return False
+    return clean_reply(s, tool_names, show_tool_examples=show_tool_examples) == s

@@ -34,7 +34,8 @@ async def main() -> int:
             return httpx.Response(200, json={"results": [{"title": "资料", "url": "https://fixture.invalid/"}]})
         if request.url.path == "/compatible-mode/v1/chat/completions":
             assert payload.get("enable_search") is True
-            assert payload.get("search_options") == {"forced_search": True}
+            assert payload.get("search_options") == {"forced_search": True, "search_strategy": "turbo"}
+            assert payload.get("max_tokens", 9999) <= 400
             assert payload.get("enable_thinking") is False
             return httpx.Response(200, json={"choices": [{"message": {"content": "1. 百炼联网结果"}}]})
         if request.url.path == "/asr":

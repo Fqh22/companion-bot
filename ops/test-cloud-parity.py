@@ -391,6 +391,111 @@ async def run() -> None:
             check("md_mem_save 自动写入当前入站消息编号到 source_msg_ids",
                   bool(m_id) and "source_msg_ids:" in src_raw and "12345" in src_raw,
                   f"res={save_src!r}")
+
+            # 带工具配置下也应真流式提前出句（引号闭合安全、工具轮后第二轮直推、协议头抑制兜底）
+            rt_live = Runtime(cfg, gateway=FakeGateway())
+            await rt_live.init_db()
+            try:
+                # 1) 单段长回复在流结束前即推出首段，且尾段不重复
+                live_emitted: list[str] = []
+                live_mid: list[list[str]] = []
+
+                long_first = "今天下午出门本来以为银行五点才关门，结果到了门口才发现人家四点半就已经拉闸不进人了。"
+                async def live_stream_long(messages, tools, on_text):
+                    await on_text(long_first)
+                    await on_text("下一句")
+                    live_mid.append(list(live_emitted))
+                    await on_text("慢慢补完末尾。")
+                    return {"content": long_first + "下一句慢慢补完末尾。", "stream_finished": True}
+
+                async def cap_live(part):
+                    live_emitted.append(part)
+                    return "buffered"
+
+                rt_live.llm.stream = live_stream_long
+                chunks_left, _ = await rt_live.reply(session, "说说今天", on_sentence=cap_live, defer_history=True)
+                check("带工具时单段长回复流式提前推出首段且尾段不重复",
+                      live_mid == [[long_first]]
+                      and live_emitted == [long_first, "下一句慢慢补完末尾。"]
+                      and chunks_left == [],
+                      f"mid={live_mid} emitted={live_emitted} left={chunks_left}")
+
+                # 2) 引号内句号不提前切断，也不把右引号切孤
+                quote_emitted: list[str] = []
+                quote_mid: list[list[str]] = []
+
+                quote_first = "他说：“今天下午出门本来以为银行五点才关门，结果到了门口才发现人家四点半就已经拉闸了。”"
+                async def live_stream_quote(messages, tools, on_text):
+                    await on_text(quote_first)
+                    quote_mid.append(list(quote_emitted))
+                    await on_text("我也没想到会这么早。然后我就转身回来了。")
+                    return {"content": quote_first + "我也没想到会这么早。然后我就转身回来了。", "stream_finished": True}
+
+                async def cap_quote(part):
+                    quote_emitted.append(part)
+                    return "buffered"
+
+                rt_live.llm.stream = live_stream_quote
+                await rt_live.reply(session, "引号测试", on_sentence=cap_quote, defer_history=True)
+                check("流式句末切点不切开引号内部也不孤立右引号",
+                      quote_mid == [[]]
+                      and "".join(quote_emitted) == quote_first + "我也没想到会这么早。然后我就转身回来了。"
+                      and not any(p.startswith(("”", "。")) for p in quote_emitted),
+                      f"mid={quote_mid} emitted={quote_emitted}")
+
+                # 3) 第一轮 tool_calls（content=""），第二轮真流式出句
+                tool_round_seen = 0
+                tool_emitted: list[str] = []
+                tool_mid: list[list[str]] = []
+
+                tool_first = "我刚刚翻了一下之前的聊天记录和长期记忆，发现确实提过这件事，而且关键细节都还在呢。"
+                async def live_stream_tool(messages, tools, on_text):
+                    nonlocal tool_round_seen
+                    tool_round_seen += 1
+                    if tool_round_seen == 1:
+                        return {
+                            "content": "",
+                            "tool_calls": [{"id": "tc1", "type": "function", "function": {"name": "md_mem_search", "arguments": "{\"query\":\"咖啡\"}"}}],
+                            "stream_finished": True,
+                        }
+                    await on_text(tool_first)
+                    await on_text("接")
+                    tool_mid.append(list(tool_emitted))
+                    await on_text("着说结尾。")
+                    return {"content": tool_first + "接着说结尾。", "stream_finished": True}
+
+                async def cap_tool(part):
+                    tool_emitted.append(part)
+                    return "buffered"
+
+                rt_live.llm.stream = live_stream_tool
+                await rt_live.reply(session, "工具后流式", on_sentence=cap_tool, defer_history=True)
+                check("工具轮后第二轮正文正常真流式提前推出",
+                      tool_round_seen == 2
+                      and tool_mid == [[tool_first]]
+                      and tool_emitted == [tool_first, "接着说结尾。"],
+                      f"rounds={tool_round_seen} mid={tool_mid} emitted={tool_emitted}")
+
+                # 4) 协议头开头流被抑制，结束时 clean_reply 兜底
+                proto_emitted: list[str] = []
+                proto_mid: list[list[str]] = []
+
+                async def live_stream_proto(messages, tools, on_text):
+                    await on_text("<｜DSML｜function_calls><｜DSML｜invoke name=\"x\"></｜DSML｜invoke></｜DSML｜function_calls>干净正文。")
+                    proto_mid.append(list(proto_emitted))
+                    return {"content": "<｜DSML｜function_calls><｜DSML｜invoke name=\"x\"></｜DSML｜invoke></｜DSML｜function_calls>干净正文。", "stream_finished": True}
+
+                async def cap_proto(part):
+                    proto_emitted.append(part)
+                    return "buffered"
+
+                rt_live.llm.stream = live_stream_proto
+                await rt_live.reply(session, "协议头抑制", on_sentence=cap_proto, defer_history=True)
+                check("含工具协议头的流式输出被抑制并在轮末清理后投递",
+                      proto_mid == [[]] and proto_emitted == ["干净正文。"],
+                      f"mid={proto_mid} emitted={proto_emitted}")
+            finally:
+                await rt_live.shutdown()
         finally:
             await rt.shutdown()
 

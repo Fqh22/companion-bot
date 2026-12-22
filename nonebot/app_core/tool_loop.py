@@ -76,7 +76,8 @@ async def run(core, msgs: list[dict], *,
               complete, stream, tools_mod, tools_banned: set[str],
               max_rounds: int, tool_timeout: float, total_timeout: float,
               images: list[str] | None = None,
-              on_text=None, stats: dict | None = None, show_tool_examples: bool = False) -> str:
+              on_text=None, on_live_delta=None, on_live_reset=None,
+              stats: dict | None = None, show_tool_examples: bool = False) -> str:
     """跑工具循环，返回最终正文（可能为空串，表示模型没给出正文）。
 
     complete(msgs, tools_arg) -> dict
@@ -106,10 +107,12 @@ async def run(core, msgs: list[dict], *,
     candidate: list[str] = []
 
     async def hold_text(delta: str) -> None:
-        # 工具 JSON 可能在正文增量之后才到。该轮结束之前正文只能是候选。
+        # 工具 JSON 可能在正文增量之后才到。未接 on_live_delta 时仍全量缓冲。
         if not candidate and (timing := current_timing.get()):
             timing.mark("model_first")
         candidate.append(delta)
+        if on_live_delta:
+            await on_live_delta(delta)
 
     async def publish(message: dict) -> str:
         if message.get("tool_calls") or message.get("stream_finished") is False:
@@ -129,18 +132,21 @@ async def run(core, msgs: list[dict], *,
             log.warning("工具总预算 %.0fs 用尽，提前收尾", total_timeout)
             break
         candidate.clear()
-        msg = await stream(work, tools_arg, hold_text) if on_text else await complete(work, tools_arg)
+        if on_live_reset:
+            on_live_reset()
+        msg = await stream(work, tools_arg, hold_text) if (on_text or on_live_delta) else await complete(work, tools_arg)
         if msg.get("stream_finished") is False:
             return ""
         st["rounds"] += 1
         calls = msg.get("tool_calls") or []
         if not calls:
             return await publish(msg)
+        emitted = (on_live_reset() or "") if on_live_reset else ""
         dropped = msg.get("content") or ""
-        if dropped:
+        if dropped and not emitted:
             log.info("工具轮未投递的中间正文（%d 字）已丢弃，下一轮将完整回复", len(dropped))
         work.append({"role": "assistant",
-                     "content": "",
+                     "content": emitted,
                      "tool_calls": calls})
         # 官方要求：带 tools 的请求必须把每轮 reasoning_content 原样回传，
         # 否则后续请求可能 400。关闭思考时该字段为空，不用带。
@@ -211,7 +217,9 @@ async def run(core, msgs: list[dict], *,
     # 否则用户会收到一句莫名其妙的兜底「在」。
     try:
         candidate.clear()
-        final = await stream(work, None, hold_text) if on_text else await complete(work, None)
+        if on_live_reset:
+            on_live_reset()
+        final = await stream(work, None, hold_text) if (on_text or on_live_delta) else await complete(work, None)
         return await publish(final)
     except Exception as e:  # noqa: BLE001
         log.warning("工具轮数用尽后补问失败：%s", e)

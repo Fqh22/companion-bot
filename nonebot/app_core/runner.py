@@ -328,8 +328,8 @@ class TurnRunner:
             await self._typing_safe(session, False, timeout=1.0)
 
     async def _pace_and_send(self, session: str, text: str, sent: int,
-                             started: float) -> DeliveryResult:
-        """发出这一条之前等「打字」时间；预算见底就跳过等待。"""
+                             started: float, last_sent_at: float | None = None) -> DeliveryResult:
+        """发出这一条之前等「打字」时间；长等待后收敛人工停顿并扣减流式自然间隔。"""
         left = self.deadline - (time.monotonic() - started)
         if left <= 0:
             return False
@@ -345,8 +345,14 @@ class TurnRunner:
         pace = pacing.pace_seconds(text, datetime.now().hour, m,
                                    fast=pacing.is_fast(sent) or left < 12)
         wait = gap + pace
-        if time.monotonic() - started >= 2.5:
-            wait = min(wait * 0.4, 1.0)
+        if wait > 0:
+            elapsed = time.monotonic() - started
+            if elapsed >= 4.5:
+                wait = min(wait, 0.15)
+            elif elapsed >= 2.5:
+                wait = min(wait * 0.4, 0.6)
+            if last_sent_at is not None:
+                wait = max(0.0, wait - (time.monotonic() - last_sent_at))
         wait = min(wait, max(0.0, left - 4))    # 留 4 秒给发送和收尾
         if wait > 0:
             await asyncio.sleep(wait)
@@ -410,7 +416,7 @@ class TurnRunner:
         没收到的话（流式尾段 / 非流式回复 / 超时补发都踩过）。现在历史由这里
         统一写，parts 里每一段都是 on_sentence/_pace_and_send 返回成功的。
         """
-        text = "".join(p for p in (parts or []) if p)
+        text = "\n".join(p.strip() for p in (parts or []) if p and p.strip())
         if not text.strip():
             return
         core = getattr(self.engine, "core", None)
@@ -464,7 +470,8 @@ class TurnRunner:
                 if interrupted:
                     continue
                 state["sending"] = True
-                status = await self._pace_and_send(msg.session, part, len(confirmed), started)
+                status = await self._pace_and_send(
+                    msg.session, part, len(confirmed), started, state.get("last_sent_at"))
                 if status is False and self._remaining(started) > 0:
                     status = await self._send_part(
                         msg.session, _Part("text", part), timeout=self._remaining(started), project_text=True)
@@ -482,7 +489,8 @@ class TurnRunner:
                 if not delivery.add(part, status):
                     continue
                 state["sent"] = len(confirmed)
-                state["last_progress"] = time.monotonic()
+                state["last_sent_at"] = time.monotonic()
+                state["last_progress"] = state["last_sent_at"]
                 timing.mark("first_sent")
 
         async def enqueue(part: str) -> DeliveryResult:
