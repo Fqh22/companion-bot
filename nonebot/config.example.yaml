@@ -169,7 +169,7 @@ extensions:
   #     sources_config:
   #       email: {imap_host: "imap.qq.com", imap_port: 993, key_ref: "qqmail_imap", lookback_hours: 12, max_emails: 15}
   #       github: {key_ref: "github", api_bases: ["https://api.github.com"], release_hours: 48, max_notifications: 15, max_star_releases: 10}
-  #       ai_radar: {slots: ["12:30", "19:30"], slot_window_minutes: 90, feeds: [], watch_repos: []}
+  #       ai_radar: {slots: ["12:30", "19:30"], slot_window_minutes: 90, openrouter_enabled: true, hn_enabled: true, builtin_feeds: true, max_age_hours: 48, free_age_hours: 72, hn_min_points: 150, feeds: [], watch_repos: []}
   config: {}
 
 context:

@@ -800,7 +800,16 @@ async def run_checks() -> None:
             return "搜索结果：\n1. 某大模型发布新版（2026-12-22）"
 
         with _patch.object(_web_mod, "search", _fake_web_search):
-            asrc = hb_ai_mod.AiRadarSource({"slots": ["12:30", "19:30"], "slot_window_minutes": 90}, hb_cfg)
+            asrc = hb_ai_mod.AiRadarSource(
+                {
+                    "slots": ["12:30", "19:30"],
+                    "slot_window_minutes": 90,
+                    "openrouter_enabled": False,
+                    "hn_enabled": False,
+                    "builtin_feeds": False,
+                },
+                hb_cfg,
+            )
             st_ai: dict = {"ai_radar_slots_done": [], "_pending_ai_slots": []}
             outside_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 10, 0))
             check("heartbeat_ext ai_radar 窗口外不调用 web.search",
@@ -813,6 +822,63 @@ async def run_checks() -> None:
             check("heartbeat_ext ai_radar 窗口内触发一次且同窗口不重复搜索",
                   len(in_sigs) == 2 and calls_after_first == 2 and not again_sigs and len(search_calls) == 2,
                   f"in={len(in_sigs)} calls={len(search_calls)} again={len(again_sigs)}")
+
+        # OpenRouter 新品与免费模型过滤 + HN 高赞过滤 + RSS 时效过滤 + _pick_balanced 轮询
+        import json as _json
+        _now_utc = _dt.datetime(2026, 12, 22, 12, 0, tzinfo=_dt.timezone.utc)
+        _ts_recent = int((_now_utc - _dt.timedelta(hours=10)).timestamp())
+        _ts_free_recent = int((_now_utc - _dt.timedelta(hours=50)).timestamp())
+        _ts_old = int((_now_utc - _dt.timedelta(hours=120)).timestamp())
+
+        async def _fake_ai_fetch(url: str):
+            if "openrouter.ai" in url:
+                return _json.dumps({"data": [
+                    {"id": "vendor/demo:free", "name": "Demo Free", "created": _ts_free_recent, "context_length": 128000, "pricing": {"prompt": "0", "completion": "0"}},
+                    {"id": "openai/gpt-next", "name": "GPT Next", "created": _ts_recent, "context_length": 200000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
+                    {"id": "small/paid-new", "name": "Small Paid", "created": _ts_recent, "context_length": 32000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
+                    {"id": "openai/old-model", "name": "Old Model", "created": _ts_old, "context_length": 64000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
+                ]}), url, 200
+            if "hn.algolia.com" in url:
+                return _json.dumps({"hits": [
+                    {"objectID": "h1", "title": "Claude new release", "points": 300, "num_comments": 99, "created_at_i": _ts_recent, "url": "https://example.com/c"},
+                    {"objectID": "h2", "title": "AI tiny post", "points": 40, "num_comments": 2, "created_at_i": _ts_recent},
+                    {"objectID": "h3", "title": "Baking sourdough bread", "points": 500, "num_comments": 80, "created_at_i": _ts_recent},
+                    {"objectID": "h4", "title": "OpenAI old post", "points": 400, "num_comments": 50, "created_at_i": _ts_old},
+                ]}), url, 200
+            if "example.com/feed" in url:
+                return (
+                    "<rss><channel>"
+                    "<item><title>Fresh Drop</title><link>https://example.com/fresh</link>"
+                    "<pubDate>Tue, 22 Dec 2026 06:00:00 GMT</pubDate><description>new</description></item>"
+                    "<item><title>Stale Drop</title><link>https://example.com/stale</link>"
+                    "<pubDate>Mon, 14 Dec 2026 06:00:00 GMT</pubDate><description>old</description></item>"
+                    "</channel></rss>"
+                ), url, 200
+            return "", url, 404
+
+        with _patch.object(_web_mod, "fetch", _fake_ai_fetch):
+            or_sigs, or_errs = await hb_ai_mod._collect_openrouter(_now_utc, max_age_hours=48, free_age_hours=72)
+            hn_sigs, hn_errs = await hb_ai_mod._collect_hn(_now_utc, max_age_hours=48, min_points=150)
+            fd_sigs, fd_errs = await hb_ai_mod._collect_feeds([("Test", "https://example.com/feed")], _now_utc, max_age_hours=48)
+        check("heartbeat_ext OpenRouter 捕获新一线模型与免费模型并跳过旧/杂牌付费模型",
+              not or_errs and {s.id for s in or_sigs} == {"ai_radar:or_free:vendor/demo:free", "ai_radar:or_new:openai/gpt-next"},
+              f"errs={or_errs} sigs={or_sigs}")
+        check("heartbeat_ext HN 仅保留高赞近期 AI 帖",
+              not hn_errs and [s.id for s in hn_sigs] == ["ai_radar:hn:h1"],
+              f"errs={hn_errs} sigs={hn_sigs}")
+        check("heartbeat_ext RSS 过滤超期旧文",
+              not fd_errs and len(fd_sigs) == 1 and "Fresh Drop" in fd_sigs[0].title,
+              f"errs={fd_errs} sigs={fd_sigs}")
+
+        bal_in = (
+            [hb_mod.base.Signal(id=f"a{i}", source="ai_radar", title=f"a{i}", summary="") for i in range(12)]
+            + [hb_mod.base.Signal(id="e1", source="email", title="e1", summary="")]
+            + [hb_mod.base.Signal(id="g1", source="github", title="g1", summary="")]
+        )
+        bal_out = hb_engine_mod._pick_balanced(bal_in, 6)
+        check("heartbeat_ext _pick_balanced 避免单一高频源挤占邮件与 GitHub",
+              {"e1", "g1"} <= {s.id for s in bal_out} and len(bal_out) == 6,
+              [s.id for s in bal_out])
 
         parsed_rss = hb_ai_mod.parse_feed_xml(
             "<rss><channel><item><title>AI News</title><link>https://example.com/1</link>"

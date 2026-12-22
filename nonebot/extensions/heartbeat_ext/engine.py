@@ -174,7 +174,35 @@ class HeartbeatStore:
         return out
 
 
-def _format_signals(signals: list[Signal], seen_ids: set[str], max_chars: int = 3500) -> str:
+def _pick_balanced(signals: list[Signal], limit: int = 12) -> list[Signal]:
+    """按信号源轮询挑选候选，防止单一高频源挤掉邮件或 GitHub 通知。"""
+    if len(signals) <= limit:
+        return list(signals)
+    buckets: dict[str, list[Signal]] = {}
+    order: list[str] = []
+    for sig in signals:
+        if sig.source not in buckets:
+            buckets[sig.source] = []
+            order.append(sig.source)
+        buckets[sig.source].append(sig)
+    picked: list[Signal] = []
+    idx = 0
+    while len(picked) < limit:
+        added = False
+        for src in order:
+            items = buckets[src]
+            if idx < len(items):
+                picked.append(items[idx])
+                added = True
+                if len(picked) >= limit:
+                    break
+        if not added:
+            break
+        idx += 1
+    return picked
+
+
+def _format_signals(signals: list[Signal], seen_ids: set[str], max_chars: int = 4200) -> str:
     blocks: list[str] = []
     used = 0
     for idx, sig in enumerate(signals, 1):
@@ -289,7 +317,7 @@ class HeartbeatEngine:
             "2. 只有真正值得顺手提一嘴时才开口：\n"
             "   - email：真人来信、官方/面试/账单/重要服务变更通知（忽略推广、周刊、常规通知）；\n"
             "   - github：需要主人关注的新 Issue/PR/评论，或关注仓库的实质性大版本更新；\n"
-            "   - ai_radar：最近 72 小时内真正发布的主流大模型重磅更新，或实打实的大厂免费额度/明显降价/限时白嫖活动（严防旧闻当新闻、营销号水文）。\n"
+            "   - ai_radar：优先关注新发布的一线大模型、新上架的免费/白嫖模型、近期限时免费或明显降价活动；**忽略长期常驻的新用户注册送额度/常规推广**，严防旧闻当新闻和营销号水文。\n"
             "3. 若决定开口：像熟悉的朋友顺手戳他一句，1～3 句短话，总长不超过 180 字；不要早报标题/分点汇报腔，不要编造未在信号中出现的细节；有链接时顺手带上链接。"
         )
         system = f"{persona}\n\n{rules}" if persona else rules
@@ -411,9 +439,11 @@ class HeartbeatEngine:
             unseen = [s for s in all_signals if s.id not in seen_ids]
             if force:
                 already_seen = [s for s in all_signals if s.id in seen_ids]
-                candidates = (unseen + already_seen)[:12]
+                candidates = _pick_balanced(unseen, 12)
+                if len(candidates) < 12:
+                    candidates.extend(_pick_balanced(already_seen, 12 - len(candidates)))
             else:
-                candidates = unseen[:12]
+                candidates = _pick_balanced(unseen, 12)
 
             if not candidates:
                 return _finish(
