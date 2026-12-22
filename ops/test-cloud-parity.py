@@ -66,7 +66,7 @@ async def run() -> None:
     cfg["weather"]["city"] = "深圳"
     cfg["extensions"]["enabled"] = list(CLOUD_EXTS)
     cfg["extensions"]["providers"] = {"memory": "md_memory"}
-    cfg["extensions"]["config"] = {"md_memory": {"auto_recall": True, "auto_extract_every": 2}}
+    cfg["extensions"]["config"] = {"md_memory": {"auto_recall": True, "auto_extract": True, "auto_extract_every": 2}}
     cfg["pricing"]["qwen4-max"] = {"in": 10.0, "out": 30.0, "cache_in": 1.0}
 
     session = "private:42"
@@ -363,9 +363,14 @@ async def run() -> None:
                 {"session": session, "owner": True, "user_text": "还记得养的狗叫什么吗"},
             )
             def_search = await rt_def.tools.execute(rt_def, "md_mem_search", {"query": "养的狗"})
-            check("md_memory 默认关闭 auto_recall（尾区不盲塞）但保留按需检索",
-                  dyn_default == "" and "豆豆" in def_search,
-                  f"dyn={dyn_default!r} search={def_search!r}")
+            extract_calls.clear()
+            for i in range(6):
+                await rt_def.reply(session, f"日常闲聊第 {i} 句")
+            if rt_def._bg_tasks:
+                await asyncio.gather(*list(rt_def._bg_tasks))
+            check("md_memory 默认关闭 auto_recall 和 auto_extract（不盲塞不硬抽）但保留按需检索",
+                  dyn_default == "" and "豆豆" in def_search and not extract_calls,
+                  f"dyn={dyn_default!r} search={def_search!r} extract={len(extract_calls)}")
         finally:
             await rt_def.shutdown()
 

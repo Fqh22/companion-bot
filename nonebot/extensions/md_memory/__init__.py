@@ -516,7 +516,7 @@ def setup(ctx) -> None:
     ctx.add_job("reindex", 4, 20, lambda core, send=None: store.rebuild(), window_minutes=180)
 
     auto_recall = bool(ctx.config.get("auto_recall", False))
-    auto_extract = bool(ctx.config.get("auto_extract", True))
+    auto_extract = bool(ctx.config.get("auto_extract", False))
     auto_extract_every = max(1, int(ctx.config.get("auto_extract_every", 6) or 6))
     turn_counts: dict[str, int] = {}
 

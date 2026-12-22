@@ -12,9 +12,9 @@ os.environ["QQBOT_ROOT"] = str(temp_root("provider-routes-"))
 bootstrap()
 
 import httpx
-from app_core import config, llm, web
+from app_core import config, conversation_store, http_client, llm, web
 from extensions.media import asr, tts
-from app_core.provider_routes import DEEPSEEK_CHAT, chat_routes, service_route, validate_services
+from app_core.provider_routes import DEEPSEEK_CHAT, ModelRoute, chat_routes, service_route, validate_services
 
 
 async def main() -> int:
@@ -35,6 +35,7 @@ async def main() -> int:
         if request.url.path == "/compatible-mode/v1/chat/completions":
             assert payload.get("enable_search") is True
             assert payload.get("search_options") == {"forced_search": True}
+            assert payload.get("enable_thinking") is False
             return httpx.Response(200, json={"choices": [{"message": {"content": "1. 百炼联网结果"}}]})
         if request.url.path == "/asr":
             return httpx.Response(200, json={"text": "测试转写"})
@@ -161,6 +162,30 @@ async def main() -> int:
             check("百炼 ASR 走 multimodal-generation 并解析 sentence.text",
                   (await asr.transcribe(media))["text"] == "百炼转写结果")
             check("百炼 TTS 解析流式 WAV 头并提取裸 PCM", pcm == b"\x01\x02" * 1000)
+
+        bailian_route = ModelRoute(
+            "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+            "openai_compatible",
+            "qwen_token_plan",
+        )
+        other_route = ModelRoute("https://chat.invalid/chat", "openai_compatible", "chat")
+        check("百炼兼容模型关闭思考透传 enable_thinking=False，开启时不强设，非百炼不注入",
+              bailian_route.request_fields(messages, thinking=False).get("enable_thinking") is False
+              and "enable_thinking" not in bailian_route.request_fields(messages, thinking=True)
+              and "enable_thinking" not in other_route.request_fields(messages, thinking=False))
+
+        import sqlite3
+        from contextlib import closing
+        usage_db = temp_root("provider-usage-") / "usage.db"
+        await conversation_store.initialize(usage_db)
+        await http_client.record_usage(
+            usage_db, "qwen4-max",
+            {"prompt_tokens": 1084, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 1024}},
+            1000, "chat",
+        )
+        with closing(sqlite3.connect(usage_db)) as con:
+            row = con.execute("SELECT cache_hit, cache_miss FROM usage").fetchone()
+        check("record_usage 兼容 OpenAI/百炼 cached_tokens 并正确计算 cache_miss", row == (1024, 60), str(row))
     return report()
 
 

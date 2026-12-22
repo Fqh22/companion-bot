@@ -138,8 +138,11 @@ async def record_usage(
     ct = int(usage.get("completion_tokens") or 0)
     if not (pt or ct):
         return
-    hit = int(usage.get("prompt_cache_hit_tokens") or 0)
-    miss = int(usage.get("prompt_cache_miss_tokens") or 0)
+    details = usage.get("prompt_tokens_details")
+    cached = details.get("cached_tokens") if isinstance(details, dict) else 0
+    hit = int(usage.get("prompt_cache_hit_tokens") or cached or 0)
+    raw_miss = usage.get("prompt_cache_miss_tokens")
+    miss = int(raw_miss) if raw_miss is not None else max(0, pt - hit)
     try:
         async with aiosqlite.connect(db, timeout=15) as conn:
             await conn.execute(

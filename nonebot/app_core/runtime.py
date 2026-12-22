@@ -218,14 +218,11 @@ class Runtime(HistoryMixin):
         self.reply_stall_seconds = float(llm.get("reply_stall_seconds", 30))
         # 首字预算：取证阶段的上限。用户感知的是首字，不是整轮。
         self.first_token_budget = float(llm.get("first_token_budget_seconds", 10))
-        # 工具预算从**首字预算**派生，不再被总时限绑架：总闸放宽到 90s 后，
-        # 若仍按 deadline/3 算，单工具会从 15s 悄悄涨到 30s，取证阶段反而变慢。
-        # 旧配置（45 / 10）下这两式数值恰好等于旧值 40s / 15s——行为不变，
-        # 但从此改总时限不会连带改工具预算。
+        # 工具预算直接受 tools 配置与整轮总时限约束，不再被首字预算 * 1.5（15s）强行压低。
         self.tool_total = min(float(tool_cfg.get("total_timeout_seconds", TOOL_TOTAL)),
-                              max(10.0, self.first_token_budget + 30))
+                              max(10.0, self.reply_deadline))
         self.tool_timeout = min(float(tool_cfg.get("timeout_seconds", TOOL_TIMEOUT)),
-                                max(5.0, self.first_token_budget * 1.5))
+                                self.tool_total)
         # 管理员 QQ 从 config 读，不在代码里硬编码。空值/"0" 表示未配置。
         self.admin_uid = str((cfg.get("admin") or {}).get("user_id") or "").strip()
         if self.admin_uid in ("", "0"):

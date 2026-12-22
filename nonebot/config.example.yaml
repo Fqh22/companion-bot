@@ -152,8 +152,8 @@ extensions:
   # 推荐云端组合：["core_memory", "md_memory", "history_search", "media", "meme_ext", "kb_ext", "web_ext", "ops_cmd", "mcp_connector"]
   enabled: []
   # 各扩展的私有配置，键名为扩展名。
-  # 说明：md_memory.auto_recall 默认为 false（仅靠 md_mem_search 按需检索，避免闲聊尾区噪声注入）；
-  # 如需每轮按规则联想注入，可显式设为 {md_memory: {auto_recall: true}}。
+  # 说明：md_memory.auto_recall 与 md_memory.auto_extract 均默认为 false（交由主循环按需检索与显式写入）；
+  # 如需开启规则联想或后台自动提炼，可显式设为 {md_memory: {auto_recall: true, auto_extract: true}}。
   config: {}
 
 context:

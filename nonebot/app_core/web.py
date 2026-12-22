@@ -183,6 +183,7 @@ async def search(query: str, count: int = 5) -> str:
                     "max_tokens": 800,
                     "enable_search": True,
                     "search_options": {"forced_search": True},
+                    "enable_thinking": False,
                 },
                 timeout=25.0, retries=1,
             )

@@ -23,8 +23,11 @@ class ModelRoute:
             if stream:
                 fields["stream_options"] = {"include_usage": True}
             return fields
-        return {"messages": [{k: v for k, v in message.items() if k != "reasoning_content"}
-                             for message in messages]}
+        fields = {"messages": [{k: v for k, v in message.items() if k != "reasoning_content"}
+                              for message in messages]}
+        if not thinking and "aliyuncs.com" in self.api.lower():
+            fields["enable_thinking"] = False
+        return fields
 
 
 def _credential_ref(api: str, default_api: str, value: str, default_key: str) -> str:
