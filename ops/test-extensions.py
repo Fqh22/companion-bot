@@ -838,6 +838,13 @@ async def run_checks() -> None:
                     {"id": "small/paid-new", "name": "Small Paid", "created": _ts_recent, "context_length": 32000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
                     {"id": "openai/old-model", "name": "Old Model", "created": _ts_old, "context_length": 64000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
                 ]}), url, 200
+            if "hn.algolia.com" in url and "search_by_date" in url:
+                _ts_2h = int((_now_utc - _dt.timedelta(hours=2)).timestamp())
+                return _json.dumps({"hits": [
+                    {"objectID": "d1", "title": "Free $100 OpenAI API credits promo", "points": 18, "num_comments": 5, "created_at_i": _ts_2h, "url": "https://example.com/deal"},
+                    {"objectID": "d2", "title": "AI random discussion", "points": 20, "num_comments": 3, "created_at_i": _ts_2h},
+                    {"objectID": "d3", "title": "Free pizza promo", "points": 50, "num_comments": 9, "created_at_i": _ts_2h},
+                ]}), url, 200
             if "hn.algolia.com" in url:
                 return _json.dumps({"hits": [
                     {"objectID": "h1", "title": "Claude new release", "points": 300, "num_comments": 99, "created_at_i": _ts_recent, "url": "https://example.com/c"},
@@ -863,8 +870,11 @@ async def run_checks() -> None:
         check("heartbeat_ext OpenRouter 捕获新一线模型与免费模型并跳过旧/杂牌付费模型",
               not or_errs and {s.id for s in or_sigs} == {"ai_radar:or_free:vendor/demo:free", "ai_radar:or_new:openai/gpt-next"},
               f"errs={or_errs} sigs={or_sigs}")
-        check("heartbeat_ext HN 仅保留高赞近期 AI 帖",
-              not hn_errs and [s.id for s in hn_sigs] == ["ai_radar:hn:h1"],
+        check("heartbeat_ext HN 双通道捕获低赞鲜羊毛与高赞热帖",
+              not hn_errs
+              and [s.id for s in hn_sigs] == ["ai_radar:hn:d1", "ai_radar:hn:h1"]
+              and "鲜羊毛" in hn_sigs[0].title
+              and hn_sigs[0].urgency == "high",
               f"errs={hn_errs} sigs={hn_sigs}")
         check("heartbeat_ext RSS 过滤超期旧文",
               not fd_errs and len(fd_sigs) == 1 and "Fresh Drop" in fd_sigs[0].title,

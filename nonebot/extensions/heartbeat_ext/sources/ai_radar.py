@@ -21,6 +21,10 @@ _CST = dt.timezone(dt.timedelta(hours=8))
 
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/models"
 _HN_FRONT_URL = "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30"
+_HN_FRESH_DEAL_URL = (
+    "https://hn.algolia.com/api/v1/search_by_date"
+    "?tags=story&hitsPerPage=60&numericFilters=points%3E%3D10"
+)
 
 _DEFAULT_FEEDS: list[tuple[str, str]] = [
     ("OpenAI", "https://openai.com/news/rss.xml"),
@@ -48,6 +52,12 @@ _AI_TITLE_RE = re.compile(
     r"openai|gpt|claude|anthropic|gemini|deepmind|deepseek|qwen|llm|\bai\b|"
     r"openrouter|cursor|copilot|llama|mistral|kimi|glm|grok|hugging|"
     r"diffusion|agent|weights|benchmark|pricing|free\s*tier|api",
+    re.I,
+)
+
+_DEAL_TITLE_RE = re.compile(
+    r"\bfree\b|credit|credits|promo|coupon|discount|price|pricing|cheaper|"
+    r"trial|grant|giveaway|bonus|\$0|zero[- ]cost|subsidy|voucher|quota",
     re.I,
 )
 
@@ -255,26 +265,88 @@ async def _collect_openrouter(
     return picked[:6], []
 
 
+def _hn_created_ts(hit: dict) -> float:
+    created_i = hit.get("created_at_i")
+    try:
+        return float(created_i)
+    except (TypeError, ValueError):
+        parsed = _parse_pub_dt(hit.get("created_at"))
+        return parsed.timestamp() if parsed else 0.0
+
+
 async def _collect_hn(
     now_utc: dt.datetime,
     *,
     max_age_hours: int = 48,
     min_points: int = 150,
+    deal_min_points: int = 10,
+    deal_max_age_hours: int = 24,
 ) -> tuple[list[Signal], list[str]]:
     from app_core import web
 
-    try:
-        body, _, status = await web.fetch(_HN_FRONT_URL)
-        if status != 200 or not body:
-            return [], [f"ai_radar.hn: HTTP{status}"]
-        payload = json.loads(body)
-        hits = payload.get("hits") or []
-    except Exception as exc:  # noqa: BLE001
-        return [], [f"ai_radar.hn: {type(exc).__name__}"]
+    async def _fetch_hits(label: str, url: str) -> tuple[list[dict], str]:
+        try:
+            body, _, status = await web.fetch(url)
+            if status != 200 or not body:
+                return [], f"ai_radar.hn({label}): HTTP{status}"
+            payload = json.loads(body)
+            return list(payload.get("hits") or []), ""
+        except Exception as exc:  # noqa: BLE001
+            return [], f"ai_radar.hn({label}): {type(exc).__name__}"
 
-    cutoff_ts = now_utc.timestamp() - max_age_hours * 3600
-    matched: list[tuple[int, Signal]] = []
-    for h in hits:
+    (front_hits, err_front), (deal_hits, err_deal) = await asyncio.gather(
+        _fetch_hits("front", _HN_FRONT_URL),
+        _fetch_hits("deal", _HN_FRESH_DEAL_URL),
+    )
+    errors = [e for e in (err_front, err_deal) if e]
+
+    now_ts = now_utc.timestamp()
+    deal_cutoff = now_ts - deal_max_age_hours * 3600
+    hot_cutoff = now_ts - max_age_hours * 3600
+    seen_oids: set[str] = set()
+
+    # 通道 2：低赞鲜羊毛（趁还没被刷上热榜/修复前早发现）
+    deal_matched: list[tuple[float, Signal]] = []
+    for h in deal_hits:
+        if not isinstance(h, dict):
+            continue
+        title = str(h.get("title") or "").strip()
+        if not title or not (_AI_TITLE_RE.search(title) and _DEAL_TITLE_RE.search(title)):
+            continue
+        pts = int(h.get("points") or 0)
+        if pts < deal_min_points:
+            continue
+        created_ts = _hn_created_ts(h)
+        if created_ts and created_ts < deal_cutoff:
+            continue
+        oid = str(h.get("objectID") or "").strip()
+        if not oid or oid in seen_oids:
+            continue
+        seen_oids.add(oid)
+        num_comments = int(h.get("num_comments") or 0)
+        url = str(h.get("url") or f"https://news.ycombinator.com/item?id={oid}").strip()
+        created_label = (
+            dt.datetime.fromtimestamp(created_ts, tz=_CST).strftime("%m-%d %H:%M")
+            if created_ts
+            else ""
+        )
+        deal_matched.append((
+            created_ts,
+            Signal(
+                id=f"ai_radar:hn:{oid}",
+                source="ai_radar",
+                title=f"[HN 鲜羊毛 {pts}赞] {title}",
+                summary=f"Hacker News 近期低赞AI优惠/免费线索（{pts} 赞 / {num_comments} 评，趁早核实）",
+                ts=created_label,
+                url=url,
+                urgency="high",
+            ),
+        ))
+    deal_matched.sort(key=lambda pair: pair[0], reverse=True)
+
+    # 通道 1：首页高赞 AI 热帖（重磅发布与行业大新闻）
+    hot_matched: list[tuple[int, Signal]] = []
+    for h in front_hits:
         if not isinstance(h, dict):
             continue
         title = str(h.get("title") or "").strip()
@@ -283,17 +355,13 @@ async def _collect_hn(
         pts = int(h.get("points") or 0)
         if pts < min_points:
             continue
-        created_i = h.get("created_at_i")
-        try:
-            created_ts = float(created_i)
-        except (TypeError, ValueError):
-            parsed = _parse_pub_dt(h.get("created_at"))
-            created_ts = parsed.timestamp() if parsed else 0.0
-        if created_ts and created_ts < cutoff_ts:
+        created_ts = _hn_created_ts(h)
+        if created_ts and created_ts < hot_cutoff:
             continue
         oid = str(h.get("objectID") or "").strip()
-        if not oid:
+        if not oid or oid in seen_oids:
             continue
+        seen_oids.add(oid)
         num_comments = int(h.get("num_comments") or 0)
         url = str(h.get("url") or f"https://news.ycombinator.com/item?id={oid}").strip()
         created_label = (
@@ -301,7 +369,7 @@ async def _collect_hn(
             if created_ts
             else ""
         )
-        matched.append((
+        hot_matched.append((
             pts,
             Signal(
                 id=f"ai_radar:hn:{oid}",
@@ -312,9 +380,10 @@ async def _collect_hn(
                 url=url,
             ),
         ))
+    hot_matched.sort(key=lambda pair: pair[0], reverse=True)
 
-    matched.sort(key=lambda pair: pair[0], reverse=True)
-    return [s for _, s in matched[:4]], []
+    combined = [s for _, s in deal_matched[:4]] + [s for _, s in hot_matched[:4]]
+    return combined[:6], errors
 
 
 async def _collect_feeds(
@@ -497,7 +566,15 @@ class AiRadarSource:
                 _collect_openrouter(now_utc, max_age_hours=max_age_hours, free_age_hours=free_age_hours)
             )
         if bool(self._cfg.get("hn_enabled", True)):
-            tasks.append(_collect_hn(now_utc, max_age_hours=max_age_hours, min_points=hn_min_points))
+            deal_min = max(3, int(self._cfg.get("hn_deal_min_points", 10) or 10))
+            tasks.append(
+                _collect_hn(
+                    now_utc,
+                    max_age_hours=max_age_hours,
+                    min_points=hn_min_points,
+                    deal_min_points=deal_min,
+                )
+            )
 
         feed_specs: list[tuple[str, str]] = []
         seen_urls: set[str] = set()
