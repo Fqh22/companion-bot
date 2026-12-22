@@ -30,6 +30,7 @@
 | `history_search` | 只读检索 `chat.db` L0 历史原话（FTS5） |
 | `media` | 语音收发与主动 `voice_send` 工具 |
 | `meme_ext` | 表情包工具 `meme_send` 与媒体压缩 |
+| `draw_ext` | 按需生图工具 `draw_image`（复用百炼 `qwen-image-3.0-pro` 等多模态生图端点） |
 | `kb_ext` | 本地 Markdown 笔记读写与 FTS5 检索 |
 | `web_ext` | 联网搜索、网页抓取与天气感知 |
 | `ops_cmd` | `/ping` `/usage` `/inspect` `/reload_persona` `/help` |

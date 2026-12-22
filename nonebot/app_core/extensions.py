@@ -64,6 +64,7 @@ class ExtensionTool:
     handler: Callable[..., Awaitable[Any] | Any]
     policy: ToolPolicy
     require_approval: bool | None = None
+    timeout: float | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,7 @@ class ExtensionContext:
         public: bool = False,
         irreversible: bool = False,
         require_approval: bool | None = None,
+        timeout: float | None = None,
     ) -> None:
         """注册一个 LLM 工具。写操作（read_only=False）自动纳入 /approve 与 audit.jsonl。
 
@@ -165,7 +167,8 @@ class ExtensionContext:
         )
         self._manager._register_tool(
             ExtensionTool(self.name, tname, schema, handler, policy,
-                          require_approval=require_approval)
+                          require_approval=require_approval,
+                          timeout=float(timeout) if timeout is not None else None)
         )
 
     def add_hook(self, event: str, fn: Callable[..., Any]) -> None:
@@ -541,7 +544,7 @@ class ExtensionManager:
         params = list(sig.parameters.values())
         args_in = (core, args, images if images is not None else []) if len(params) >= 3 else (
             (core, args) if len(params) == 2 else (args,))
-        res = await self._call(item.extension, fn, *args_in, timeout=30)
+        res = await self._call(item.extension, fn, *args_in, timeout=item.timeout or 30)
         return "" if res is None else str(res)
 
     async def run_before_prompt_stable(self, turn_view: dict, *, timeout: float = DEFAULT_HOOK_TIMEOUT) -> str:

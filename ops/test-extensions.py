@@ -491,6 +491,105 @@ async def run_checks() -> None:
               and rerun["livingmemory"]["docs_written"] == 0 and rerun["livingmemory"]["docs_skipped"] == 1,
               rerun)
 
+        # 9) draw_ext：百炼端点自动推导、owner-only、per-tool timeout=65s、图片落盘与淘汰、PER_TURN_CAP=1
+        import httpx as _httpx
+        from app_core.kernel import keys as _keys
+
+        draw_cfg = {
+            "admin": {"user_id": "1"},
+            "llm": {
+                "api": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                "protocol": "openai_compatible",
+                "key_ref": "qwen_token_plan",
+                "model": "deepseek-v4.1-flash-1214",
+            },
+            "kernel": {"mode": "minimal"},
+            "extensions": {
+                "enabled": ["draw_ext"],
+                "config": {"draw_ext": {"keep_files": 2}},
+            },
+        }
+        draw_calls: list[tuple[str, dict]] = []
+
+        def _draw_handler(req: _httpx.Request) -> _httpx.Response:
+            if req.method == "POST":
+                body = json.loads(req.content)
+                draw_calls.append((str(req.url), body))
+                return _httpx.Response(200, json={
+                    "output": {"choices": [{"message": {"content": [{"image": "https://img.invalid/pic.png?sig=x"}]}}]}
+                })
+            return _httpx.Response(200, content=b"\x89PNG\r\n\x1a\nfakeimg", headers={"content-type": "image/png"})
+
+        cfg_mod.load = lambda force=False: draw_cfg
+        rt_draw = Runtime(draw_cfg, gateway=fake_gw)
+        await rt_draw.init_db()
+        try:
+            check("draw_ext owner-only 且非主人不可见",
+                  "draw_image" in rt_draw.tools.names()
+                  and "draw_image" not in rt_draw.extensions.public_tools()
+                  and "draw_image" not in rt_draw.tools.read_only_names(),
+                  sorted(rt_draw.tools.names()))
+            check("draw_image per-tool timeout 为 65s，其他工具保持默认",
+                  rt_draw.tools.tool_timeout_for("draw_image", 30.0) == 65.0
+                  and rt_draw.tools.tool_timeout_for("other_tool", 30.0) == 30.0)
+            _real_ac = _httpx.AsyncClient
+            _transport = _httpx.MockTransport(_draw_handler)
+            with (
+                _patch.object(_keys, "get", side_effect=lambda k: "fake-bailian" if k == "qwen_token_plan" else ""),
+                _patch.object(_httpx, "AsyncClient", side_effect=lambda *a, **kw: _real_ac(transport=_transport, **kw)),
+            ):
+                imgs_out: list[str] = []
+                res_draw = await rt_draw.tools.execute(rt_draw, "draw_image", {"prompt": "一只橘猫"}, images=imgs_out)
+                await rt_draw.tools.execute(rt_draw, "draw_image", {"prompt": "第二张"}, images=imgs_out)
+                await rt_draw.tools.execute(rt_draw, "draw_image", {"prompt": "第三张"}, images=imgs_out)
+            out_files = list((paths.DATA / "extensions" / "draw_ext" / "out").glob("*.png"))
+            expected_url = "https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+            check("draw_ext 复用百炼端点发送 qwen-image-3.0-pro 并落盘淘汰",
+                  "已画好" in res_draw
+                  and len(imgs_out) == 3
+                  and len(out_files) == 2
+                  and draw_calls[0][0] == expected_url
+                  and draw_calls[0][1]["model"] == "qwen-image-3.0-pro"
+                  and draw_calls[0][1]["parameters"]["size"] == "1024*1024",
+                  f"res={res_draw!r} files={len(out_files)} calls={draw_calls[:1]}")
+
+            # 验证 tool_loop PER_TURN_CAP["draw_image"] == 1
+            tl_draw_calls: list[str] = []
+            round_n = 0
+
+            async def _fake_draw_complete(_msgs, _tools):
+                nonlocal round_n
+                round_n += 1
+                if round_n == 1:
+                    return {
+                        "content": "",
+                        "tool_calls": [
+                            {"id": "d1", "type": "function", "function": {"name": "draw_image", "arguments": '{"prompt":"图一"}'}},
+                            {"id": "d2", "type": "function", "function": {"name": "draw_image", "arguments": '{"prompt":"图二"}'}},
+                        ],
+                    }
+                return {"content": "画好了", "tool_calls": []}
+
+            async def _fake_draw_exec(_core, name, args, _imgs):
+                tl_draw_calls.append(args.get("prompt", ""))
+                return "ok"
+
+            fake_draw_tools = SimpleNamespace(
+                TOOLS=[{"type": "function", "function": {"name": "draw_image"}}],
+                READ_ONLY_TOOLS=set(),
+                execute=_fake_draw_exec,
+            )
+            await tl_mod.run(
+                rt_draw, [{"role": "user", "content": "画两张"}],
+                complete=_fake_draw_complete, stream=None,
+                tools_mod=fake_draw_tools, tools_banned=set(),
+                max_rounds=3, tool_timeout=30.0, total_timeout=60.0,
+            )
+            check("tool_loop 对 draw_image 强制每轮最多 1 张",
+                  tl_draw_calls == ["图一"], str(tl_draw_calls))
+        finally:
+            await rt_draw.shutdown()
+
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})
         check("清空 enabled 后扩展完全卸载", not extensions.manager.loaded() and not extensions.manager.tool_specs())

@@ -22,7 +22,7 @@ log = logging.getLogger("qqbot.tool_loop")
 
 # 只读工具可以在一轮里并发跑；写操作必须串行（同名文件别互相覆盖）。
 # 工具目录可提供自己的只读名单，默认使用内置策略。
-PER_TURN_CAP = {"meme_send": 1, "voice_send": 1}
+PER_TURN_CAP = {"meme_send": 1, "voice_send": 1, "draw_image": 1}
 
 # 并发时情绪事件可能同时落盘，串起来写（state.json 不是并发安全的）
 _mood_lock = asyncio.Lock()
@@ -174,7 +174,7 @@ async def run(core, msgs: list[dict], *,
                 results[i] = "（同样的参数这一轮已经调用过，结果见上一条）"
                 log.info("工具 %s 本轮重复，已跳过", name)
             elif name in PER_TURN_CAP and st.get("per_tool", {}).get(name, 0) >= PER_TURN_CAP[name]:
-                results[i] = "这一轮已经发过表情包了，不要再发"
+                results[i] = f"这一轮已经调用过 {name} 达到上限，不要重复调用"
                 log.info("工具 %s 达到每轮上限，已跳过", name)
             elif name not in allowed:
                 results[i] = f"工具 {name} 本轮不在允许名单里，没有执行"
@@ -190,9 +190,14 @@ async def run(core, msgs: list[dict], *,
         # 实测一轮 5 个工具串行要 12 秒（两次搜索 + 两次开网页），并行后约 3 秒。
         par = [p for p in pending if p[1] in read_only]
         seq = [p for p in pending if p[1] not in read_only]
+        def _timeout_for(tname: str) -> float:
+            if hasattr(tools_mod, "tool_timeout_for"):
+                return float(tools_mod.tool_timeout_for(tname, tool_timeout))
+            return tool_timeout
+
         if par:
             outs = await asyncio.gather(*[
-                _exec_one(core, tools_mod.execute, name, args, images, tool_timeout)
+                _exec_one(core, tools_mod.execute, name, args, images, _timeout_for(name))
                 for _, name, args, _ in par])
             for (i, _, _, key), out in zip(par, outs):
                 results[i] = out
@@ -204,7 +209,7 @@ async def run(core, msgs: list[dict], *,
                 if timing := current_timing.get():
                     timing.marks["side_effect"] = time.monotonic()
             out = await _exec_one(core, tools_mod.execute, name, args, images,
-                                  tool_timeout)
+                                  _timeout_for(name))
             results[i] = out
             done[key] = out
             st["tools"] += 1

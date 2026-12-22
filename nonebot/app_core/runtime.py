@@ -745,6 +745,11 @@ class Runtime(HistoryMixin):
                     def read_only_names(self):
                         return self._inner.read_only_names()
 
+                    def tool_timeout_for(self, name, default):
+                        if hasattr(self._inner, "tool_timeout_for"):
+                            return self._inner.tool_timeout_for(name, default)
+                        return default
+
                     async def execute(self, core_arg, name, args, images_arg=None, **ek):
                         ts0 = time.perf_counter()
                         res = await self._inner.execute(core_arg, name, args, images_arg, **ek)
@@ -798,6 +803,12 @@ class ExtensionTools:
 
     def read_only_names(self):
         return self.manager.read_only_tools()
+
+    def tool_timeout_for(self, name: str, default: float) -> float:
+        tool = self.manager.get_tool(name)
+        if tool is not None and tool.timeout:
+            return max(float(default), float(tool.timeout))
+        return float(default)
 
     async def execute(self, core, name, args, images=None, *, approved=False, request_id="", session=""):
         tool = self.manager.get_tool(name)
