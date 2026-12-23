@@ -986,6 +986,48 @@ async def run_checks() -> None:
             _pc.unregister("feishu")
             cfg_mod.load = orig_load_hb
 
+        # 13. _strip_leading_timestamp 剥离 [现在] / [现在 HH:MM]；history_min_id 软窗口不删原话；heartbeat_ext email_tool 开关
+        check("_strip_leading_timestamp 剥离 [现在] 与 [现在 HH:MM] 前缀",
+              rt_mod._strip_leading_timestamp("[现在 23:48] 你好") == "你好"
+              and rt_mod._strip_leading_timestamp("[现在] 你好") == "你好"
+              and rt_mod._strip_leading_timestamp("[2026-12-24 00:01] [现在] 嗯") == "嗯")
+
+        cfg_hb_tool = {
+            "admin": {"user_id": "10001"},
+            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
+            "extensions": {
+                "enabled": ["heartbeat_ext"],
+                "config": {"heartbeat_ext": {"dry_run": True, "email_tool": True}},
+            },
+        }
+        extensions.manager.load_all(core=object(), cfg=cfg_hb_tool)
+        et_tool = extensions.manager.get_tool("email_recent")
+        check("heartbeat_ext 开启 email_tool 后注册只读 owner-only email_recent",
+              et_tool is not None and et_tool.policy.read_only and not et_tool.policy.public,
+              str(et_tool))
+
+        rt_floor_cfg = {
+            "admin": {"user_id": "10001"},
+            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
+            "context": {"history_min_id": 0, "history_max_chars": 40000, "history_low_water_chars": 22000},
+            "extensions": {"enabled": []},
+        }
+        rt_floor = rt_mod.Runtime(rt_floor_cfg, gateway=object())
+        await rt_floor.init_db()
+        try:
+            fsess = "private:floor-test"
+            mid_old = await rt_floor.persist_inbound(fsess, "旧对话暗号蓝鲸鱼")
+            rt_floor.history_min_id = int(mid_old)
+            await rt_floor.persist_inbound(fsess, "新对话开始啦")
+            win_rows = await rt_floor.history(fsess)
+            old_hits = await rt_floor.search_history(fsess, "蓝鲸鱼")
+            check("history_min_id 仅过滤对话滑窗，不删库且 search_history 仍可查到旧原话",
+                  [r["content"] for r in win_rows] == ["新对话开始啦"]
+                  and any("蓝鲸鱼" in h["snippet"] for h in old_hits),
+                  f"win={win_rows} hits={old_hits}")
+        finally:
+            await rt_floor.shutdown()
+
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})
         check("清空 enabled 后扩展完全卸载", not extensions.manager.loaded() and not extensions.manager.tool_specs())

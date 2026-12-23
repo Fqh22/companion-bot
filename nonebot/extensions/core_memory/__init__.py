@@ -24,9 +24,9 @@ _EPHEMERAL_RE = re.compile(
 )
 
 BLOCKS = {
-    "user": "关于主人（长期稳定偏好与背景）",
-    "focus": "近期在忙的事（活跃项目与阶段目标）",
-    "style": "相处边界与雷区（沟通分寸与明确禁区）",
+    "user": "关于他（长期偏好与背景）",
+    "focus": "近期在忙的事（活跃项目与目标）",
+    "style": "平时相处的默契（表达节奏与习惯）",
 }
 
 
@@ -95,7 +95,7 @@ def setup(ctx) -> None:
     # 2. LLM 工具（自动写入 + 自动快照 + 写入 audit.jsonl，不弹 /approve 打断日常聊天）
     ctx.add_tool(
         "core_mem_update",
-        "更新常驻核心内存块（user / focus / style）。只在主人明确表达长期偏好、当前主线项目或沟通边界变化时调用，保持精炼。",
+        "更新常驻核心内存块（user / focus / style）。只在对方明确表达长期偏好、当前主线项目或沟通习惯变化时调用，保持精炼。",
         {
             "type": "object",
             "properties": {

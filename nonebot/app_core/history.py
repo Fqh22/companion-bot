@@ -72,6 +72,7 @@ class HistoryMixin:
         low_water = getattr(self, "history_low_water_chars", 0) or 0
         low_items = max(20, int(limit * 0.6)) if limit >= 40 else limit
         fold_after = int(getattr(self, "history_fold_after", 10) or 0)
+        floor_id = int(getattr(self, "history_min_id", 0) or 0) if max_chars is None else 0
         use_sticky = (max_chars is None and 0 < low_water < budget)
         anchors = getattr(self, "_history_anchors", None)
         if anchors is None:
@@ -81,10 +82,17 @@ class HistoryMixin:
         anchor = anchors.get(session, 0) if use_sticky else 0
         async with aiosqlite.connect(DB, timeout=15) as db:
             if use_sticky and anchor > 0:
+                min_inc = max(anchor, floor_id + 1) if floor_id > 0 else anchor
                 cur = await db.execute(
                     "SELECT id, role, content, ts FROM messages "
                     "WHERE session=? AND id>=? ORDER BY id DESC LIMIT ?",
-                    (session, anchor, limit + 16))
+                    (session, min_inc, limit + 16))
+                rows = await cur.fetchall()
+            elif floor_id > 0:
+                cur = await db.execute(
+                    "SELECT id, role, content, ts FROM messages "
+                    "WHERE session=? AND id>? ORDER BY id DESC LIMIT ?",
+                    (session, floor_id, limit + 1))
                 rows = await cur.fetchall()
             else:
                 cur = await db.execute(

@@ -109,6 +109,7 @@ DEFAULTS = {
         "history_max_items": 200,
         "history_item_max_chars": 1500,
         "history_fold_after": 10,
+        "history_min_id": 0,
         "context_layout": "clean",
         "recall_query_items": 2,
         "summary_idle_minutes": 30,
