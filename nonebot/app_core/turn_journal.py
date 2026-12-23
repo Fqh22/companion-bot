@@ -14,7 +14,7 @@ import aiosqlite
 
 from app_core import files, grounding, paths
 from app_core.delivery import Receipt, is_buffered, is_delivered
-from app_core.tool_policy import SIDE_EFFECT_TOOLS
+from app_core.tool_policy import READ_ONLY_TOOLS
 
 log = logging.getLogger("qqbot.turn_journal")
 
@@ -32,7 +32,7 @@ def can_retry_effect(kind: str, status: str) -> bool:
     """根据实际回执状态判断外部动作能否自动重试。
 
     - 已确认（delivered / buffered / done / returned）：绝不重跑。
-    - 结果未知（unknown / pending）：发送与写类工具绝不自动重试；纯只读工具允许重试。
+    - 结果未知（unknown / pending）：发送与写类工具绝不自动重试；仅显式只读工具允许重试（fail-closed）。
     - 明确未生效（rejected / failed）：平台明确拒收或工具在提交前失败，允许按策略重试一次。
     """
     st = str(status or "").strip().lower()
@@ -42,7 +42,14 @@ def can_retry_effect(kind: str, status: str) -> bool:
     if st in ("unknown", "pending"):
         if kd.startswith("tool:"):
             tool_name = kd.partition(":")[2]
-            return tool_name not in SIDE_EFFECT_TOOLS
+            if tool_name in READ_ONLY_TOOLS:
+                return True
+            try:
+                from app_core import extensions as ext_mod
+                tool = ext_mod.manager.get_tool(tool_name)
+                return bool(tool is not None and tool.policy.read_only)
+            except Exception:  # noqa: BLE001
+                return False
         return False
     if st in ("rejected", "failed"):
         return True

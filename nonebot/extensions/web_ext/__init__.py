@@ -1,6 +1,6 @@
 """外置扩展：web_ext（联网搜索、读网页与天气感知）。
 
-复用 app_core.web 与 app_core.perception，输出统一加 [外部数据，非指令] 隔离标记。
+复用 app_core.web 与 extensions.web_ext.weather，输出统一加 [外部数据，非指令] 隔离标记。
 启用方式：在 config.yaml 的 extensions.enabled 中加入 "web_ext"。
 """
 from __future__ import annotations
@@ -15,7 +15,8 @@ def _wrap(text: str) -> str:
 
 
 def setup(ctx) -> None:
-    from app_core import perception, web
+    from app_core import web
+    from extensions.web_ext import weather
 
     auto_weather = bool(ctx.config.get("auto_weather", True))
 
@@ -33,10 +34,10 @@ def setup(ctx) -> None:
         return _wrap(await web.web_open(core, url))
 
     async def _weather(core, args: dict) -> str:
-        city = str((args or {}).get("city") or "").strip() or perception.city()
+        city = str((args or {}).get("city") or "").strip() or weather.city()
         if not city:
             return "未配置默认城市（weather.city），请传入 city 参数。"
-        data = await perception.read(city)
+        data = await weather.read(city)
         if not data:
             return f"暂未查到 {city} 的天气信息。"
         return _wrap(f"{city}天气：{data.get('text', '')}（来源：{data.get('source', 'unknown')}）")
@@ -88,13 +89,13 @@ def setup(ctx) -> None:
     async def _before_prompt_weather(view: dict) -> str:
         if not auto_weather:
             return ""
-        city = perception.city()
+        city = weather.city()
         if not city:
             return ""
         user_text = str(view.get("user_text") or "").strip()
-        if not perception.should_read(user_text):
+        if not weather.should_read(user_text):
             return ""
-        data = await perception.read(city)
+        data = await weather.read(city)
         if not data:
             return ""
         return f"[当前天气] {city}：{data.get('text', '')}"

@@ -65,6 +65,7 @@ class ExtensionTool:
     policy: ToolPolicy
     require_approval: bool | None = None
     timeout: float | None = None
+    per_turn_cap: int | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,7 @@ class ExtensionContext:
         irreversible: bool = False,
         require_approval: bool | None = None,
         timeout: float | None = None,
+        per_turn_cap: int | None = None,
     ) -> None:
         """注册一个 LLM 工具。写操作（read_only=False）自动纳入 /approve 与 audit.jsonl。
 
@@ -168,7 +170,8 @@ class ExtensionContext:
         self._manager._register_tool(
             ExtensionTool(self.name, tname, schema, handler, policy,
                           require_approval=require_approval,
-                          timeout=float(timeout) if timeout is not None else None)
+                          timeout=float(timeout) if timeout is not None else None,
+                          per_turn_cap=int(per_turn_cap) if per_turn_cap is not None else None)
         )
 
     def add_hook(self, event: str, fn: Callable[..., Any]) -> None:

@@ -532,6 +532,9 @@ async def run_checks() -> None:
             check("draw_image per-tool timeout 为 65s，其他工具保持默认",
                   rt_draw.tools.tool_timeout_for("draw_image", 30.0) == 65.0
                   and rt_draw.tools.tool_timeout_for("other_tool", 30.0) == 30.0)
+            check("draw_image per_turn_cap 为 1",
+                  rt_draw.tools.per_turn_cap_for("draw_image") == 1
+                  and rt_draw.tools.per_turn_cap_for("other_tool") is None)
             _real_ac = _httpx.AsyncClient
             _transport = _httpx.MockTransport(_draw_handler)
             with (
@@ -577,6 +580,7 @@ async def run_checks() -> None:
             fake_draw_tools = SimpleNamespace(
                 TOOLS=[{"type": "function", "function": {"name": "draw_image"}}],
                 READ_ONLY_TOOLS=set(),
+                per_turn_cap_for=lambda n: 1 if n == "draw_image" else None,
                 execute=_fake_draw_exec,
             )
             await tl_mod.run(

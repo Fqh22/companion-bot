@@ -126,11 +126,11 @@ class LLM:
                 # finish_reason=length 就是被 max_tokens 截断。两种情形都要处理：
                 #   a) 思考吃光预算，content 为空（会变成兜底「在」）
                 #   b) 正文说到一半被切断（更隐蔽，用户看到半句话）
-                if ch.get("finish_reason") == "length" and attempt == 0:
+                if ch.get("finish_reason") == "length" and attempt == 0 and int(payload["max_tokens"]) < 16384:
                     log.warning("输出被 max_tokens=%s 截断，加倍重试（已有正文 %d 字，tools=%d）",
                                 payload["max_tokens"], len(content),
                                 len(msg.get("tool_calls") or []))
-                    payload["max_tokens"] = min(2000, int(payload["max_tokens"]) * 2)
+                    payload["max_tokens"] = min(16384, int(payload["max_tokens"]) * 2)
                     continue
                 fr = ch.get("finish_reason")
                 if fr == "length":

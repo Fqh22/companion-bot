@@ -750,6 +750,11 @@ class Runtime(HistoryMixin):
                             return self._inner.tool_timeout_for(name, default)
                         return default
 
+                    def per_turn_cap_for(self, name):
+                        if hasattr(self._inner, "per_turn_cap_for"):
+                            return self._inner.per_turn_cap_for(name)
+                        return None
+
                     async def execute(self, core_arg, name, args, images_arg=None, **ek):
                         ts0 = time.perf_counter()
                         res = await self._inner.execute(core_arg, name, args, images_arg, **ek)
@@ -809,6 +814,10 @@ class ExtensionTools:
         if tool is not None and tool.timeout:
             return max(float(default), float(tool.timeout))
         return float(default)
+
+    def per_turn_cap_for(self, name: str) -> int | None:
+        tool = self.manager.get_tool(name)
+        return tool.per_turn_cap if tool is not None else None
 
     async def execute(self, core, name, args, images=None, *, approved=False, request_id="", session=""):
         tool = self.manager.get_tool(name)

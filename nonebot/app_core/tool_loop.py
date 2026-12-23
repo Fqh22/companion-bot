@@ -21,8 +21,7 @@ from app_core.tool_policy import READ_ONLY_TOOLS, SIDE_EFFECT_TOOLS
 log = logging.getLogger("qqbot.tool_loop")
 
 # 只读工具可以在一轮里并发跑；写操作必须串行（同名文件别互相覆盖）。
-# 工具目录可提供自己的只读名单，默认使用内置策略。
-PER_TURN_CAP = {"meme_send": 1, "voice_send": 1, "draw_image": 1}
+# 工具目录可提供自己的只读名单与 per_turn_cap_for(name)，默认不设硬编码工具上限。
 
 # 并发时情绪事件可能同时落盘，串起来写（state.json 不是并发安全的）
 _mood_lock = asyncio.Lock()
@@ -167,13 +166,15 @@ async def run(core, msgs: list[dict], *,
             if not isinstance(args, dict):
                 args = {}
             key = name + "|" + json.dumps(args, sort_keys=True, ensure_ascii=False)[:200]
+            cap = (tools_mod.per_turn_cap_for(name)
+                   if hasattr(tools_mod, "per_turn_cap_for") else None)
             if key in done:
                 results[i] = done[key] + "\n（重复调用已跳过：同样的参数刚执行过）"
                 log.info("工具 %s 重复调用被跳过", name)
             elif key in seen:
                 results[i] = "（同样的参数这一轮已经调用过，结果见上一条）"
                 log.info("工具 %s 本轮重复，已跳过", name)
-            elif name in PER_TURN_CAP and st.get("per_tool", {}).get(name, 0) >= PER_TURN_CAP[name]:
+            elif cap is not None and cap > 0 and st.get("per_tool", {}).get(name, 0) >= cap:
                 results[i] = f"这一轮已经调用过 {name} 达到上限，不要重复调用"
                 log.info("工具 %s 达到每轮上限，已跳过", name)
             elif name not in allowed:
@@ -182,7 +183,7 @@ async def run(core, msgs: list[dict], *,
             else:
                 seen.add(key)
                 pending.append((i, name, args, key))
-                if name in PER_TURN_CAP:
+                if cap is not None and cap > 0:
                     st.setdefault("per_tool", {})
                     st["per_tool"][name] = st["per_tool"].get(name, 0) + 1
 

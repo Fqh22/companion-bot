@@ -5,14 +5,37 @@
 from __future__ import annotations
 
 
-def setup(ctx) -> None:
-    from app_core import introspect
+def _ping_text(core) -> str:
+    """pong + 配置状态。admin 没配时记忆不写、主动消息不发，但服务看着正常。"""
+    issues = core.config_issues()
+    if issues:
+        return "pong" + "\n" + "⚠️ " + ("\n" + "⚠️ ").join(issues)
+    return f"pong（{core.config_status()}）"
 
+
+async def _usage_text(core) -> str:
+    d1 = await core.usage_stats(1)
+    d7 = await core.usage_stats(7)
+    lines = [
+        f"今日：{d1['calls']} 次，in {d1['prompt']} / out {d1['completion']} tokens ≈ ¥{d1['cost']}",
+        f"近 7 天：{d7['calls']} 次，in {d7['prompt']} / out {d7['completion']} tokens ≈ ¥{d7['cost']}",
+        f"缓存命中：{d7['hit_rate'] * 100:.0f}%（{d7['cache_hit']} / {d7['cache_hit'] + d7['cache_miss']} tok）",
+        "按用途：" + "；".join(
+            f"{name} {calls} 次 in {pt} / out {ct}"
+            for name, calls, pt, ct in (d7.get("purposes") or [])[:5]),
+        f"平均耗时：{d7['latency']} ms",
+    ]
+    for model, calls, pt, ct, cost in d7["models"]:
+        lines.append(f"  {model}: {calls} 次, in {pt or 0} / out {ct or 0} ≈ ¥{cost}")
+    return "\n".join(lines)
+
+
+def setup(ctx) -> None:
     async def _ping(cctx) -> str:
-        return introspect.ping_text(ctx.core)
+        return _ping_text(ctx.core)
 
     async def _usage(cctx) -> str:
-        return await introspect.usage_text(ctx.core)
+        return await _usage_text(ctx.core)
 
     async def _reload_persona(cctx) -> str:
         ctx.core.reload_persona()

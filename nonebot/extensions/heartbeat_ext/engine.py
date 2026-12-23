@@ -463,10 +463,17 @@ class HeartbeatEngine:
                 session, now_dt, candidates, seen_ids, list(state.get("recent_topics") or [])
             )
             try:
-                raw_reply = await asyncio.wait_for(
-                    self.core.complete(messages, max_tokens=2048),
-                    timeout=_JUDGE_TIMEOUT,
-                )
+                if hasattr(self.core, "complete_raw"):
+                    res = await asyncio.wait_for(
+                        self.core.complete_raw(messages, max_tokens=2048, thinking=False, purpose="heartbeat"),
+                        timeout=_JUDGE_TIMEOUT,
+                    )
+                    raw_reply = res.get("content", "") if isinstance(res, dict) else str(res or "")
+                else:
+                    raw_reply = await asyncio.wait_for(
+                        self.core.complete(messages, max_tokens=2048),
+                        timeout=_JUDGE_TIMEOUT,
+                    )
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"judge: {type(exc).__name__}")
                 return _finish(

@@ -35,6 +35,7 @@ def setup(ctx) -> None:
         read_only=False,
         public=True,
         irreversible=True,
+        per_turn_cap=1,
     )
 
     async def _cmd_meme_stats(cctx) -> str:

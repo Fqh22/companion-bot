@@ -46,7 +46,8 @@ CLOUD_EXTS = [
 
 async def run() -> None:
     from adapters.feishu import parse_content
-    from app_core import config, forget_policy, paths, perception, web
+    from app_core import config, forget_policy, paths, web
+    from extensions.web_ext import weather
     from app_core.delivery import BUFFERED, Capability, Receipt
     from app_core.engine import Engine, InboundMessage
     from app_core.runner import run_private_turn
@@ -264,7 +265,7 @@ async def run() -> None:
 
             with (patch.object(web, "search", side_effect=fake_web_search),
                   patch.object(web, "web_open", side_effect=fake_web_open),
-                  patch.object(perception, "read", side_effect=fake_weather)):
+                  patch.object(weather, "read", side_effect=fake_weather)):
                 ws_out = await rt.tools.execute(rt, "web_search", {"query": "Python 3.13", "count": 3})
                 wo_out = await rt.tools.execute(rt, "web_open", {"url": "https://example.com"})
                 wt_out = await rt.tools.execute(rt, "weather_check", {"city": "深圳"})

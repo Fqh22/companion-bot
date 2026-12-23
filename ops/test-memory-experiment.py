@@ -46,11 +46,11 @@ PAIRS = [
 
 async def replay(root):
     os.environ["QQBOT_ROOT"] = str(root)
-    from app_core import forget_policy, paths, recall_context
+    from app_core import forget_policy, paths
     from app_core.extensions import ExtensionManager
     from app_core.memory_port import MemoryItem
     from extensions.md_memory import _Store
-    from extensions.md_memory.policy import choose
+    from extensions.md_memory.policy import choose, terms
 
     paths.DATA.mkdir(parents=True, exist_ok=True)
     await forget_policy.suppress(object(), "海棠公寓")
@@ -80,7 +80,7 @@ async def replay(root):
             results = []
             started = perf_counter()
             stable = await bus.run_before_prompt_stable({"owner":owner})
-            keys = " ".join(sorted(recall_context.terms(query)))
+            keys = " ".join(sorted(terms(query)))
             hits = store.search(keys) if owner and keys else []
             text = stable + "\n".join(r["body"] for r in hits)
             # Stable style preferences are generic background, not evidence of an event recall.
@@ -91,7 +91,7 @@ async def replay(root):
             found = set()
             if owner:
                 for part in [query, *recent[-6:]]:
-                    words = sorted(recall_context.terms(part))
+                    words = sorted(terms(part))
                     for offset in range(0, len(words), 6):
                         matches = store.search(" ".join(words[offset:offset+6]))
                         found.update(row["body"] for row in matches)

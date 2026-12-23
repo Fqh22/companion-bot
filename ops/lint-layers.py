@@ -198,9 +198,8 @@ def check_kernel(mods: dict[Path, str], core: Path) -> None:
 
 # 插件可以直接 import 的 app_core 模块：通道协议与基础设施，不是业务实现。
 PLUGIN_ALLOWED = frozenset({
-    "chat", "group",                      # 宿主插件自己实例化 ChatCore / GroupCore
     "config", "paths", "pacing", "delivery", "message", "outbound",
-    "engine", "runner", "turn", "inbound_turns", "files", "asr", "tts", "image_provider",
+    "engine", "runner", "turn", "inbound_turns", "files",
     "kernel", "adapters", "seen",       # seen：无 IO 的有界去重，事件入口共用
 })
 
@@ -251,7 +250,7 @@ def check_adapters(core: Path) -> None:
     adapters = core.parent / "adapters"
     if not adapters.is_dir():
         return
-    banned = {"app_core.chat", "app_core.chat_turn", "app_core.tool_loop"}
+    banned = {"app_core.chat", "app_core.chat_turn", "app_core.tool_loop", "app_core.runtime"}
     for p in adapters.rglob("*.py"):
         for t in _imports_of(p):
             if t in banned:
@@ -295,9 +294,53 @@ def check_cycles(mods: dict[Path, str], core: Path) -> None:
             f"循环基线里这组已经不存在：{' <-> '.join(group)}（删掉 CYCLE_BASELINE 里这行，收紧）")
 
 
+def _raw_imports_of(path: Path) -> list[str]:
+    """保留原始顶层包名，供扩展隔离边界检查使用。"""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001
+        return []
+    out: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out.extend(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module == "extensions":
+                out.extend(f"extensions.{a.name}" for a in node.names)
+            else:
+                out.append(node.module)
+    return out
+
+
+def check_extensions(core: Path) -> None:
+    """微内核禁止反向导入 extensions；扩展之间禁止相互导入。"""
+    for p in sorted(core.rglob("*.py")):
+        if "__pycache__" in p.parts:
+            continue
+        for t in _raw_imports_of(p):
+            if t == "extensions" or t.startswith("extensions."):
+                FAILS.append(
+                    f"{p.relative_to(core.parent)}: app_core 不得反向导入扩展：{t}")
+    ext_dir = core.parent / "extensions"
+    if not ext_dir.is_dir():
+        return
+    for p in sorted(ext_dir.rglob("*.py")):
+        if "__pycache__" in p.parts:
+            continue
+        rel = p.relative_to(ext_dir)
+        own = rel.parts[0] if len(rel.parts) > 1 else rel.stem
+        for t in _raw_imports_of(p):
+            if not t.startswith("extensions."):
+                continue
+            other = t.split(".")[1]
+            if other and other != own:
+                FAILS.append(
+                    f"{p.relative_to(core.parent)}: 扩展 {own} 不得导入其他扩展：{t}")
+
+
 OUTSOURCED = frozenset({"web", "asr", "llm"})
 OUTSOURCED_ALLOWED = frozenset({
-    "chat", "chat_turn", "memory", "tools", "engine", "group", "__init__", "perception",
+    "engine", "runtime", "__init__",
 })
 
 
@@ -332,6 +375,7 @@ def main() -> int:
     check_kernel(mods, core)
     check_plugins(core)
     check_adapters(core)
+    check_extensions(core)
     check_cycles(mods, core)
     check_outsourced(core)
     for x in WARNS:

@@ -12,13 +12,13 @@ import json
 import logging
 import sqlite3
 import time
+from datetime import datetime
 from pathlib import Path
 
 import aiosqlite
 
 from app_core import paths as _paths
 from app_core.grounding import CAPTION_MARK
-from app_core import recall_context
 from app_core.text_layout import clip as _clip
 
 log = logging.getLogger("qqbot.chat")
@@ -140,7 +140,7 @@ class HistoryMixin:
     async def search_history(self, session: str, query: str, limit: int = 5,
                              context_window: int = 2) -> list[dict]:
         """按关键词检索本会话历史原话（优先走 L0 FTS5，不足时回落子串扫描），并附带前后上下文。"""
-        from app_core import forget_policy, history_fts, timenorm
+        from app_core import forget_policy, history_fts
 
         raw_q = (query or "").strip().lower()
         if not (session and raw_q):
@@ -204,7 +204,7 @@ class HistoryMixin:
                 for smid, srole, scontent, sts in snippet_rows:
                     if forget_policy.is_suppressed(msg_ids=(int(smid),), text=str(scontent), db_path=DB):
                         continue
-                    d = timenorm.from_ts(float(sts or 0)) if sts else None
+                    d = datetime.fromtimestamp(float(sts or 0)) if sts else None
                     stamp = f"[{d:%Y-%m-%d %H:%M}]" if d else ""
                     who = "他" if srole == "user" else "我"
                     mark = "▶ " if int(smid) == mid else "  "

@@ -109,6 +109,23 @@ def main() -> int:
     check("插件 -> 通道协议 -> PASS", rc == 0, out[-400:])
     (tmp / "plugins" / "okplug" / "__init__.py").unlink()
 
+    # 反例 9：app_core 反向导入 extensions
+    write(core, "bad_ext.py", '"""[orchestration] bad"""\nfrom extensions import foo\n')
+    rc, out = run(core)
+    check("app_core -> extensions -> FAIL", rc == 1 and "bad_ext.py" in out and "extensions" in out, out[-400:])
+    (core / "bad_ext.py").unlink()
+
+    # 反例 10：扩展间相互导入
+    write(tmp, "extensions/ext_a/__init__.py", '"""a"""\nfrom extensions.ext_b import helper\n')
+    rc, out = run(core)
+    check("扩展互引 ext_a -> ext_b -> FAIL", rc == 1 and "ext_a" in out and "ext_b" in out, out[-400:])
+
+    # 合法集：扩展导入自身子模块
+    write(tmp, "extensions/ext_a/__init__.py", '"""a"""\nfrom extensions.ext_a import sub\n')
+    rc, out = run(core)
+    check("扩展导入自身子模块 ext_a -> ext_a.sub -> PASS", rc == 0, out[-400:])
+    (tmp / "extensions" / "ext_a" / "__init__.py").unlink()
+
     # 清掉反例后必须回到 PASS
     rc, out = run(core)
     check("反例清掉后回到 PASS", rc == 0, out[-400:])

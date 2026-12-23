@@ -3,7 +3,22 @@ import json
 import re
 from dataclasses import dataclass
 
-from app_core.recall_context import terms
+_NOISE = ("这件事", "那个", "那件", "我们的", "我们", "上次", "之前", "以前", "当时",
+          "最后", "最终", "还记得", "怎么样", "怎么", "现在", "后来", "说过", "聊过",
+          "发过", "了吗", "昨天", "前天", "上周", "前几天", "这个", "再说一下", "还有效")
+_TOKENS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]+|[\u3400-\u9fff]+")
+
+
+def terms(text: str) -> set[str]:
+    for phrase in _NOISE:
+        text = text.replace(phrase, " ")
+    out = set()
+    for fragment in _TOKENS.findall(text.lower()):
+        if fragment[0].isascii():
+            out.add(fragment)
+        else:
+            out.update(fragment[i:i + 2] for i in range(len(fragment) - 1))
+    return out
 
 _REFUSAL_RE = re.compile(r"别提|不聊|换个话题|先不说|忘掉")
 _STRONG_CONT_RE = re.compile(r"终于|那件事|那个|这次|到时候|又要|结果出来|搞定了|签证|接它|他|她|它")

@@ -549,9 +549,9 @@ def setup(ctx) -> None:
         user_text = str(view.get("user_text") or "").strip()
         if not user_text or user_text.startswith("/"):
             return ""
-        from app_core import forget_policy, recall_context
+        from app_core import forget_policy
         from app_core.memory_port import MemoryItem
-        from extensions.md_memory.policy import choose
+        from extensions.md_memory.policy import choose, terms
 
         recent: list[str] = []
         session = str(view.get("session") or "")
@@ -568,7 +568,7 @@ def setup(ctx) -> None:
 
         found_ids: set[str] = set()
         for part in [user_text, *recent]:
-            words = sorted(recall_context.terms(part))
+            words = sorted(terms(part))
             for offset in range(0, len(words), 6):
                 q = " ".join(words[offset:offset + 6])
                 if not q:

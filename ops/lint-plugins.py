@@ -194,7 +194,7 @@ CORE_API = {
     # 子服务对象 / 插件门面命名空间（见 app_core/plugin_api.py）
     "scheduler", "pacing", "proactive", "files", "group", "chat",
     "learn", "audit", "kb", "wiki", "diary", "meme", "mood", "remind",
-    "profile", "help", "introspect", "tools",
+    "profile", "help", "tools",
     "proactive_channels", "proactive_runtime", "relational", "extensions",
     "whitelist", "admin_uid",
     # 图片与文件
@@ -221,9 +221,6 @@ CORE_API = {
     "remind.describe_pending", "remind.add", "remind.cancel",
     "profile.forget", "profile.clear", "profile.load",
     "help.text", "help.debug_text",
-    "introspect.forget_text", "introspect.trace_text", "introspect.ping_text",
-    "introspect.mood_text", "introspect.usage_text",
-    "introspect.mem_status_text", "introspect.profile_text",
     "tools.execute",
     "scheduler.Scheduler",
     "proactive_channels.register", "proactive_channels.unregister", "proactive_channels.send", "proactive_channels.Receipt",
@@ -236,7 +233,7 @@ CORE_API = {
 # 其余单层属性（core.persona.get、core.admin_ids 等）只认单层。
 CORE_NAMESPACES = {
     "learn", "audit", "kb", "wiki", "diary", "meme", "mood", "remind",
-    "profile", "help", "introspect", "tools", "scheduler",
+    "profile", "help", "tools", "scheduler",
     "proactive_channels", "proactive_runtime", "relational", "extensions",
 }
 
