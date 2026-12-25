@@ -442,3 +442,62 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
     if not parts:
         return "没有可应用的变更，待确认草稿已清空。"
     return "\n".join(parts)
+
+
+async def run_weekly_draft(
+    core: Any,
+    store: Any,
+    data_dir: Path,
+    *,
+    session: str = "",
+    days: int = 7,
+    channel: str = "qq",
+    fallback_channel: str = "feishu",
+    core_port: Any = None,
+    weekday: int = 6,
+    now: datetime | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """每周定时生成 /digest 待确认草稿并推送（无候选静默，绝不自动落盘）。"""
+    cur = now or datetime.now()
+    if not force and cur.weekday() != int(weekday):
+        return {"status": "skip_weekday"}
+
+    target_session = str(session or "").strip()
+    if not target_session and hasattr(core, "private_session"):
+        try:
+            target_session = str(core.private_session() or "").strip()
+        except Exception:  # noqa: BLE001
+            target_session = ""
+    if not target_session:
+        try:
+            from app_core import config as _cfg
+            target_session = str(_cfg.owner_session() or "").strip()
+        except Exception:  # noqa: BLE001
+            target_session = ""
+    if not target_session:
+        return {"status": "no_session"}
+
+    text = await generate(core, store, data_dir, target_session, days=days, core_port=core_port)
+    pending = _load_pending(data_dir)
+    if not pending:
+        return {"status": "silent", "candidates": 0}
+
+    pc = getattr(core, "proactive_channels", None)
+    if pc is None or not hasattr(pc, "send"):
+        return {"status": "send_failed", "channel": "", "candidates": len(pending["candidates"])}
+
+    payload = "【每周记忆花园草稿】\n" + text
+    primary = str(channel or "qq").strip().lower()
+    fallback = str(fallback_channel or "").strip().lower()
+    used_ch = primary
+    sent = await pc.send(payload, primary)
+    if not sent and fallback and fallback != primary:
+        used_ch = fallback
+        sent = await pc.send(payload, fallback)
+
+    return {
+        "status": "sent" if sent else "send_failed",
+        "channel": used_ch if sent else "",
+        "candidates": len(pending["candidates"]),
+    }

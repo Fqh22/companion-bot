@@ -1389,8 +1389,110 @@ async def run_checks() -> None:
                   len(fw_sigs) == 1 and "Fresh Post" in fw_sigs[0].title
                   and any("BadLocal" in e for e in fw_errs),
                   f"sigs={fw_sigs} errs={fw_errs}")
+
+            # (e) md_memory weekly_digest 定时草稿推送（默认关闭，开启后仅推送草稿、绝不自动落盘、无候选静默、支持回退通道）
+            check("weekly_digest 默认关闭时不注册定时任务",
+                  not any(j.name == "ext:md_memory:weekly_digest" for j in rt_f.extensions.jobs()))
         finally:
             await rt_f.shutdown()
+
+        wd_cfg = {
+            "admin": {"user_id": "10001"},
+            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
+            "extensions": {
+                "enabled": ["core_memory", "md_memory"],
+                "config": {
+                    "md_memory": {
+                        "weekly_digest": {
+                            "enabled": True,
+                            "weekday": 6,
+                            "hour": 21,
+                            "minute": 0,
+                            "days": 7,
+                            "channel": "qq",
+                            "fallback_channel": "feishu",
+                        }
+                    }
+                },
+            },
+        }
+        wd_calls = 0
+        wd_replies: list[str] = []
+
+        async def _fake_wd_summary(messages, max_tokens=None, **kw):
+            nonlocal wd_calls
+            wd_calls += 1
+            return wd_replies.pop(0) if wd_replies else '{"candidates":[]}'
+
+        rt_wd = rt_mod.Runtime(wd_cfg, gateway=SimpleNamespace(complete=_p1_complete, stream=_p1_complete, summarize=_fake_wd_summary))
+        await rt_wd.init_db()
+        wd_sent: list[tuple[str, str]] = []
+        from app_core import proactive_channels as _wd_pc
+        from extensions.md_memory import digest as _wd_digest
+        try:
+            check("weekly_digest 开启后注册定时任务且工具数保持 3 个",
+                  any(j.name == "ext:md_memory:weekly_digest" for j in rt_wd.extensions.jobs())
+                  and len(rt_wd.extensions.loaded()["md_memory"].tools) == 3)
+            wd_sess = "private:10001"
+            wd_dir = paths.DATA / "extensions" / "md_memory"
+            for old_f in list((wd_dir / "notes").glob("*.md")) if (wd_dir / "notes").exists() else []:
+                old_f.unlink()
+            await rt_wd.persist_inbound(wd_sess, "最近在折腾每周记忆草稿")
+            await rt_wd.record_delivery(wd_sess, "听起来很省心")
+
+            async def _send_feishu(text: str):
+                wd_sent.append(("feishu", text))
+                return True
+
+            _wd_pc.register("feishu", _send_feishu)
+            _wd_pc.unregister("qq")
+
+            # 非周日跳过（零模型调用）
+            r_skip = await _wd_digest.run_weekly_draft(
+                rt_wd, md_mod2._Store(wd_dir), wd_dir,
+                now=_dt2.datetime(2026, 12, 25, 21, 0),  # 周五
+                weekday=6, channel="qq", fallback_channel="feishu",
+                core_port=rt_wd.extensions.resolve("core_memory"),
+            )
+            check("weekly_digest 非目标星期几直接跳过且零模型调用",
+                  r_skip["status"] == "skip_weekday" and wd_calls == 0 and not wd_sent, r_skip)
+
+            # 周日无候选静默
+            wd_replies[:] = ['{"candidates":[]}']
+            r_silent = await _wd_digest.run_weekly_draft(
+                rt_wd, md_mod2._Store(wd_dir), wd_dir,
+                now=_dt2.datetime(2026, 12, 27, 21, 0),  # 周日
+                weekday=6, channel="qq", fallback_channel="feishu",
+                core_port=rt_wd.extensions.resolve("core_memory"),
+            )
+            check("weekly_digest 无候选时保持静默",
+                  r_silent["status"] == "silent" and not wd_sent, r_silent)
+
+            # 周日有候选 -> qq 未注册自动回退飞书、不写入 notes/*.md、不污染 chat.db
+            with sqlite3.connect(rt_mod.DB) as _con:
+                cnt_before = _con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+            wd_replies[:] = [json.dumps({"candidates": [
+                {"kind": "add", "title": "周报自动草稿测试", "content": "周末定期发草稿让人确认", "tags": ["digest"]},
+            ]}, ensure_ascii=False)]
+            r_sent = await _wd_digest.run_weekly_draft(
+                rt_wd, md_mod2._Store(wd_dir), wd_dir,
+                now=_dt2.datetime(2026, 12, 27, 21, 0),
+                weekday=6, channel="qq", fallback_channel="feishu",
+                core_port=rt_wd.extensions.resolve("core_memory"),
+            )
+            with sqlite3.connect(rt_mod.DB) as _con:
+                cnt_after = _con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+            check("weekly_digest 推送草稿并支持回退飞书、不自动写 notes 或聊天记录",
+                  r_sent["status"] == "sent" and r_sent["channel"] == "feishu"
+                  and len(wd_sent) == 1 and "每周记忆花园草稿" in wd_sent[0][1]
+                  and (wd_dir / "digest_pending.json").is_file()
+                  and len(list((wd_dir / "notes").glob("*.md"))) == 0
+                  and cnt_before == cnt_after,
+                  f"res={r_sent} sent={wd_sent} cnt={cnt_before}->{cnt_after}")
+        finally:
+            _wd_pc.unregister("feishu")
+            _wd_pc.unregister("qq")
+            await rt_wd.shutdown()
 
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})

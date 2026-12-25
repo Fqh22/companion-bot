@@ -157,6 +157,8 @@ extensions:
   enabled: []
   # 各扩展的私有配置，键名为扩展名。
   # 说明：md_memory.auto_recall 与 md_memory.auto_extract 均默认为 false（交由主循环按需检索与显式写入）；
+  # 如需每周定时自动生成 /digest 待确认草稿（绝不自动落盘），可配置：
+  #   md_memory: {weekly_digest: {enabled: true, weekday: 6, hour: 21, minute: 0, days: 7, channel: "qq", fallback_channel: "feishu"}}
   # 如需开启规则联想或后台自动提炼，可显式设为 {md_memory: {auto_recall: true, auto_extract: true}}。
   # heartbeat_ext 示例（默认 dry_run: true，零工具污染，首批接入 email/github/ai_radar，其他空位通过注册表扩展）：
   # config:

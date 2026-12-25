@@ -622,6 +622,39 @@ def setup(ctx) -> None:
     ctx.add_command("digest", "人审记忆轻沉淀：/digest [天数 | show | keep <编号|all> | drop]", _cmd_digest, owner_only=True)
     ctx.add_job("reindex", 4, 20, lambda core, send=None: store.rebuild(), window_minutes=180)
 
+    wd_cfg = ctx.config.get("weekly_digest")
+    if isinstance(wd_cfg, dict) and bool(wd_cfg.get("enabled", False)):
+        wd_weekday = max(0, min(6, int(wd_cfg.get("weekday", 6) if wd_cfg.get("weekday") is not None else 6)))
+        wd_hour = max(0, min(23, int(wd_cfg.get("hour", 21) if wd_cfg.get("hour") is not None else 21)))
+        wd_minute = max(0, min(59, int(wd_cfg.get("minute", 0) if wd_cfg.get("minute") is not None else 0)))
+        wd_days = max(1, min(30, int(wd_cfg.get("days", 7) or 7)))
+        wd_channel = str(wd_cfg.get("channel") or "qq").strip().lower()
+        wd_fallback = str(wd_cfg.get("fallback_channel") or "feishu").strip().lower()
+
+        async def _weekly_digest_job(core, send=None):
+            del send
+            from extensions.md_memory import digest as _digest
+
+            res = await _digest.run_weekly_draft(
+                core,
+                store,
+                ctx.data_dir,
+                days=wd_days,
+                channel=wd_channel,
+                fallback_channel=wd_fallback,
+                core_port=ctx.resolve("core_memory"),
+                weekday=wd_weekday,
+            )
+            ctx.logger.info(
+                "[md_memory] weekly_digest status=%s channel=%s candidates=%s",
+                res.get("status"),
+                res.get("channel", ""),
+                res.get("candidates", 0),
+            )
+            return res
+
+        ctx.add_job("weekly_digest", wd_hour, wd_minute, _weekly_digest_job, window_minutes=180)
+
     auto_recall = bool(ctx.config.get("auto_recall", False))
     auto_extract = bool(ctx.config.get("auto_extract", False))
     auto_extract_every = max(1, int(ctx.config.get("auto_extract_every", 6) or 6))
