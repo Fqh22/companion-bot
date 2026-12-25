@@ -106,7 +106,6 @@ def setup(ctx) -> None:
         },
         lambda core, args: _write((args or {}).get("block", ""), (args or {}).get("content", "")),
         read_only=False,
-        require_approval=False,
     )
 
     # 3. 斜杠命令：/coremem [show | set <block> <内容> | clear <block>]

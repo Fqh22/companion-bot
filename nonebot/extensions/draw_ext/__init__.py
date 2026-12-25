@@ -148,7 +148,6 @@ def setup(ctx) -> None:
         read_only=False,
         public=False,
         irreversible=True,
-        require_approval=False,
         timeout=65.0,
         per_turn_cap=1,
     )

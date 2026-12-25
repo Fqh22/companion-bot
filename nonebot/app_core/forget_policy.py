@@ -46,6 +46,27 @@ def _shingle_hashes(norm_str: str, *, max_items: int = 0) -> list[str]:
     if not norm_str:
         return []
     raw: list[str] = []
+    if len(norm_str) >= 10:
+        for i in range(len(norm_str) - 9):
+            w = norm_str[i : i + 10]
+            if _has_cjk(w):
+                raw.append("s10:" + hashlib.sha256(w.encode("utf-8")).hexdigest()[:20])
+    if len(norm_str) >= 16:
+        for i in range(len(norm_str) - 15):
+            w = norm_str[i : i + 16]
+            if not _has_cjk(w):
+                raw.append("s10:" + hashlib.sha256(w.encode("utf-8")).hexdigest()[:20])
+    dedup = list(dict.fromkeys(raw))
+    if max_items > 0 and len(dedup) > max_items:
+        step = len(dedup) / max_items
+        return [dedup[int(i * step)] for i in range(max_items)]
+    return dedup
+
+
+def _legacy_shingle_hashes(norm_str: str) -> list[str]:
+    if not norm_str:
+        return []
+    raw: list[str] = []
     if len(norm_str) >= 6:
         for i in range(len(norm_str) - 5):
             w = norm_str[i : i + 6]
@@ -56,11 +77,7 @@ def _shingle_hashes(norm_str: str, *, max_items: int = 0) -> list[str]:
             w = norm_str[i : i + 12]
             if not _has_cjk(w):
                 raw.append("s:" + hashlib.sha256(w.encode("utf-8")).hexdigest()[:20])
-    dedup = list(dict.fromkeys(raw))
-    if max_items > 0 and len(dedup) > max_items:
-        step = len(dedup) / max_items
-        return [dedup[int(i * step)] for i in range(max_items)]
-    return dedup
+    return list(dict.fromkeys(raw))
 
 
 def hash_clause(text: str) -> str:
@@ -114,10 +131,16 @@ def _matches_hashes(text: str, hashes: set[str]) -> bool:
         np = _norm(part)
         if len(np) >= 2 and hashlib.sha256(np.encode("utf-8")).hexdigest()[:24] in hashes:
             return True
+    if any(h.startswith("s10:") for h in hashes):
+        doc_s10 = _shingle_hashes(n, max_items=0)
+        hits = sum(1 for sh in doc_s10 if sh in hashes)
+        if hits >= 2 or (len(doc_s10) == 1 and hits == 1):
+            return True
     if any(h.startswith("s:") for h in hashes):
-        for sh in _shingle_hashes(n, max_items=0):
-            if sh in hashes:
-                return True
+        doc_s6 = _legacy_shingle_hashes(n)
+        hits = sum(1 for sh in doc_s6 if sh in hashes)
+        if hits >= 2:
+            return True
     return False
 
 

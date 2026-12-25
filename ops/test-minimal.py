@@ -60,15 +60,17 @@ async def run(root):
             out = await app.engine.handle(InboundMessage(session, text))
             assert out.chunks == ["收到"]
             await app.stop()
-        # 缓存安全：稳定前缀字节一致 + 历史时间戳 + 动态尾区 [现在] + 最后一条 user
+        # 缓存安全：稳定前缀字节一致 + 单一 system + 历史时间戳 + 当轮 user 头部当前时间
         assert calls[0][0]["content"] == calls[1][0]["content"]
         assert "owner" in calls[0][0]["content"]
-        assert calls[0][1]["role"] == "system" and "[现在]" in calls[0][1]["content"]
-        assert calls[0][-1] == {"role": "user", "content": "第一句"}
+        assert sum(1 for m in calls[0] if m["role"] == "system") == 1, calls[0]
+        assert sum(1 for m in calls[1] if m["role"] == "system") == 1, calls[1]
+        assert calls[0][-1]["role"] == "user" and "当前时间：" in calls[0][-1]["content"]
+        assert "[现在]" not in calls[0][-1]["content"] and calls[0][-1]["content"].endswith("\n\n第一句")
         assert re.match(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] 第一句$", calls[1][1]["content"]), calls[1][1]
         assert re.match(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] 收到$", calls[1][2]["content"]), calls[1][2]
-        assert calls[1][3]["role"] == "system" and "[现在]" in calls[1][3]["content"]
-        assert calls[1][-1] == {"role": "user", "content": "第二句"}
+        assert calls[1][-1]["role"] == "user" and "当前时间：" in calls[1][-1]["content"]
+        assert "[现在]" not in calls[1][-1]["content"] and calls[1][-1]["content"].endswith("\n\n第二句")
         assert model_used == [None, None]
         assert paths.MEM_DB.read_bytes() == b"untouched"
         assert app.core.tools.all_tools() == []
@@ -90,14 +92,20 @@ async def run(root):
         await app.engine.handle(InboundMessage(
             session, "看图", images=[str(img_path)], quote_text="昨晚说好周三出发"))
         assert model_used[-1] == "vision-test", model_used
-        # 稳定前缀与历史未被 quote_text 改动
+        # 稳定前缀与历史未被 quote_text 改动，且整组 messages 仅 1 条 system
+        assert sum(1 for m in calls[-1] if m["role"] == "system") == 1, calls[-1]
         assert calls[-1][0]["content"] == calls[0][0]["content"]
         assert calls[-1][1]["content"] == calls[1][1]["content"]
-        assert "[引用前文] 昨晚说好周三出发" in calls[-1][-2]["content"]
-        assert "[现在]" in calls[-1][-2]["content"]
         user_msg = calls[-1][-1]["content"]
-        assert isinstance(user_msg, list) and user_msg[0] == {"type": "text", "text": "看图"}
+        assert isinstance(user_msg, list) and user_msg[0]["type"] == "text", user_msg
+        assert "引用前文：昨晚说好周三出发" in user_msg[0]["text"], user_msg[0]
+        assert "当前时间：" in user_msg[0]["text"], user_msg[0]
+        assert "[现在]" not in user_msg[0]["text"], user_msg[0]
+        assert user_msg[0]["text"].endswith("\n\n看图"), user_msg[0]
         assert user_msg[1]["image_url"]["url"].startswith("data:image/png;base64,"), user_msg[1]
+        with closing(sqlite3.connect(paths.CHAT_DB)) as db:
+            raw_rows = [r[0] for r in db.execute("SELECT content FROM messages").fetchall()]
+            assert all("当前时间：" not in r and "引用前文：" not in r for r in raw_rows), raw_rows
         await app.engine.handle(InboundMessage(session, "纯文本"))
         assert model_used[-1] is None, model_used
         await app.stop()

@@ -23,28 +23,13 @@ log = logging.getLogger("qqbot.tool_loop")
 # 只读工具可以在一轮里并发跑；写操作必须串行（同名文件别互相覆盖）。
 # 工具目录可提供自己的只读名单与 per_turn_cap_for(name)，默认不设硬编码工具上限。
 
-# 并发时情绪事件可能同时落盘，串起来写（state.json 不是并发安全的）
-_mood_lock = asyncio.Lock()
-
-
-async def _mood(core, kind: str) -> None:
-    """让 core 记一笔情绪事件。core 在测试里常是桩，所以什么都吞。"""
-    fn = getattr(core, "mood_event", None)
-    if fn is None:
-        return
-    try:
-        async with _mood_lock:
-            await fn(kind)
-    except Exception:  # noqa: BLE001
-        pass
-
 
 async def _exec_one(core, exec_fn, name: str, args: dict, images: list[str],
                     tool_timeout: float) -> str:
     """执行单个工具，把超时/异常都变成「喂回模型的文字」。"""
     t0 = time.perf_counter()
     timing = current_timing.get()
-    if timing and name in ("web_search", "web_open", "kb_search", "kb_read"):
+    if timing and name in ("web_search", "web_open", "md_mem_search", "md_mem_read"):
         timing.checking += 1
         timing.mark("tool_start")
     else:
@@ -56,12 +41,10 @@ async def _exec_one(core, exec_fn, name: str, args: dict, images: list[str],
         result = (f"工具 {name} 超时（>{tool_timeout:.0f}s），"
                   "换个办法或者直接回答")
         log.warning("工具超时：%s", name)
-        await _mood(core, "tool_fail")
     except Exception as e:  # noqa: BLE001
         # 单个工具炸了不该让整轮回复失败：把错误原样喂回模型，它还能换个办法
         result = f"工具 {name} 出错了：{type(e).__name__}: {e}"
         log.warning("工具 %s 异常：%s", name, e)
-        await _mood(core, "tool_fail")
     finally:
         if timing:
             timing.checking -= 1

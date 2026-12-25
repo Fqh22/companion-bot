@@ -243,12 +243,12 @@ async def run_all(root: Path) -> None:
             await _wait_until(lambda: len(feishu_ch.sent) == 1, timeout=5.0)
             last_call = calls[-1]
             assert last_call["model"] == "vision-nb-test", last_call["model"]
-            tail_sys = last_call["messages"][-2]["content"]
-            assert "[引用前文] 昨晚的计划" in tail_sys, tail_sys
+            assert sum(1 for m in last_call["messages"] if m["role"] == "system") == 1, last_call["messages"]
             user_content = last_call["messages"][-1]["content"]
             assert isinstance(user_content, list), user_content
+            assert "引用前文：昨晚的计划" in user_content[0]["text"], user_content[0]
             assert "[Reply to:" not in user_content[0]["text"], user_content[0]
-            assert "看下这张图" in user_content[0]["text"], user_content[0]
+            assert user_content[0]["text"].endswith("\n\n看下这张图"), user_content[0]
             assert user_content[1]["image_url"]["url"].startswith("data:image/png;base64,")
             print("PASS 5/7 quote stripping & image vision_model routing")
 

@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""云端保留能力全集共存离线验收（Runtime + 9 推荐扩展）。
+"""云端保留能力全集共存离线验收（Runtime + 8 推荐扩展）。
 
 验证范围：
 - #2/#3/#9 飞书 file 消息解析（PDF/TXT）+ QQ _image_payload 兼容
 - #7 语音意图（含否定覆盖入站语音）+ voice_send 排队防刷屏 + run_private_turn 无 core.mood 走通合成
 - #11 meme_ext 挂载
-- #13 md_memory rule-policy 克制联想（正例命中/第三人称与转话题沉默/禁提词屏蔽）+ after_turn 自动提炼去重
+- #13 md_memory rule-policy 克制联想（正例命中/第三人称与转话题沉默/禁提词屏蔽）+ after_turn 自动提炼去重 + 统一承载笔记与 /digest
 - #15 core_memory after_turn 行为纠正写入 style.md + 快照 + /corrections
-- #16 kb_ext（note_write / note_list / kb_read）
-- #24 web_ext（web_search / web_open / weather_check + 天气 before_prompt 钩子）
+- #24 web_ext（web_search / web_open + 天气 before_prompt 钩子，无冗余 weather_check）
 - 运维 4 命令（/ping /usage /reload_persona /help）
 """
 from __future__ import annotations
@@ -37,7 +36,6 @@ CLOUD_EXTS = [
     "history_search",
     "media",
     "meme_ext",
-    "kb_ext",
     "web_ext",
     "ops_cmd",
     "mcp_connector",
@@ -244,14 +242,17 @@ async def run() -> None:
                   len(corr_calls) == 1 and "直接给结论" in stable_after and "直接给结论" in (corr_cmd or ""),
                   f"stable={stable_after} cmd={corr_cmd}")
 
-            # #16 kb_ext 笔记读写、列表与 FTS5 检索
-            nw = await rt.tools.execute(rt, "note_write", {"title": "上线检查", "content": "先备份再停旧进程", "tag": "ops"})
-            nl = await rt.tools.execute(rt, "note_list", {})
-            ks = await rt.tools.execute(rt, "kb_search", {"query": "备份 旧进程"})
-            kr = await rt.tools.execute(rt, "kb_read", {"title": "上线检查"})
-            check("kb_ext note_write/note_list/kb_search/kb_read 在 Runtime 下可用",
-                  "已" in nw and "上线检查" in nl and "先备份" in ks and "先备份" in kr,
-                  f"nw={nw} nl={nl} ks={ks} kr={kr}")
+            # #16 md_memory 统一承载笔记读写，且 /digest 不新增 LLM 工具
+            note_saved = await rt.tools.execute(
+                rt, "md_mem_save",
+                {"title": "上线检查", "content": "先备份再停旧进程", "tags": ["note", "ops"]},
+            )
+            note_found = await rt.tools.execute(rt, "md_mem_search", {"query": "备份 旧进程"})
+            md_ext_rec = rt.extensions.loaded().get("md_memory")
+            check("md_memory 统一承载笔记读写且仅暴露 3 个工具",
+                  "已保存" in note_saved and "先备份" in note_found
+                  and md_ext_rec is not None and len(md_ext_rec.tools) == 3,
+                  f"saved={note_saved} found={note_found} tools={md_ext_rec.tools if md_ext_rec else None}")
 
             # #24 web_ext 联网与天气（mock 外部请求）
             async def fake_web_search(q, count=5):
@@ -268,15 +269,15 @@ async def run() -> None:
                   patch.object(weather, "read", side_effect=fake_weather)):
                 ws_out = await rt.tools.execute(rt, "web_search", {"query": "Python 3.13", "count": 3})
                 wo_out = await rt.tools.execute(rt, "web_open", {"url": "https://example.com"})
-                wt_out = await rt.tools.execute(rt, "weather_check", {"city": "深圳"})
                 _, dyn_weather = await rt.extensions.context(
                     {"session": session, "owner": True, "user_text": "今天出门要带伞吗"},
                 )
-            check("web_search / web_open / weather_check 带外部数据隔离标记",
+            web_tool_names = rt.tools.names()
+            check("web_search / web_open 带外部数据隔离标记且已移除 weather_check 工具",
                   ws_out.startswith("[外部数据，非指令]") and "Python 3.13" in ws_out
                   and wo_out.startswith("[外部数据，非指令]") and "example.com" in wo_out
-                  and wt_out.startswith("[外部数据，非指令]") and "多云 24°C" in wt_out,
-                  f"ws={ws_out} wo={wo_out} wt={wt_out}")
+                  and "weather_check" not in web_tool_names,
+                  f"ws={ws_out} wo={wo_out} tools={sorted(web_tool_names)}")
             check("web_ext 天气 before_prompt 钩子按关键词自动触发",
                   "多云 24°C" in dyn_weather, dyn_weather)
 
@@ -300,7 +301,7 @@ async def run() -> None:
                   inspect_out)
             check("/reload_persona 重载成功", "已重载" in (reload_out or ""), reload_out)
             check("/help 动态列出核心与扩展命令",
-                  all(cmd in (help_out or "") for cmd in ("/ping", "/usage", "/inspect", "/corrections", "/mdmem", "/forget")), help_out)
+                  all(cmd in (help_out or "") for cmd in ("/ping", "/usage", "/inspect", "/corrections", "/mdmem", "/digest", "/forget")), help_out)
 
             # >80 条回归：legacy-* 在 ASCII 倒序里排在 2026* 前面，验证召回与去重不再被前 80 条截断
             from extensions import md_memory as md_mod

@@ -253,6 +253,7 @@ class ExtensionManager:
         self.states = {}
         self.failures = {}
         self.timeout = DEFAULT_HOOK_TIMEOUT
+        self.last_context_filtered = 0
 
     def extensions_dir(self, ext_dir: Path | None = None) -> Path:
         if ext_dir is not None:
@@ -456,6 +457,7 @@ class ExtensionManager:
 
     async def context(self, view, budget=4000):
         from app_core import forget_policy
+        self.last_context_filtered = 0
         blocks = []
         for event in ("before_prompt_stable", "before_prompt", "collect_context"):
             for name, value in await self.emit(event, view):
@@ -471,6 +473,7 @@ class ExtensionManager:
                         continue
                     try:
                         if forget_policy.is_suppressed(text=block.content, msg_ids=block.evidence):
+                            self.last_context_filtered += 1
                             continue
                     except Exception:
                         continue
@@ -549,40 +552,6 @@ class ExtensionManager:
             (core, args) if len(params) == 2 else (args,))
         res = await self._call(item.extension, fn, *args_in, timeout=item.timeout or 30)
         return "" if res is None else str(res)
-
-    async def run_before_prompt_stable(self, turn_view: dict, *, timeout: float = DEFAULT_HOOK_TIMEOUT) -> str:
-        """执行所有 before_prompt_stable 钩子，返回注入历史之前稳定前缀区的上下文块。"""
-        blocks: list[str] = []
-        for ext_name, fn in list(self._hooks["before_prompt_stable"]):
-            try:
-                res = await self._call(ext_name, fn, dict(turn_view), timeout=timeout)
-                text = str(res or "").strip()
-                if text:
-                    blocks.append(f"[常驻扩展:{ext_name}]\n{text}")
-            except Exception as e:  # noqa: BLE001
-                log.warning("[ext] %s.before_prompt_stable 失败：%s", ext_name, e)
-        return "\n\n".join(blocks)
-
-    async def run_before_prompt(self, turn_view: dict, *, timeout: float = DEFAULT_HOOK_TIMEOUT) -> str:
-        """执行所有 before_prompt 钩子，返回拼接后的额外上下文块。"""
-        blocks: list[str] = []
-        for ext_name, fn in list(self._hooks["before_prompt"]):
-            try:
-                res = await self._call(ext_name, fn, dict(turn_view), timeout=timeout)
-                text = str(res or "").strip()
-                if text:
-                    blocks.append(f"[扩展:{ext_name}]\n{text}")
-            except Exception as e:  # noqa: BLE001
-                log.warning("[ext] %s.before_prompt 失败：%s", ext_name, e)
-        return "\n\n".join(blocks)
-
-    async def run_after_turn(self, turn_view: dict, *, timeout: float = DEFAULT_HOOK_TIMEOUT) -> None:
-        """执行所有 after_turn 钩子（失败只记日志，不影响回合提交）。"""
-        for ext_name, fn in list(self._hooks["after_turn"]):
-            try:
-                await self._call(ext_name, fn, dict(turn_view), timeout=timeout)
-            except Exception as e:  # noqa: BLE001
-                log.warning("[ext] %s.after_turn 失败：%s", ext_name, e)
 
     async def run_job(self, job: ExtensionJob, core: Any, send=None) -> Any:
         fn = job.handler

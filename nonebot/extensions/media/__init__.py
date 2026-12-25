@@ -33,7 +33,6 @@ def setup(ctx):
         },
         _voice_send,
         read_only=False,
-        require_approval=False,
         public=False,
         per_turn_cap=1,
     )

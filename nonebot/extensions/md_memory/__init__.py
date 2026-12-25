@@ -464,7 +464,7 @@ def setup(ctx) -> None:
 
     ctx.add_tool(
         "md_mem_search",
-        "用本地 FTS5 全文检索 Markdown 长期记忆（仅在需要核实或回忆超出近期对话的旧事时调用，日常闲聊无需调用；支持 as_of=YYYY-MM-DD 按日期回溯）。",
+        "用本地 FTS5 全文检索 Markdown 长期记忆与知识笔记（仅在需要核实旧事或查找保存过的笔记时调用，日常闲聊无需调用；支持 as_of=YYYY-MM-DD 按日期回溯）。",
         {
             "type": "object",
             "properties": {
@@ -486,7 +486,7 @@ def setup(ctx) -> None:
     )
     ctx.add_tool(
         "md_mem_save",
-        "写入一条长期稳定的事实、决定或明确偏好（不记录讨论中未定论的临时猜测）；若后续推翻或更新旧结论，必须填 supersedes=旧编号 将旧条目失效。",
+        "写入一条长期稳定的事实、决定、偏好或值得留存的知识笔记（可用 tags 区分类型，不记录未定论的临时猜测）；若后续推翻或更新旧结论，必须填 supersedes=旧编号 将旧条目失效。",
         {
             "type": "object",
             "properties": {
@@ -499,7 +499,6 @@ def setup(ctx) -> None:
         },
         _tool_save,
         read_only=False,
-        require_approval=False,
     )
 
     async def _cmd(cctx) -> str:
@@ -522,6 +521,27 @@ def setup(ctx) -> None:
         return "用法：/mdmem [list | search <词> | asof <日期> <词> | rebuild]"
 
     ctx.add_command("mdmem", "Markdown 记忆库：/mdmem [list | search | asof | rebuild]", _cmd)
+
+    async def _cmd_digest(cctx) -> str:
+        from extensions.md_memory import digest as _digest
+
+        arg = str(cctx.args or "").strip()
+        if not arg:
+            return await _digest.generate(ctx.core, store, ctx.data_dir, cctx.session, days=7)
+        parts = arg.split(maxsplit=1)
+        sub = parts[0].lower()
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        if sub == "show":
+            return _digest.show(ctx.data_dir)
+        if sub == "drop":
+            return _digest.drop(ctx.data_dir)
+        if sub == "keep":
+            return await asyncio.to_thread(_digest.keep, store, ctx.data_dir, rest, session=cctx.session)
+        if sub.isdigit():
+            return await _digest.generate(ctx.core, store, ctx.data_dir, cctx.session, days=int(sub))
+        return "用法：/digest [天数(1-30) | show | keep <编号|all> | drop]"
+
+    ctx.add_command("digest", "人审记忆轻沉淀：/digest [天数 | show | keep <编号|all> | drop]", _cmd_digest, owner_only=True)
     ctx.add_job("reindex", 4, 20, lambda core, send=None: store.rebuild(), window_minutes=180)
 
     auto_recall = bool(ctx.config.get("auto_recall", False))

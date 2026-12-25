@@ -7,5 +7,5 @@ def setup(ctx):
         hits = await core.search_history(session, args.get("query", ""), limit=5)
         return "\n---\n".join(hit["snippet"] for hit in hits) or "没有找到相关原话。"
 
-    ctx.add_tool("history_search", "按关键词核实主人更早以前说过的原话（仅在需要查证超出近期上下文的旧原话时调用，普通闲聊无需调用）。",
+    ctx.add_tool("history_search", "按关键词核实对方更早以前说过的原话（仅在需要查证超出近期上下文的旧原话时调用，普通闲聊无需调用）。",
                  {"type":"object", "properties":{"query":{"type":"string"}}, "required":["query"]}, search)

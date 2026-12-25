@@ -101,19 +101,30 @@ class HistoryMixin:
                     (session, limit + 1))
                 rows = await cur.fetchall()
 
+        hist_filtered = getattr(self, "_last_history_filtered", None)
+        if hist_filtered is None:
+            hist_filtered = {}
+            self._last_history_filtered = hist_filtered
+        if max_chars is None:
+            hist_filtered[session] = 0
+
         if not rows:
             return []
 
         # rows 按 id 降序（0 是最新一条）。近期保留全文，远期折叠长图注。
         prepared: list[tuple[int, str, str, float]] = []
+        filtered = 0
         from app_core import forget_policy
         for idx, (mid, role, content, ts) in enumerate(rows):
             if forget_policy.is_suppressed(msg_ids=(mid,), text=content, db_path=DB):
+                filtered += 1
                 continue
             shown = _clip(content, self.history_item_max)
             if fold_after > 0 and idx >= fold_after:
                 shown = _fold_old_caption(shown)
             prepared.append((int(mid), role, shown, float(ts or 0)))
+        if max_chars is None:
+            hist_filtered[session] = filtered
 
         # 若已有锚点且未撞字符/条数高水位：直接返回，头部锚点 1 字节不动（保 90%+ 前缀缓存）。
         if use_sticky and anchor > 0:
@@ -260,6 +271,32 @@ class HistoryMixin:
             if not forget_policy.is_suppressed(msg_ids=(int(r[0]),), text=str(r[1]), db_path=DB)
         ]
         return out[:max(1, int(limit))]
+
+    async def recent_messages_since(self, session: str, since_ts: float,
+                                    limit: int = 120) -> list[dict]:
+        """按时间窗口读取有效对话原话（过滤斜杠命令与已遗忘消息），供 /digest 整理使用。"""
+        from app_core import forget_policy
+
+        if not session:
+            return []
+        cap = max(1, min(300, int(limit or 120)))
+        async with aiosqlite.connect(DB, timeout=5) as db:
+            cur = await db.execute(
+                "SELECT id, role, content, ts FROM messages "
+                "WHERE session=? AND role IN ('user','assistant') AND ts>=? "
+                "ORDER BY id DESC LIMIT ?",
+                (session, float(since_ts), cap),
+            )
+            rows = await cur.fetchall()
+        out: list[dict] = []
+        for mid, role, content, ts in reversed(rows):
+            text = str(content or "")
+            if text.strip().startswith("/"):
+                continue
+            if forget_policy.is_suppressed(msg_ids=(int(mid),), text=text, db_path=DB):
+                continue
+            out.append({"id": int(mid), "role": str(role), "content": text, "ts": float(ts or 0.0)})
+        return out
 
     async def message_ts(self, row_id: int) -> float:
         """某条消息的落库时间戳；拿不到返回 0。

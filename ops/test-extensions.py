@@ -83,7 +83,7 @@ async def run_checks() -> None:
             cfg_mod.load_error = orig_err
 
         # 3. before_prompt 钩子与 /scratch 命令
-        injected = await extensions.manager.run_before_prompt({"owner": True, "user_text": "hi"})
+        _, injected = await extensions.manager.context({"owner": True, "user_text": "hi"})
         check("before_prompt 注入置顶随手记", "买牛奶" in injected, injected)
         cctx = commands.CommandContext(session="private:1", user_id="1", is_owner=True)
         cmd_out = await extensions.manager.dispatch_command("/scratch", cctx)
@@ -151,26 +151,59 @@ async def run_checks() -> None:
               and any(j.name == "ext:scratchpad:prune" for j in extensions.manager.jobs())
               and any(j.name == "ext:md_memory:reindex" for j in extensions.manager.jobs()))
 
-        # 验证 A2：tools.require_approval=True 时，core_mem_update / md_mem_save 自动落盘+快照+审计链
-        # 而 scratch_add 与写 MCP 仍强制 /approve
+        # 验证 A2/A3：统一服从全局 tools.require_approval 与 tools.approval_exempt；MCP 写工具仍强制审批
         forget_policy.invalidate_cache()
+        strict_cfg = {
+            "admin": {"user_id": "1"},
+            "llm": {"model": "fake", "api": "https://example.invalid/v1/chat/completions"},
+            "kernel": {"mode": "minimal"},
+            "extensions": {"enabled": ["core_memory", "md_memory", "web_ext", "media", "draw_ext", "mcp_connector"]},
+            "tools": {"require_approval": True, "approval_exempt": ["mcp__demo__mutate"]},
+            "mcp": mcp_cfg,
+        }
+        mcp.set_config(mcp_cfg)
+        cfg_mod.load = lambda force=False: strict_cfg
+        cfg_mod.load_error = lambda: ""
+        audit.AUDIT_LOG.unlink(missing_ok=True)
+        audit.PENDING_FILE.unlink(missing_ok=True)
+        audit.EXECUTING_FILE.unlink(missing_ok=True)
+        extensions.manager.load_all(core=object(), cfg=strict_cfg, ext_dir=CODE / "extensions")
+        try:
+            for tname, targs in (
+                ("core_mem_update", {"block": "focus", "content": "测试审批"}),
+                ("md_mem_save", {"title": "测试审批", "content": "内容"}),
+                ("web_open", {"url": "https://example.com"}),
+                ("voice_send", {"text": "你好"}),
+                ("draw_image", {"prompt": "一只猫"}),
+                ("mcp__demo__mutate", {"x": 1}),
+            ):
+                blocked = await ext_tools.execute(object(), tname, targs)
+                check(f"全局审批开启且未豁免时 {tname} 被 /approve 拦截", "/approve " in blocked, blocked)
+        finally:
+            mcp.set_config(None)
+
         approval_cfg = {
             "admin": {"user_id": "1"},
             "llm": {"model": "fake", "api": "https://example.invalid/v1/chat/completions"},
             "kernel": {"mode": "minimal"},
             "extensions": {"enabled": ["scratchpad", "meme_ext", "md_memory", "core_memory"]},
-            "tools": {"require_approval": True},
+            "tools": {"require_approval": True, "approval_exempt": ["core_mem_update", "md_mem_save"]},
         }
         cfg_mod.load = lambda force=False: approval_cfg
         cfg_mod.load_error = lambda: ""
         audit.AUDIT_LOG.unlink(missing_ok=True)
         audit.PENDING_FILE.unlink(missing_ok=True)
         audit.EXECUTING_FILE.unlink(missing_ok=True)
+        extensions.manager.load_all(core=object(), cfg=approval_cfg, ext_dir=CODE / "extensions")
         try:
-            # 1) md_memory 写入 -> 自动落盘不弹 /approve -> 增量索引不调用 unlink -> 取代链 -> 检索
-            s1 = await ext_tools.execute(object(), "md_mem_save",
-                                         {"title": "部署主机", "content": "线上跑在 2C4G 云服务器", "tags": ["ops"]})
-            check("md_memory 开启全局审批后仍自动写入", "部署主机" in s1 and "/approve" not in s1, s1)
+            # 1) md_memory 写入 -> 在 approval_exempt 内自动落盘不弹 /approve -> 增量索引不调用 unlink -> 取代链 -> 检索
+            s_tok = rt_mod.ACTIVE_SESSION.set("private:1")
+            try:
+                s1 = await ext_tools.execute(object(), "md_mem_save",
+                                             {"title": "部署主机", "content": "线上跑在 2C4G 云服务器", "tags": ["ops"]})
+            finally:
+                rt_mod.ACTIVE_SESSION.reset(s_tok)
+            check("md_memory 在 approval_exempt 中时自动写入", "部署主机" in s1 and "/approve" not in s1, s1)
             old_id = s1.split("[", 1)[1].split("]", 1)[0]
             h1 = await ext_tools.execute(object(), "md_mem_search", {"query": "云服务器"})
             check("md_memory 中文 FTS5 检索命中", "2C4G" in h1, h1)
@@ -196,23 +229,32 @@ async def run_checks() -> None:
             check("md_memory 拦截 read 路径穿越", "非法" in trav_read, trav_read)
             check("md_memory 拦截 save(supersedes) 路径穿越", "非法" in trav_save, trav_save)
 
-            # 3) core_memory 自动写入 + 快照 + Runtime.reply 中稳定前缀位于历史之前
-            u1 = await ext_tools.execute(object(), "core_mem_update",
-                                         {"block": "focus", "content": "正在把 companion-bot 改造成微内核"})
-            check("core_memory 开启全局审批后仍自动写入", "focus" in u1 and "/approve" not in u1, u1)
-            await ext_tools.execute(object(), "core_mem_update",
-                                    {"block": "focus", "content": "正在把 companion-bot 改造成微内核\n秘密词需要保密"})
+            # 3) core_memory 自动写入 + 快照 + audit 含 session/target/脱敏参数 + Runtime.reply 稳定前缀
+            s_tok = rt_mod.ACTIVE_SESSION.set("private:1")
+            try:
+                u1 = await ext_tools.execute(object(), "core_mem_update",
+                                             {"block": "focus", "content": "正在把 companion-bot 改造成微内核"})
+                await ext_tools.execute(object(), "core_mem_update",
+                                        {"block": "focus", "content": "正在把 companion-bot 改造成微内核\n秘密词需要保密",
+                                         "api_key": "sk-secret-value"})
+            finally:
+                rt_mod.ACTIVE_SESSION.reset(s_tok)
+            check("core_memory 在 approval_exempt 中时自动写入", "focus" in u1 and "/approve" not in u1, u1)
             snaps = list((tmp / "extensions" / "core_memory" / "snapshots").glob("focus-*.md"))
             check("core_memory 更新自动保留快照", len(snaps) >= 1 and "秘密词" not in snaps[0].read_text(encoding="utf-8"), str(snaps))
             rows_audit = audit.recent(10)
             ok_chain2, errs2 = audit.verify_chain(rows_audit)
-            check("core_memory 与 md_memory 写入均记入 audit 哈希链",
+            cm_rows = [r for r in rows_audit if r.get("action") == "core_mem_update"]
+            md_rows = [r for r in rows_audit if r.get("action") == "md_mem_save"]
+            check("core_memory 与 md_memory 写入均记入 audit 哈希链且含 session/target/脱敏摘要",
                   ok_chain2 and not errs2
-                  and any(r.get("action") == "core_mem_update" for r in rows_audit)
-                  and any(r.get("action") == "md_mem_save" for r in rows_audit),
-                  str([r.get("action") for r in rows_audit]))
+                  and bool(cm_rows) and bool(md_rows)
+                  and any(r.get("session") == "private:1" and r.get("target") == "focus" for r in cm_rows)
+                  and any(r.get("session") == "private:1" and r.get("target") == "部署主机" for r in md_rows)
+                  and any("api_key=***" in str(r.get("note") or "") and "sk-secret-value" not in str(r.get("note") or "") for r in cm_rows),
+                  str(rows_audit))
 
-            cm_stable = await extensions.manager.run_before_prompt_stable({"owner": True, "user_text": "hi"})
+            cm_stable, _ = await extensions.manager.context({"owner": True, "user_text": "hi"})
             check("core_memory 走 before_prompt_stable 钩子", "微内核" in cm_stable, cm_stable)
 
             captured_msgs: list[list[dict]] = []
@@ -236,7 +278,7 @@ async def run_checks() -> None:
             await ext_tools.execute(object(), "md_mem_save",
                                     {"title": "秘密备忘", "content": "这里包含秘密词应该被屏蔽"})
             await forget_policy.suppress(object(), "秘密词")
-            cm_muted = await extensions.manager.run_before_prompt_stable({"owner": True, "user_text": "hi"})
+            cm_muted, _ = await extensions.manager.context({"owner": True, "user_text": "hi"})
             md_muted = await ext_tools.execute(object(), "md_mem_search", {"query": "秘密词"})
             md_listed = await extensions.manager.dispatch_text("/mdmem list", session="private:1", user_id="1", is_owner=True)
             check("/forget mute 屏蔽 core_memory 中包含禁提词的行",
@@ -366,7 +408,7 @@ async def run_checks() -> None:
         )
         check("坏扩展不拖垮正常扩展", loaded2 == ["ok_ext"] and "broken" in extensions.manager.errors(), loaded2)
         check("坏扩展卸载后旧工具无残留", extensions.manager.get_tool("scratch_add") is None)
-        out2 = await extensions.manager.run_before_prompt({"owner": True})
+        _, out2 = await extensions.manager.context({"owner": True})
         check("正常扩展钩子工作", "ok-from-ext" in out2, out2)
 
         # 7. L0 原话库 SQLite FTS5（建索引、中文检索、追加更新、删除触发器自动清理）
@@ -1027,6 +1069,177 @@ async def run_checks() -> None:
                   f"win={win_rows} hits={old_hits}")
         finally:
             await rt_floor.shutdown()
+
+        # 14. 阶段 1 回归：forget_policy 防误杀、/inspect 遗忘过滤计数、去“主人”提示词
+        forget_policy.invalidate_cache()
+        rt_p1_cfg = {
+            "admin": {"user_id": "10001"},
+            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
+            "context": {"history_max_chars": 40000, "history_low_water_chars": 22000},
+            "extensions": {"enabled": ["history_search", "heartbeat_ext"]},
+        }
+        async def _p1_complete(messages, tools=None, **kw):
+            return {"content": "收到"}
+        rt_p1 = rt_mod.Runtime(rt_p1_cfg, gateway=SimpleNamespace(complete=_p1_complete, stream=_p1_complete, summarize=None))
+        await rt_p1.init_db()
+        try:
+            p1_sess = "private:p1-test"
+            mid_secret = await rt_p1.persist_inbound(p1_sess, "今天下午去公司开会讨论了一个秘密项目的接口方案")
+            await rt_p1.persist_inbound(p1_sess, "今天下午去公司顺便拿了个快递")
+            await forget_policy.purge_raw(rt_p1, int(mid_secret))
+            check("forget_policy 10 字 shingle 不误杀仅重合 7 字的日常消息",
+                  not forget_policy.is_suppressed(text="今天下午去公司顺便拿了个快递", db_path=rt_mod.DB))
+            check("forget_policy 仍拦截原话复现与 >=11 汉字抄袭",
+                  forget_policy.is_suppressed(text="今天下午去公司开会讨论了一个秘密项目的接口方案", db_path=rt_mod.DB)
+                  and forget_policy.is_suppressed(text="听说讨论了一个秘密项目的接口真有趣", db_path=rt_mod.DB))
+
+            await rt_p1.persist_inbound(p1_sess, "这段话含待静默暗号")
+            await forget_policy.suppress(rt_p1, "待静默暗号")
+            await rt_p1.reply(p1_sess, "聊聊别的")
+            insp = rt_p1.format_inspect(p1_sess)
+            check("/inspect 暴露遗忘过滤条数", "遗忘过滤：1 条" in insp, insp)
+
+            hs_tool = rt_p1.extensions.get_tool("history_search")
+            hs_desc = (hs_tool.spec.get("function") or {}).get("description", "") if hs_tool else ""
+            import datetime as _dt
+            import logging as _logging
+            from extensions.heartbeat_ext.engine import HeartbeatEngine
+            hb_eng = HeartbeatEngine(rt_p1, {}, tmp / "hb_p1", _logging.getLogger("test.hb"))
+            hb_msgs = hb_eng._build_judge_messages(p1_sess, _dt.datetime.now(), [], set(), [])
+            check("history_search 与 heartbeat_ext 模型提示词不含“主人”",
+                  bool(hs_desc) and "主人" not in hs_desc and "主人" not in hb_msgs[0]["content"],
+                  f"hs={hs_desc!r} hb={hb_msgs[0]['content']!r}")
+        finally:
+            await rt_p1.shutdown()
+
+        # 15. 阶段 2 & 3 回归：migrate-kb-notes 幂等迁移、web_ext 去 weather_check、/digest 人审轻沉淀
+        kb_mig_spec = importlib.util.spec_from_file_location("_test_mig_kb", HERE / "migrate-kb-notes.py")
+        kb_mig_mod = importlib.util.module_from_spec(kb_mig_spec)
+        kb_mig_spec.loader.exec_module(kb_mig_mod)
+
+        km_data = tmp / "km_data"
+        km_qdata = tmp / "km_qdata"
+        km_src = km_qdata / "workspace" / "learn" / "notes"
+        km_src.mkdir(parents=True, exist_ok=True)
+        km_data.mkdir(parents=True, exist_ok=True)
+        (km_src / "上线检查.md").write_text(
+            "---\ntitle: 上线检查\ntag: ops\nupdated_at: '2026-12-20 10:00:00'\n---\n\n先备份再切流量。\n",
+            encoding="utf-8",
+        )
+        (km_src / "deploy-guide.md").write_text("灰度发布时先观察错误率。\n", encoding="utf-8")
+        (km_src / "敏感草稿.md").write_text("这里包含禁提旧暗号应该跳过。\n", encoding="utf-8")
+        _orig_km_data = paths.DATA
+        paths.DATA = km_data
+        try:
+            await forget_policy.suppress(object(), "禁提旧暗号")
+        finally:
+            paths.DATA = _orig_km_data
+
+        km_dry = kb_mig_mod.run_kb_migration(data_dir=km_data, qdata_dir=km_qdata, apply=False)
+        check("migrate-kb-notes dry-run 不写盘且过滤遗忘笔记",
+              km_dry["found"] == 2 and km_dry["suppressed"] == 1
+              and not (km_data / "extensions" / "md_memory" / "notes").exists(),
+              km_dry)
+        km_apply = kb_mig_mod.run_kb_migration(data_dir=km_data, qdata_dir=km_qdata, apply=True)
+        km_rerun = kb_mig_mod.run_kb_migration(data_dir=km_data, qdata_dir=km_qdata, apply=True)
+        check("migrate-kb-notes apply 幂等迁移、保留原目录并重建索引",
+              km_apply["written"] == 2 and km_apply["indexed"] == 2
+              and km_rerun["written"] == 0 and km_rerun["skipped"] == 2
+              and (km_src / "上线检查.md").is_file()
+              and not (km_data / "extensions" / "md_memory" / "notes" / "敏感草稿.md").exists(),
+              f"apply={km_apply} rerun={km_rerun}")
+
+        from extensions import md_memory as md_mod2
+        km_store = md_mod2._Store(km_data / "extensions" / "md_memory")
+        km_hits = km_store.search("备份 切流量")
+        check("migrate-kb-notes 迁入的中文笔记可被 md_memory 检索",
+              any("上线检查" in h["title"] for h in km_hits), km_hits)
+
+        extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": ["web_ext"]}})
+        check("web_ext 仅保留 web_search 与 web_open（移除 weather_check）",
+              set(extensions.manager.loaded()["web_ext"].tools) == {"web_search", "web_open"},
+              extensions.manager.loaded()["web_ext"].tools)
+
+        # /digest 人审轻沉淀
+        forget_policy.invalidate_cache()
+        digest_cfg = {
+            "admin": {"user_id": "10001"},
+            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
+            "extensions": {"enabled": ["md_memory"]},
+        }
+        digest_replies = [
+            json.dumps({"candidates": [
+                {"title": "项目部署节点", "content": "已迁移至东京 4C8G 节点。", "tags": ["ops"], "supersedes": ""},
+                {"title": "咖啡豆偏好", "content": "喜欢水洗耶加雪菲。", "tags": ["life"], "supersedes": ""},
+            ]}, ensure_ascii=False),
+        ]
+
+        async def _fake_digest_summary(messages, max_tokens=None, **kw):
+            return digest_replies.pop(0) if digest_replies else '{"candidates":[]}'
+
+        rt_d = rt_mod.Runtime(digest_cfg, gateway=SimpleNamespace(complete=_p1_complete, stream=_p1_complete, summarize=_fake_digest_summary))
+        await rt_d.init_db()
+        try:
+            d_sess = "private:10001"
+            d_dir = paths.DATA / "extensions" / "md_memory"
+            d_notes = d_dir / "notes"
+            # 先清空可能由前面测试遗留的笔记
+            for old_f in list(d_notes.glob("*.md")) if d_notes.exists() else []:
+                old_f.unlink()
+            md_rec_d = rt_d.extensions.loaded()["md_memory"]
+            check("/digest 不增加 md_memory 工具数量（保持 3 个）", len(md_rec_d.tools) == 3, md_rec_d.tools)
+            await rt_d.persist_inbound(d_sess, "我们把部署节点迁到了东京 4C8G")
+            await rt_d.record_delivery(d_sess, "好的，记下了。")
+
+            # 1) 生成草稿但不写 notes/*.md
+            audit.AUDIT_LOG.unlink(missing_ok=True)
+            old_meta = md_mod2._Store(d_dir).save("部署节点", "旧节点在广州 2C4G", tags=["ops"])
+            digest_replies[:] = [json.dumps({"candidates": [
+                {"title": "项目部署节点", "content": "已迁移至东京 4C8G 节点。", "tags": ["ops"], "supersedes": old_meta["id"]},
+                {"title": "周末秘密暗号", "content": "周末要去秘密暗号咖啡馆。", "tags": ["life"], "supersedes": ""},
+            ]}, ensure_ascii=False)]
+            gen_out = await rt_d.extensions.dispatch_text("/digest 7", session=d_sess, is_owner=True)
+            show_out = await rt_d.extensions.dispatch_text("/digest show", session=d_sess, is_owner=True)
+            check("/digest 生成待确认候选且未直接写入 notes",
+                  "项目部署节点" in (gen_out or "") and "项目部署节点" in (show_out or "")
+                  and len(list(d_notes.glob("*.md"))) == 1,
+                  f"gen={gen_out} notes={list(d_notes.glob('*.md'))}")
+
+            # 2) keep 1：仅写入第 1 条，取代链生效并记入 audit.jsonl，同时清空未选第 2 条
+            keep_out = await rt_d.extensions.dispatch_text("/digest keep 1", session=d_sess, is_owner=True)
+            audit_rows_d = audit.recent(10)
+            after_show = await rt_d.extensions.dispatch_text("/digest show", session=d_sess, is_owner=True)
+            check("/digest keep 1 写入选中条目、取代旧条目、记录审计并清空草稿",
+                  "项目部署节点" in (keep_out or "") and "已取代" in (keep_out or "")
+                  and any(r.get("action") == "digest_keep" and r.get("session") == d_sess for r in audit_rows_d)
+                  and "没有待确认" in (after_show or "")
+                  and not any("秘密暗号" in f.read_text(encoding="utf-8") for f in d_notes.glob("*.md")),
+                  f"keep={keep_out} audit={audit_rows_d} after={after_show}")
+
+            # 3) 二次遗忘拦截：生成后执行 /forget mute 再 keep all
+            digest_replies[:] = [json.dumps({"candidates": [
+                {"title": "待禁提测试", "content": "这条包含晚间禁提暗号内容。", "tags": [], "supersedes": ""},
+            ]}, ensure_ascii=False)]
+            await rt_d.extensions.dispatch_text("/digest 7", session=d_sess, is_owner=True)
+            await forget_policy.suppress(rt_d, "晚间禁提暗号")
+            blocked_keep = await rt_d.extensions.dispatch_text("/digest keep all", session=d_sess, is_owner=True)
+            check("/digest keep 二次校验拦截遗忘候选",
+                  "拦截" in (blocked_keep or "")
+                  and not any("晚间禁提暗号" in f.read_text(encoding="utf-8") for f in d_notes.glob("*.md")),
+                  blocked_keep)
+
+            # 4) /digest drop 清空待确认草稿
+            digest_replies[:] = [json.dumps({"candidates": [
+                {"title": "可丢弃草稿", "content": "只是试一下 drop。", "tags": [], "supersedes": ""},
+            ]}, ensure_ascii=False)]
+            await rt_d.extensions.dispatch_text("/digest 7", session=d_sess, is_owner=True)
+            drop_out = await rt_d.extensions.dispatch_text("/digest drop", session=d_sess, is_owner=True)
+            check("/digest drop 清空待确认草稿",
+                  "已丢弃" in (drop_out or "")
+                  and not (d_dir / "digest_pending.json").exists(),
+                  drop_out)
+        finally:
+            await rt_d.shutdown()
 
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})

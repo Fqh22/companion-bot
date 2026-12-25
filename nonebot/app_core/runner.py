@@ -77,19 +77,6 @@ def request_supersede(session: str, *, platform: str | None = None, window: str 
     return timing.rid
 
 
-def _safe_mood(core) -> dict:
-    try:
-        if hasattr(core, "_affect_port"):
-            port = core._affect_port()
-            if port is not None:
-                return port.read()
-        if hasattr(core, "mood") and hasattr(core.mood, "load"):
-            return core.mood.load()
-    except Exception:  # noqa: BLE001
-        pass
-    return {}
-
-
 def voice_reply_mode(settings: dict) -> str:
     mode = str(settings.get("voice_reply_mode") or "voice").strip().lower()
     return mode if mode in ("text_then_voice", "voice_then_text", "voice") else "voice"
@@ -165,7 +152,7 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             channel.defer_text = False
             await deliver_voice_reply(
                 buffered=tool_voices,
-                synth=lambda seg: synthesize(seg, mood=_safe_mood(core), rewrite=True),
+                synth=lambda seg: synthesize(seg, mood={}, rewrite=True),
                 send_voice=lambda path, seg="": turn_journal.deliver(
                     timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
                 send_text=lambda part: turn_journal.deliver(
@@ -179,7 +166,7 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             if synthesize is not None:
                 await deliver_voice_reply(
                     buffered=list(channel.buffered),
-                    synth=lambda seg: synthesize(seg, mood=_safe_mood(core), rewrite=rewrite),
+                    synth=lambda seg: synthesize(seg, mood={}, rewrite=rewrite),
                     send_voice=lambda path, seg="": turn_journal.deliver(
                         timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
                     send_text=lambda part: turn_journal.deliver(
@@ -336,13 +323,8 @@ class TurnRunner:
         # 首段立即投递。语音先缓冲，正文产生期间没有可见打字节奏。
         if sent == 0 or getattr(self.channel, "defer_text", False):
             return await self._send_part(session, _Part("text", text), timeout=left, project_text=True)
-        try:
-            port = self.engine.core._affect_port()
-            m = port.read() if port else {}
-        except Exception:  # noqa: BLE001
-            m = {}
         gap = pacing.gap_seconds(sent) if sent else 0.0
-        pace = pacing.pace_seconds(text, datetime.now().hour, m,
+        pace = pacing.pace_seconds(text, datetime.now().hour, {},
                                    fast=pacing.is_fast(sent) or left < 12)
         wait = gap + pace
         if wait > 0:

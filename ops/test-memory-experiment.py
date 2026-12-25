@@ -79,7 +79,7 @@ async def replay(root):
             owner = flag != "stranger"
             results = []
             started = perf_counter()
-            stable = await bus.run_before_prompt_stable({"owner":owner})
+            stable, _ = await bus.context({"owner":owner})
             keys = " ".join(sorted(terms(query)))
             hits = store.search(keys) if owner and keys else []
             text = stable + "\n".join(r["body"] for r in hits)

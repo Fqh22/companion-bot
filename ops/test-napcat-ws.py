@@ -264,9 +264,10 @@ async def run_all(root: Path) -> None:
                 ])
                 await _wait_until(lambda: len(state["sent_msgs"]) == 1, timeout=6.0)
                 assert 9001 in state["get_msg_calls"], state["get_msg_calls"]
-                tail_sys = calls[-1]["messages"][-2]["content"]
-                assert "[引用前文] 旧消息核心结论" in tail_sys, tail_sys
-                assert calls[-1]["messages"][-1]["content"] == "再展开讲讲", calls[-1]["messages"][-1]
+                assert sum(1 for m in calls[-1]["messages"] if m["role"] == "system") == 1, calls[-1]["messages"]
+                user_text = calls[-1]["messages"][-1]["content"]
+                assert "引用前文：旧消息核心结论" in user_text, user_text
+                assert user_text.endswith("\n\n再展开讲讲"), user_text
                 print("PASS 3/7 quoted message fetched via get_msg into dynamic tail")
 
                 # 4. 真实收图下载 -> vision_model + 本地发图 base64:// 回执

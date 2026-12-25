@@ -107,6 +107,10 @@ tools:
   # 授权门（定义 01 §3 的 C）：开启后写类工具先落待授权请求，
   # 主人发 /approve <id> 批准才执行；不发 10 分钟后自动过期。默认 false。
   require_approval: false
+  # 开启 require_approval: true 时，仅此列表中的内置写工具可跳过 /approve
+  # （例如 ["core_mem_update", "md_mem_save", "meme_send", "voice_send"]），仍完整写入 audit.jsonl；
+  # 外置 MCP 写工具仍默认强制审批（除非在 MCP 配置里显式写 allow_unapproved_write: true）。
+  approval_exempt: []
 
 mcp:
   enabled: false
@@ -149,7 +153,7 @@ extensions:
   providers: {}
   timeout_seconds: 3.0
   # 启用的独立扩展名（对应 nonebot/extensions/<name>/ 或 <name>.py）。
-  # 推荐云端组合：["core_memory", "md_memory", "history_search", "media", "meme_ext", "kb_ext", "web_ext", "ops_cmd", "mcp_connector"]
+  # 推荐云端组合：["core_memory", "md_memory", "history_search", "media", "meme_ext", "web_ext", "ops_cmd", "mcp_connector"]
   enabled: []
   # 各扩展的私有配置，键名为扩展名。
   # 说明：md_memory.auto_recall 与 md_memory.auto_extract 均默认为 false（交由主循环按需检索与显式写入）；

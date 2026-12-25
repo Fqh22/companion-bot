@@ -190,7 +190,11 @@ def requires_approval(name: str, cfg: dict | None = None, *, extension_tool=None
         err = config.load_error()
         if err:
             raise ApprovalPolicyError(f"审批策略无法读取（配置损坏）：{err}")
-    return bool((cfg.get("tools") or {}).get("require_approval", False))
+    tools_cfg = cfg.get("tools") or {}
+    if not bool(tools_cfg.get("require_approval", False)):
+        return False
+    exempt = {str(x).strip() for x in (tools_cfg.get("approval_exempt") or ()) if str(x).strip()}
+    return name not in exempt
 
 
 def _load_pending(path: Path) -> dict:
@@ -353,14 +357,38 @@ def recover(pending_path: Path | None = None, log_path: Path | None = None) -> i
     return len(interrupted)
 
 
+_SENSITIVE_KEY_PARTS = ("key", "token", "secret", "password", "passwd", "auth", "cookie")
+
+
 def target_of(name: str, args: dict) -> str:
     """审计里的「动了哪个对象」：只取标识性字段，不把整段正文塞进日志。"""
     a = args or {}
-    for key in ("title", "path", "text", "query", "url", "topic", "id"):
+    for key in ("title", "block", "path", "url", "topic", "id", "prompt", "text", "query"):
         v = a.get(key)
         if v:
             return str(v)[:120]
     return ""
+
+
+def summarize_args(args: dict, max_chars: int = 120) -> str:
+    """将工具参数压成脱敏单行摘要（k=v），供 audit.jsonl 追溯。"""
+    if not isinstance(args, dict) or not args:
+        return ""
+    parts: list[str] = []
+    for k, v in args.items():
+        if v is None or v == "" or v == [] or v == {}:
+            continue
+        ks = str(k).strip()
+        if not ks:
+            continue
+        if any(tok in ks.lower() for tok in _SENSITIVE_KEY_PARTS):
+            val = "***"
+        else:
+            val = " ".join(str(v).split())
+            if len(val) > 40:
+                val = val[:40] + "…"
+        parts.append(f"{ks}={val}")
+    return "; ".join(parts)[:max_chars]
 
 
 def pending_ids(pending_path: Path | None = None) -> list[str]:

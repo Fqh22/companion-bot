@@ -33,15 +33,6 @@ def setup(ctx) -> None:
             return "网页地址不能为空。"
         return _wrap(await web.web_open(core, url))
 
-    async def _weather(core, args: dict) -> str:
-        city = str((args or {}).get("city") or "").strip() or weather.city()
-        if not city:
-            return "未配置默认城市（weather.city），请传入 city 参数。"
-        data = await weather.read(city)
-        if not data:
-            return f"暂未查到 {city} 的天气信息。"
-        return _wrap(f"{city}天气：{data.get('text', '')}（来源：{data.get('source', 'unknown')}）")
-
     ctx.add_tool(
         "web_search",
         "联网搜索实时信息、新闻、最新版本或不确定的事实。",
@@ -69,20 +60,6 @@ def setup(ctx) -> None:
         },
         _open,
         read_only=False,
-        require_approval=False,
-        public=False,
-    )
-    ctx.add_tool(
-        "weather_check",
-        "查询指定城市或默认配置城市的实时天气。",
-        {
-            "type": "object",
-            "properties": {
-                "city": {"type": "string", "description": "城市名（留空使用 config.weather.city）"},
-            },
-        },
-        _weather,
-        read_only=True,
         public=False,
     )
 
