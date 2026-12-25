@@ -249,10 +249,12 @@ async def run() -> None:
             )
             note_found = await rt.tools.execute(rt, "md_mem_search", {"query": "备份 旧进程"})
             md_ext_rec = rt.extensions.loaded().get("md_memory")
-            check("md_memory 统一承载笔记读写且仅暴露 3 个工具",
+            cm_ext_rec = rt.extensions.loaded().get("core_memory")
+            check("md_memory 与 core_memory 保持零新增 LLM 工具（3 / 1）",
                   "已保存" in note_saved and "先备份" in note_found
-                  and md_ext_rec is not None and len(md_ext_rec.tools) == 3,
-                  f"saved={note_saved} found={note_found} tools={md_ext_rec.tools if md_ext_rec else None}")
+                  and md_ext_rec is not None and len(md_ext_rec.tools) == 3
+                  and cm_ext_rec is not None and len(cm_ext_rec.tools) == 1,
+                  f"saved={note_saved} found={note_found} md={md_ext_rec.tools if md_ext_rec else None} cm={cm_ext_rec.tools if cm_ext_rec else None}")
 
             # #24 web_ext 联网与天气（mock 外部请求）
             async def fake_web_search(q, count=5):
@@ -301,7 +303,7 @@ async def run() -> None:
                   inspect_out)
             check("/reload_persona 重载成功", "已重载" in (reload_out or ""), reload_out)
             check("/help 动态列出核心与扩展命令",
-                  all(cmd in (help_out or "") for cmd in ("/ping", "/usage", "/inspect", "/corrections", "/mdmem", "/digest", "/forget")), help_out)
+                  all(cmd in (help_out or "") for cmd in ("/ping", "/usage", "/inspect", "/corrections", "/now", "/mdmem", "/digest", "/forget")), help_out)
 
             # >80 条回归：legacy-* 在 ASCII 倒序里排在 2026* 前面，验证召回与去重不再被前 80 条截断
             from extensions import md_memory as md_mod

@@ -1241,6 +1241,157 @@ async def run_checks() -> None:
         finally:
             await rt_d.shutdown()
 
+        # 16. 创意功能批次回归：threads 块 + /now 24h 淡出 + 双向 related + /digest 花园修剪 + countdown/feed_watch
+        forget_policy.invalidate_cache()
+        feat_cfg = {
+            "admin": {"user_id": "10001"},
+            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
+            "extensions": {"enabled": ["core_memory", "md_memory", "heartbeat_ext"]},
+        }
+        feat_replies: list[str] = []
+
+        async def _fake_feat_summary(messages, max_tokens=None, **kw):
+            return feat_replies.pop(0) if feat_replies else '{"candidates":[]}'
+
+        rt_f = rt_mod.Runtime(feat_cfg, gateway=SimpleNamespace(complete=_p1_complete, stream=_p1_complete, summarize=_fake_feat_summary))
+        await rt_f.init_db()
+        try:
+            f_sess = "private:10001"
+            # (a) core_memory threads 块与能力端口 + /now 生活片段
+            cm_port = rt_f.extensions.resolve("core_memory")
+            check("core_memory 注册能力端口且工具数保持 1 个",
+                  cm_port is not None and len(rt_f.extensions.loaded()["core_memory"].tools) == 1)
+            await rt_f.extensions.dispatch_text("/coremem set threads 一起聊到一半的动画分镜", session=f_sess, is_owner=True)
+            f_stable, _ = await rt_f.extensions.context({"session": f_sess, "owner": True, "user_text": "嗨"})
+            check("core_memory threads 块进入稳定前缀", "共同线头" in f_stable and "动画分镜" in f_stable, f_stable)
+
+            now_add = await rt_f.extensions.dispatch_text("/now 12h:正在循环听坂本龙一", session=f_sess, is_owner=True)
+            now_show = await rt_f.extensions.dispatch_text("/now show", session=f_sess, is_owner=True)
+            _, f_dyn_now = await rt_f.extensions.context({"session": f_sess, "owner": True, "user_text": "嗨"})
+            _, f_dyn_stranger = await rt_f.extensions.context({"session": "private:999", "owner": False, "user_text": "嗨"})
+            check("/now 添加、展示、仅对主人注入 before_prompt",
+                  "12h" in (now_add or "") and "坂本龙一" in (now_show or "")
+                  and "坂本龙一" in f_dyn_now and f_dyn_stranger == "",
+                  f"add={now_add} show={now_show} dyn={f_dyn_now}")
+
+            # 模拟过期条目自动淡出
+            now_file = paths.DATA / "extensions" / "core_memory" / "now.json"
+            raw_now = json.loads(now_file.read_text(encoding="utf-8"))
+            raw_now[0]["expires_at"] = 1.0
+            now_file.write_text(json.dumps(raw_now, ensure_ascii=False), encoding="utf-8")
+            _, f_dyn_exp = await rt_f.extensions.context({"session": f_sess, "owner": True, "user_text": "嗨"})
+            check("/now 过期后自动淡出", "坂本龙一" not in f_dyn_exp, f_dyn_exp)
+
+            await rt_f.extensions.dispatch_text("/now 听雨声写代码", session=f_sess, is_owner=True)
+            await rt_f.extensions.dispatch_text("/now 喝热美式", session=f_sess, is_owner=True)
+            del_out = await rt_f.extensions.dispatch_text("/now del 1", session=f_sess, is_owner=True)
+            now_after_del = await rt_f.extensions.dispatch_text("/now show", session=f_sess, is_owner=True)
+            check("/now del 精准删除指定编号",
+                  "听雨声写代码" in (del_out or "") and "喝热美式" in (now_after_del or "") and "听雨声写代码" not in (now_after_del or ""),
+                  f"del={del_out} show={now_after_del}")
+            await forget_policy.suppress(rt_f, "热美式")
+            _, f_dyn_muted_now = await rt_f.extensions.context({"session": f_sess, "owner": True, "user_text": "嗨"})
+            check("/forget mute 立即清理并屏蔽 /now 片段", "热美式" not in f_dyn_muted_now, f_dyn_muted_now)
+            await rt_f.extensions.dispatch_text("/now clear", session=f_sess, is_owner=True)
+
+            # (b) md_memory 卡片盒双向 related 链接
+            fm_dir = paths.DATA / "extensions" / "md_memory"
+            for old_f in list((fm_dir / "notes").glob("*.md")) if (fm_dir / "notes").exists() else []:
+                old_f.unlink()
+            fm_store = md_mod2._Store(fm_dir)
+            n1 = fm_store.save("动画分镜思路", "偏好低饱和胶片质感", tags=["art"])
+            n2 = fm_store.save("配乐参考", "想配克制的钢琴与环境音", tags=["music"], related=[n1["id"]])
+            r1 = fm_store.read(n1["id"])
+            r2 = fm_store.read(n2["id"])
+            check("md_memory save(related=...) 自动双向挂链且 read 带出关联标题",
+                  f"[{n2['id']}] 配乐参考" in r1 and f"[{n1['id']}] 动画分镜思路" in r2,
+                  f"r1={r1}\nr2={r2}")
+
+            # (c) /digest 花园修剪：新增(带 related) + 修剪归档(保留 as_of) + 更新共同线头
+            audit.AUDIT_LOG.unlink(missing_ok=True)
+            stale_n = fm_store.save("临时买票计划", "打算周末去城东展览", tags=["tmp"])
+            await rt_f.persist_inbound(f_sess, "城东展览取消了，改成在家研究卡片盒和配乐")
+            await rt_f.record_delivery(f_sess, "挺好，顺手把那段灵感留下来。")
+            feat_replies[:] = [json.dumps({"candidates": [
+                {"kind": "add", "title": "卡片盒整理习惯", "content": "喜欢用轻量双向链接串笔记", "tags": ["pkm"], "related": [n1["id"]]},
+                {"kind": "prune", "target_id": stale_n["id"], "reason": "展览已取消"},
+                {"kind": "thread", "content": "下次聊聊怎么把胶片色调和钢琴声搭在一起"},
+            ]}, ensure_ascii=False)]
+            g_out = await rt_f.extensions.dispatch_text("/digest 7", session=f_sess, is_owner=True)
+            k_out = await rt_f.extensions.dispatch_text("/digest keep all", session=f_sess, is_owner=True)
+            stale_hits = fm_store.search("城东展览")
+            stale_asof = fm_store.search("城东展览", as_of="2099-01-01")
+            r1_after = fm_store.read(n1["id"])
+            f_threads_after = cm_port.read("threads")
+            aud_actions = {r.get("action") for r in audit.recent(10)}
+            check("/digest 花园修剪联动新增(related)、归档旧条与更新 threads 且零新增工具",
+                  "[新增]" in (g_out or "") and "[修剪]" in (g_out or "") and "[线头]" in (g_out or "")
+                  and "已写入" in (k_out or "") and "已归档" in (k_out or "") and "已更新共同线头" in (k_out or "")
+                  and not stale_hits
+                  and not stale_asof
+                  and "卡片盒整理习惯" in r1_after
+                  and "胶片色调和钢琴声" in f_threads_after
+                  and {"digest_keep", "digest_prune", "digest_thread"} <= aud_actions
+                  and len(rt_f.extensions.loaded()["md_memory"].tools) == 3,
+                  f"g={g_out}\nk={k_out}\naud={aud_actions}\nthreads={f_threads_after}")
+            # 归档条目退出活跃检索，但仍留在原 Markdown 供 as_of 回溯（验证 archive_reason 落盘）
+            stale_raw = (fm_dir / "notes" / f"{stale_n['id']}.md").read_text(encoding="utf-8")
+            check("digest_prune 归档保留原文件与 archive_reason", "archive_reason: 展览已取消" in stale_raw, stale_raw)
+
+            # (d) heartbeat_ext: countdown 与 feed_watch
+            import datetime as _dt2
+            from extensions.heartbeat_ext.base import RESERVED_SLOTS as _RES, registered_source_names as _rsn
+            from extensions.heartbeat_ext.sources.countdown import CountdownSource
+            from extensions.heartbeat_ext.sources.feed_watch import FeedWatchSource
+            check("countdown 与 feed_watch 已从预留空位移入正式注册表",
+                  "countdown" in _rsn() and "feed_watch" in _rsn()
+                  and "countdown" not in _RES and "feed_watch" not in _RES and "chat_followup" in _RES,
+                  f"reg={_rsn()} res={sorted(_RES)}")
+
+            now_cd = _dt2.datetime(2026, 12, 25, 10, 0)
+            cd_src = CountdownSource({
+                "items": [
+                    {"name": "Token Plan 到期", "date": "2026-12-28", "remind_days": [7, 3, 1, 0], "note": "提前切路由"},
+                    {"name": "远期续费", "date": "2027-01-10", "remind_days": [7, 3, 1, 0]},
+                ]
+            }, {})
+            cd_sigs, cd_errs = await cd_src.collect({}, now=now_cd, force=False)
+            cd_force, _ = await cd_src.collect({}, now=now_cd, force=True)
+            check("countdown 平时精准命中 remind_days，force 预览 30 天内全部",
+                  not cd_errs and len(cd_sigs) == 1 and "还剩 3 天" in cd_sigs[0].title and len(cd_force) == 2,
+                  f"sigs={cd_sigs} force={cd_force} errs={cd_errs}")
+
+            import httpx as _httpx
+            sample_rss = (
+                "<?xml version='1.0' encoding='UTF-8'?><rss version='2.0'><channel><title>Demo</title>"
+                "<item><title>Fresh Post</title><link>https://blog.example.com/fresh</link>"
+                "<description>Nice article</description><pubDate>Fri, 25 Dec 2026 08:00:00 GMT</pubDate></item>"
+                "<item><title>Old Post</title><link>https://blog.example.com/old</link>"
+                "<description>Stale</description><pubDate>Mon, 01 Dec 2025 08:00:00 GMT</pubDate></item>"
+                "</channel></rss>"
+            )
+            def _feed_handler(req):
+                return _httpx.Response(200, text=sample_rss)
+            orig_async_client = _httpx.AsyncClient
+            with _patch.object(_httpx, "AsyncClient", lambda **kw: orig_async_client(
+                transport=_httpx.MockTransport(_feed_handler), **{k: v for k, v in kw.items() if k != "transport"}
+            )):
+                fw_src = FeedWatchSource({
+                    "feeds": [
+                        {"name": "DemoBlog", "url": "https://blog.example.com/rss.xml"},
+                        {"name": "BadLocal", "url": "http://127.0.0.1:9999/feed"},
+                    ],
+                    "max_age_hours": 72,
+                    "per_feed_limit": 3,
+                }, {})
+                fw_sigs, fw_errs = await fw_src.collect({}, now=_dt2.datetime(2026, 12, 25, 10, 0, tzinfo=_dt2.timezone.utc))
+            check("feed_watch 抓取新鲜条目、过滤过期项并拒绝本机回环地址",
+                  len(fw_sigs) == 1 and "Fresh Post" in fw_sigs[0].title
+                  and any("BadLocal" in e for e in fw_errs),
+                  f"sigs={fw_sigs} errs={fw_errs}")
+        finally:
+            await rt_f.shutdown()
+
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})
         check("清空 enabled 后扩展完全卸载", not extensions.manager.loaded() and not extensions.manager.tool_specs())

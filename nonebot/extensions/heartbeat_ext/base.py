@@ -8,10 +8,8 @@ from typing import Callable, Protocol
 RESERVED_SLOTS: dict[str, str] = {
     "chat_followup": "随口提过的事次日轻回访",
     "weather_alert": "异常天气突变预警（大雨/骤降/大风）",
-    "feed_watch": "精选博客 RSS / UP 主更新",
     "vps_health": "云端服务器磁盘/内存/服务异常哨兵",
     "watch_once": "一次性等待追踪（触发即销毁）",
-    "countdown": "订阅续费与重要倒计时",
 }
 
 

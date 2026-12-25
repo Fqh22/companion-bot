@@ -197,7 +197,8 @@ class _Store:
             return self._rebuild_in_db()
 
     def save(self, title: str, content: str, *, tags: list[str] | None = None,
-             supersedes: str = "", source_msg_ids=()) -> dict:
+             supersedes: str = "", related: list[str] | None = None,
+             source_msg_ids=()) -> dict:
         now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         nid = f"{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6]}"
         sup = str(supersedes or "").strip()
@@ -212,6 +213,25 @@ class _Store:
                 old_meta["invalid_at"] = now_iso
                 old_meta["superseded_by"] = nid
                 old_updated = (old_meta, old_body)
+
+        valid_related: list[str] = []
+        related_targets: list[tuple[Path, dict, str]] = []
+        for raw_rid in (related or ()):
+            rid = _valid_id(str(raw_rid or ""))
+            if not rid or rid == nid or rid == sup or rid in valid_related:
+                continue
+            rpath = self._note_path(rid)
+            if rpath is None or not rpath.exists():
+                continue
+            rmeta, rbody = _parse_md(rpath)
+            if rmeta.get("invalid_at"):
+                continue
+            rmeta["id"] = str(rmeta.get("id") or rid)
+            valid_related.append(rid)
+            related_targets.append((rpath, rmeta, rbody))
+            if len(valid_related) >= 8:
+                break
+
         meta = {
             "id": nid,
             "title": str(title).strip()[:80],
@@ -219,6 +239,7 @@ class _Store:
             "valid_from": now_iso,
             "invalid_at": "",
             "supersedes": sup,
+            "related": valid_related,
             "source_msg_ids": list(source_msg_ids),
         }
         path = self._note_path(nid)
@@ -230,7 +251,34 @@ class _Store:
             tmp.write_text(_dump_md(*old_updated), encoding="utf-8")
             tmp.replace(old_path)
             self._upsert_index(old_updated[0], old_updated[1])
+        for rpath, rmeta, rbody in related_targets:
+            cur_rel = [str(x).strip() for x in (rmeta.get("related") or ()) if str(x).strip()]
+            if nid not in cur_rel:
+                cur_rel.append(nid)
+            rmeta["related"] = cur_rel[-12:]
+            rtmp = rpath.with_suffix("." + uuid.uuid4().hex + ".tmp")
+            rtmp.write_text(_dump_md(rmeta, rbody), encoding="utf-8")
+            rtmp.replace(rpath)
         self._upsert_index(meta, content)
+        return meta
+
+    def archive(self, note_id: str, *, reason: str = "") -> dict | None:
+        p = self._note_path(note_id)
+        if p is None or not p.exists():
+            return None
+        meta, body = _parse_md(p)
+        if meta.get("invalid_at"):
+            return None
+        now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        meta["id"] = str(meta.get("id") or p.stem)
+        meta["invalid_at"] = now_iso
+        clean_reason = str(reason or "").strip()[:120]
+        if clean_reason:
+            meta["archive_reason"] = clean_reason
+        tmp = p.with_suffix("." + uuid.uuid4().hex + ".tmp")
+        tmp.write_text(_dump_md(meta, body), encoding="utf-8")
+        tmp.replace(p)
+        self._upsert_index(meta, body)
         return meta
 
     def search(self, query: str, *, limit: int = 5, as_of: str = "") -> list[dict]:
@@ -306,7 +354,28 @@ class _Store:
         nid = str(meta.get("id") or p.stem)
         if _is_suppressed(meta, nid, body):
             return "该记忆已被遗忘或禁提，不可读取。"
-        return p.read_text(encoding="utf-8")[:2000]
+        raw_text = p.read_text(encoding="utf-8")[:2000]
+        rel_ids = meta.get("related") or ()
+        links: list[str] = []
+        if isinstance(rel_ids, (list, tuple)):
+            seen_rel: set[str] = set()
+            for raw_rid in rel_ids:
+                rid = _valid_id(str(raw_rid or ""))
+                if not rid or rid == nid or rid in seen_rel:
+                    continue
+                seen_rel.add(rid)
+                rp = self._note_path(rid)
+                if rp is None or not rp.exists():
+                    continue
+                rmeta, rbody = _parse_md(rp)
+                if rmeta.get("invalid_at") or _is_suppressed(rmeta, rid, rbody):
+                    continue
+                links.append(f"- [{rid}] {rmeta.get('title', rid)}")
+                if len(links) >= 8:
+                    break
+        if links:
+            return raw_text.rstrip() + "\n\n[关联记忆]\n" + "\n".join(links)
+        return raw_text
 
     def _load_item(self, path: Path) -> dict | None:
         meta, body = _parse_md(path)
@@ -445,6 +514,7 @@ def setup(ctx) -> None:
             return "title 和 content 不能为空。"
         tags = (args or {}).get("tags") or []
         supersedes = str((args or {}).get("supersedes") or "").strip()
+        related = (args or {}).get("related") or []
         src_ids: list[int] = []
         try:
             from app_core.runtime import ACTIVE_INBOUND_ID
@@ -456,10 +526,14 @@ def setup(ctx) -> None:
             src_ids = []
         try:
             meta = store.save(title, content, tags=tags if isinstance(tags, list) else [],
-                              supersedes=supersedes, source_msg_ids=src_ids)
+                              supersedes=supersedes,
+                              related=related if isinstance(related, list) else [],
+                              source_msg_ids=src_ids)
         except ValueError as e:
             return str(e)
         extra = f"（已取代旧记忆 {supersedes}）" if supersedes else ""
+        if meta.get("related"):
+            extra += f"（关联 {len(meta['related'])} 条）"
         return f"已保存 Markdown 记忆 [{meta['id']}] {meta['title']}{extra}"
 
     ctx.add_tool(
@@ -494,6 +568,7 @@ def setup(ctx) -> None:
                 "content": {"type": "string"},
                 "tags": {"type": "array", "items": {"type": "string"}},
                 "supersedes": {"type": "string", "description": "可选，被本条取代的旧记忆编号"},
+                "related": {"type": "array", "items": {"type": "string"}, "description": "可选，关联的已有记忆编号列表（自动双向挂链）"},
             },
             "required": ["title", "content"],
         },
@@ -525,9 +600,10 @@ def setup(ctx) -> None:
     async def _cmd_digest(cctx) -> str:
         from extensions.md_memory import digest as _digest
 
+        core_port = ctx.resolve("core_memory")
         arg = str(cctx.args or "").strip()
         if not arg:
-            return await _digest.generate(ctx.core, store, ctx.data_dir, cctx.session, days=7)
+            return await _digest.generate(ctx.core, store, ctx.data_dir, cctx.session, days=7, core_port=core_port)
         parts = arg.split(maxsplit=1)
         sub = parts[0].lower()
         rest = parts[1].strip() if len(parts) > 1 else ""
@@ -536,9 +612,11 @@ def setup(ctx) -> None:
         if sub == "drop":
             return _digest.drop(ctx.data_dir)
         if sub == "keep":
-            return await asyncio.to_thread(_digest.keep, store, ctx.data_dir, rest, session=cctx.session)
+            return await asyncio.to_thread(
+                _digest.keep, store, ctx.data_dir, rest, session=cctx.session, core_port=core_port
+            )
         if sub.isdigit():
-            return await _digest.generate(ctx.core, store, ctx.data_dir, cctx.session, days=int(sub))
+            return await _digest.generate(ctx.core, store, ctx.data_dir, cctx.session, days=int(sub), core_port=core_port)
         return "用法：/digest [天数(1-30) | show | keep <编号|all> | drop]"
 
     ctx.add_command("digest", "人审记忆轻沉淀：/digest [天数 | show | keep <编号|all> | drop]", _cmd_digest, owner_only=True)
