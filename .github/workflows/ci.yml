@@ -1,4 +1,4 @@
-name: lint
+name: ci
 
 on:
   push:
@@ -14,6 +14,10 @@ jobs:
           python-version: "3.12"
       - name: 静态检查
         run: python ops/verify.py --profile static
+      - name: Ruff 检查
+        run: |
+          pip install ruff
+          ruff check nonebot ops
       # 2026-11-15 两次踩坑：.ps1 丢 BOM 后 PS 5.1 按 GBK 解析中文直接语法错；
       # 手工 scp 又让云端 ops/*.sh 丢了 +x，cron 静默停摆一天。两条都用 CI 守住。
       - name: PowerShell 脚本必须带 UTF-8 BOM
@@ -33,7 +37,13 @@ jobs:
           echo "ok: $(git ls-files 'ops/*.sh' | wc -l) 个脚本"
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

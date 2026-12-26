@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import time
 import json
-import subprocess
 import tempfile
 import threading
 from datetime import datetime

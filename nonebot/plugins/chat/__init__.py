@@ -20,7 +20,7 @@ from nonebot.adapters.onebot.v11 import (
     PrivateMessageEvent,
 )
 
-from app_core import config, pacing
+from app_core import config
 from app_core import turn as turn_mod
 from app_core.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
 from app_core.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt

@@ -5,7 +5,6 @@ from pathlib import Path
 import sys
 import tempfile
 from time import perf_counter
-from types import SimpleNamespace
 
 CODE = Path(os.getenv("QQBOT_CODE_DIR", Path(__file__).resolve().parents[1] / "nonebot"))
 sys.path.insert(0, str(CODE))
@@ -118,7 +117,7 @@ async def replay(root):
     for name, rows in stats.items():
         held = rows[44:]
         print(f"- {name} 留出组命中 {sum(r[2] for r in held)}/{len(held)}。")
-        def metric(goal):
+        def metric(goal, rows=rows):
             subset = [r for r in rows if r[0] == goal]
             return f"{sum(r[2] for r in subset)}/{len(subset)}"
         print(f"- {name} 承接 {metric('mention')}，沉默 {metric('silent')}，隐式 {metric('implicit')}，"

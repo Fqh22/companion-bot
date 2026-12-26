@@ -17,6 +17,9 @@
 """
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -53,9 +56,36 @@ def report() -> int:
     return 0 if FAIL == 0 else 1
 
 
+_REGISTERED_FALLBACK_PARENTS: set[Path] = set()
+
+
+def _cleanup_dir(path: Path) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _cleanup_empty_dir(path: Path) -> None:
+    try:
+        path.rmdir()
+    except OSError:
+        pass
+
+
 def temp_root(prefix: str = "qqbot-test-") -> Path:
     """每次跑用独立临时根：离线测试不许碰生产库。"""
-    return Path(tempfile.mkdtemp(prefix=prefix))
+    repo_root = HERE.parent.resolve()
+    sys_tmp = Path(tempfile.gettempdir()).resolve()
+    if sys_tmp == repo_root or repo_root in sys_tmp.parents:
+        parent = repo_root / ".testtmp"
+        parent.mkdir(parents=True, exist_ok=True)
+        if parent not in _REGISTERED_FALLBACK_PARENTS:
+            _REGISTERED_FALLBACK_PARENTS.add(parent)
+            atexit.register(_cleanup_empty_dir, parent)
+    else:
+        parent = sys_tmp
+    path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    if os.getenv("COMPANION_KEEP_TMP") != "1":
+        atexit.register(_cleanup_dir, path)
+    return path
 
 
 def copy_db(src, dst) -> None:

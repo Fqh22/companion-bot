@@ -222,7 +222,7 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
         forgotten, st_fg = _read_table(sources["chat_db"], "forgotten_records")
         source_state["chat_db"] = st
     except Exception as e:  # noqa: BLE001
-        follows, forgotten, st, st_fg = [], [], "failed", "failed"
+        follows, forgotten, st, _st_fg = [], [], "failed", "failed"
         source_state["chat_db"] = "failed"
         errors.append(str(e))
     counts["followups"] = len(follows)

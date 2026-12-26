@@ -44,3 +44,11 @@ include = ["app_core*", "adapters*", "companion_core*", "extensions*"]
 [tool.setuptools.package-data]
 app_core = ["**/*.sql"]
 "*" = ["defaults.json"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E9", "F", "B", "RUF034"]
+ignore = ["B904", "B905"]

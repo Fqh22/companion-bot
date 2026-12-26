@@ -549,7 +549,6 @@ def reconcile_sync(core=None, *, chat_db: Path | None = None, file_path: Path | 
     if not merged:
         return 0
 
-    mem = getattr(core, "memory", None) if core is not None else None
     derived_docs: set[str] = set()
     derived_msgs: set[int] = set()
     derived_hashes: set[str] = set()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,16 @@ def run_suite(args: tuple[str, ...], env: dict[str, str], verbose: bool) -> bool
     return result.returncode == 0
 
 
+def _safe_temp_parent(repo_root: Path) -> tuple[Path, bool]:
+    sys_tmp = Path(tempfile.gettempdir()).resolve()
+    root = repo_root.resolve()
+    if sys_tmp != root and root not in sys_tmp.parents:
+        return sys_tmp, False
+    fallback = root / ".testtmp"
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback, True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("quick", "pre", "all", "static", "ci", "microkernel"), default="all")
@@ -84,11 +95,33 @@ def main() -> int:
         parser.error(f"代码目录无效：{code}")
     env = dict(os.environ, QQBOT_CODE_DIR=str(code), PYTHONIOENCODING="utf-8")
     env.setdefault("DRIVER", "~websockets")
+    repo_root = OPS.parent.resolve()
+    before = {p.name for p in repo_root.iterdir()}
+    temp_parent, created_fallback = _safe_temp_parent(repo_root)
     passed = 0
-    with tempfile.TemporaryDirectory(prefix="companion-verify-", ignore_cleanup_errors=True) as temp:
-        for index, args in enumerate(selected):
-            run_env = dict(env, QQBOT_ROOT=str(Path(temp) / str(index)))
-            passed += run_suite(args, run_env, options.verbose)
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="companion-verify-", dir=temp_parent, ignore_cleanup_errors=True
+        ) as temp:
+            for index, args in enumerate(selected):
+                sub_tmp = Path(temp) / f"tmp-{index}"
+                sub_tmp.mkdir(parents=True, exist_ok=True)
+                run_env = dict(
+                    env,
+                    QQBOT_ROOT=str(Path(temp) / str(index)),
+                    TMP=str(sub_tmp),
+                    TEMP=str(sub_tmp),
+                    TMPDIR=str(sub_tmp),
+                )
+                passed += run_suite(args, run_env, options.verbose)
+    finally:
+        if created_fallback:
+            shutil.rmtree(temp_parent, ignore_errors=True)
+    after = {p.name for p in repo_root.iterdir()}
+    leaked = sorted(after - before)
+    if leaked:
+        print(f"FAIL 仓库根目录残留临时条目: {', '.join(leaked)}", flush=True)
+        return 1
     print(f"=== {passed}/{len(selected)} 通过 ===")
     return int(passed != len(selected))
 

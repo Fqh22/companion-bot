@@ -30,7 +30,7 @@ async def run(root):
     from app_core.runner import TurnRunner
     assert callable(TurnRunner)
     from companion_core.factory import create_application
-    from app_core.extensions import ContextBlock, ExtensionManager
+    from app_core.extensions import ExtensionManager
 
     cfg = config.load()
     cfg["kernel"]["mode"] = "minimal"
