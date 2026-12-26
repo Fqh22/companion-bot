@@ -26,7 +26,7 @@
 - `nonebot/app_core/` — 极简微内核（根部只留 `runtime.py`、`engine.py`、`config.py`、`paths.py`；按职责拆为 `kernel/`、`infra/`、`storage/`、`channel/`、`host/` 五个子包）
 - `nonebot/extensions/` — 9 个现役按需扩展：`core_memory` · `md_memory` · `recall_ext` · `web_ext` · `draw_ext` · `heartbeat_ext` · `inbox_ext` · `media` · `ops_cmd`
 - `nonebot/adapters/` & `plugins/` — QQ / 飞书 / 终端通道适配
-- `ops/` — 原子发布、备份恢复演练与 24 项离线验证（测试集中于 `ops/tests/`，入口 `python ops/verify.py --profile all`）
+- `ops/` — 原子发布、备份恢复演练与 25 项离线验证（测试集中于 `ops/tests/`，入口 `python ops/verify.py --profile all`）
 
 [架构与扩展](docs/01-架构与扩展.md) · [部署与运维](docs/02-部署与运维.md) · [配置示例](nonebot/config.example.yaml) · [安全说明](SECURITY.md) · [MIT](LICENSE)
 

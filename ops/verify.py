@@ -44,6 +44,7 @@ SUITES = {
     "tests/test-memory-port.py": "ci microkernel all".split(),
     "tests/test-guards.py": "ci all".split(),
     "tests/test-runner.py": "ci all".split(),
+    "tests/test-channel-edges.py": "ci all".split(),
     "tests/test-deploy.py": "ci all".split(),
 }
 
