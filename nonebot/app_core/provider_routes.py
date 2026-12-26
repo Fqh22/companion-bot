@@ -16,7 +16,7 @@ class ModelRoute:
     key_ref: str = "deepseek"
 
     def request_fields(self, messages: list[dict], *, thinking: bool, stream: bool = False,
-                       model: str = "") -> dict:
+                       model: str = "", native_search: bool = False, thinking_budget: int = 0) -> dict:
         if self.protocol == "deepseek":
             think = True if "reasoner" in (model or "") else thinking
             fields = {"messages": messages, "thinking": {"type": "enabled" if think else "disabled"}}
@@ -25,8 +25,13 @@ class ModelRoute:
             return fields
         fields = {"messages": [{k: v for k, v in message.items() if k != "reasoning_content"}
                               for message in messages]}
-        if not thinking and "aliyuncs.com" in self.api.lower():
-            fields["enable_thinking"] = False
+        if "aliyuncs.com" in self.api.lower():
+            if not thinking:
+                fields["enable_thinking"] = False
+            if native_search:
+                fields["enable_search"] = True
+            if thinking and int(thinking_budget or 0) > 0:
+                fields["thinking_budget"] = int(thinking_budget)
         return fields
 
 

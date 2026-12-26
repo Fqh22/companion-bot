@@ -536,45 +536,46 @@ def setup(ctx) -> None:
             extra += f"（关联 {len(meta['related'])} 条）"
         return f"已保存 Markdown 记忆 [{meta['id']}] {meta['title']}{extra}"
 
-    ctx.add_tool(
-        "md_mem_search",
-        "用本地 FTS5 全文检索 Markdown 长期记忆与知识笔记（仅在需要核实旧事或查找保存过的笔记时调用，日常闲聊无需调用；支持 as_of=YYYY-MM-DD 按日期回溯）。",
-        {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "检索关键词"},
-                "limit": {"type": "integer", "description": "返回条数，默认 5"},
-                "as_of": {"type": "string", "description": "可选，回溯某天（YYYY-MM-DD）当时有效的记忆"},
+    if bool(ctx.config.get("tools_enabled", True)):
+        ctx.add_tool(
+            "md_mem_search",
+            "用本地 FTS5 全文检索 Markdown 长期记忆与知识笔记（仅在需要核实旧事或查找保存过的笔记时调用，日常闲聊无需调用；支持 as_of=YYYY-MM-DD 按日期回溯）。",
+            {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "检索关键词"},
+                    "limit": {"type": "integer", "description": "返回条数，默认 5"},
+                    "as_of": {"type": "string", "description": "可选，回溯某天（YYYY-MM-DD）当时有效的记忆"},
+                },
+                "required": ["query"],
             },
-            "required": ["query"],
-        },
-        _tool_search,
-        read_only=True,
-    )
-    ctx.add_tool(
-        "md_mem_read",
-        "按编号读取某条 Markdown 记忆的完整内容与 Frontmatter。",
-        {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
-        _tool_read,
-        read_only=True,
-    )
-    ctx.add_tool(
-        "md_mem_save",
-        "写入一条长期稳定的事实、决定、偏好或值得留存的知识笔记（可用 tags 区分类型，不记录未定论的临时猜测）；若后续推翻或更新旧结论，必须填 supersedes=旧编号 将旧条目失效。",
-        {
-            "type": "object",
-            "properties": {
-                "title": {"type": "string"},
-                "content": {"type": "string"},
-                "tags": {"type": "array", "items": {"type": "string"}},
-                "supersedes": {"type": "string", "description": "可选，被本条取代的旧记忆编号"},
-                "related": {"type": "array", "items": {"type": "string"}, "description": "可选，关联的已有记忆编号列表（自动双向挂链）"},
+            _tool_search,
+            read_only=True,
+        )
+        ctx.add_tool(
+            "md_mem_read",
+            "按编号读取某条 Markdown 记忆的完整内容与 Frontmatter。",
+            {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+            _tool_read,
+            read_only=True,
+        )
+        ctx.add_tool(
+            "md_mem_save",
+            "写入一条长期稳定的事实、决定、偏好或值得留存的知识笔记（可用 tags 区分类型，不记录未定论的临时猜测）；若后续推翻或更新旧结论，必须填 supersedes=旧编号 将旧条目失效。",
+            {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "content": {"type": "string"},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "supersedes": {"type": "string", "description": "可选，被本条取代的旧记忆编号"},
+                    "related": {"type": "array", "items": {"type": "string"}, "description": "可选，关联的已有记忆编号列表（自动双向挂链）"},
+                },
+                "required": ["title", "content"],
             },
-            "required": ["title", "content"],
-        },
-        _tool_save,
-        read_only=False,
-    )
+            _tool_save,
+            read_only=False,
+        )
 
     async def _cmd(cctx) -> str:
         arg = (cctx.args or "").strip()

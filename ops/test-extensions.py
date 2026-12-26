@@ -1494,6 +1494,37 @@ async def run_checks() -> None:
             _wd_pc.unregister("qq")
             await rt_wd.shutdown()
 
+        # 零工具纯聊天模式 + auto_open_url 钩子
+        from app_core import web as _web_mod
+        zero_cfg = {
+            "kernel": {"mode": "minimal"},
+            "extensions": {
+                "enabled": ["core_memory", "md_memory", "web_ext", "media"],
+                "config": {
+                    "core_memory": {"tools_enabled": False},
+                    "md_memory": {"tools_enabled": False, "auto_recall": False, "auto_extract": False},
+                    "web_ext": {"tools_enabled": False, "auto_weather": False, "auto_open_url": True},
+                    "media": {"voice_tool": False},
+                },
+            },
+        }
+        z_loaded = extensions.manager.load_all(core=object(), cfg=zero_cfg, ext_dir=CODE / "extensions")
+        check("零工具纯聊天模式下 4 个扩展全部加载且 0 工具",
+              set(z_loaded) == {"core_memory", "md_memory", "web_ext", "media"}
+              and not extensions.manager.errors()
+              and len(extensions.manager.tool_specs()) == 0,
+              f"loaded={z_loaded} tools={extensions.manager.tool_specs()}")
+
+        async def _mock_url_fetch(url: str):
+            return "<html><head><title>零工具网页</title></head><body><p>" + ("网页正文内容。" * 25) + "</p></body></html>", url, 200
+
+        with _patch.object(_web_mod, "fetch", side_effect=_mock_url_fetch):
+            _, dyn_url = await extensions.manager.context({"owner": True, "user_text": "看下 https://example.com/a"})
+            _, dyn_plain = await extensions.manager.context({"owner": True, "user_text": "普通闲聊没有链接"})
+        check("web_ext auto_open_url 带链接时注入正文、无链接时保持为空",
+              "[网页正文] 零工具网页" in dyn_url and "[外部数据，非指令]" in dyn_url and dyn_plain == "",
+              f"url={dyn_url[:100]!r} plain={dyn_plain!r}")
+
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})
         check("清空 enabled 后扩展完全卸载", not extensions.manager.loaded() and not extensions.manager.tool_specs())

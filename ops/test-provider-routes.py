@@ -170,10 +170,52 @@ async def main() -> int:
             "qwen_token_plan",
         )
         other_route = ModelRoute("https://chat.invalid/chat", "openai_compatible", "chat")
+        ds_route = ModelRoute("https://api.deepseek.com/v1/chat/completions", "deepseek", "deepseek")
         check("百炼兼容模型关闭思考透传 enable_thinking=False，开启时不强设，非百炼不注入",
               bailian_route.request_fields(messages, thinking=False).get("enable_thinking") is False
               and "enable_thinking" not in bailian_route.request_fields(messages, thinking=True)
               and "enable_thinking" not in other_route.request_fields(messages, thinking=False))
+        rf_ns = bailian_route.request_fields(messages, thinking=True, native_search=True, thinking_budget=256)
+        rf_ds = ds_route.request_fields(messages, thinking=True, native_search=True, thinking_budget=256)
+        rf_other = other_route.request_fields(messages, thinking=True, native_search=True, thinking_budget=256)
+        check("百炼 native_search 与 thinking_budget 仅对 aliyuncs 透传",
+              rf_ns.get("enable_search") is True and rf_ns.get("thinking_budget") == 256
+              and "enable_search" not in rf_ds and "thinking_budget" not in rf_ds
+              and "enable_search" not in rf_other and "thinking_budget" not in rf_other,
+              f"ns={rf_ns} ds={rf_ds} other={rf_other}")
+
+        seen_payloads: list[dict] = []
+
+        async def _capture_transport(request: httpx.Request) -> httpx.Response:
+            seen_payloads.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "总结结果"}}]})
+
+        ns_llm = llm.LLM(
+            temp_root("provider-ns-") / "ns.db",
+            api=bailian_route.api,
+            model="qwen4-max",
+            temperature=1.0,
+            max_tokens=200,
+            thinking=True,
+            summary_model="qwen3.8-flash",
+            summary_max=200,
+            summary_retry="qwen3.8-flash",
+            summary_thinking=False,
+            route=bailian_route,
+            summary_route=bailian_route,
+            native_search=True,
+            thinking_budget=128,
+        )
+        ns_llm.key_fn = lambda: "fx-qwen"
+        with patch.object(llm.keys, "get", return_value="fx-qwen"), patch.object(
+                httpx, "AsyncClient",
+                side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_capture_transport), **kw)):
+            await ns_llm.summarize(messages)
+        check("summarize 调用不透传 enable_search 与 chat thinking_budget",
+              len(seen_payloads) == 1
+              and "enable_search" not in seen_payloads[0]
+              and "thinking_budget" not in seen_payloads[0],
+              str(seen_payloads))
 
         import sqlite3
         from contextlib import closing

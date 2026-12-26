@@ -55,6 +55,10 @@ DEFAULTS = {
         # 思考模式：开着回复更有内容但更慢更贵，且 temperature 会失效。
         # 2026-10-31 实测后选择开启（首字 +0.8s，每次多约 100 输出 token）。
         "thinking": True,
+        # 官方原生联网搜索（百炼 OpenAI 兼容接口透传 enable_search=True，免挂函数工具）
+        "native_search": False,
+        # 可选思考预算（百炼 thinking_budget，仅 thinking=True 且 >0 时透传；0=不限）
+        "thinking_budget": 0,
         # 取数并发（S2）：默认全 false = 与改造前完全一致。打开后 search/weather 并发跑，
         # 受首字预算与总闸约束。读的是 llm.prepare_parallel（chat_turn.py），
         # 不是 chat 段——此前 yaml 写在 llm 下、代码读 chat 下，两边都以为对方有。

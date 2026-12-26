@@ -57,7 +57,8 @@ class LLM:
     def __init__(self, db: Path, *, api: str, model: str, temperature: float,
                  max_tokens: int, thinking: bool, summary_model: str,
                  summary_max: int, summary_retry: str, summary_thinking: bool,
-                 route: ModelRoute | None = None, summary_route: ModelRoute | None = None):
+                 route: ModelRoute | None = None, summary_route: ModelRoute | None = None,
+                 native_search: bool = False, thinking_budget: int = 0):
         self.db = db
         self.route = route or ModelRoute(api)
         self.summary_route = summary_route
@@ -66,6 +67,8 @@ class LLM:
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.thinking = thinking
+        self.native_search = bool(native_search)
+        self.thinking_budget = max(0, int(thinking_budget or 0))
         self.summary_model = summary_model
         self.summary_max = summary_max
         self.summary_retry = summary_retry
@@ -92,8 +95,14 @@ class LLM:
         think = self.thinking if thinking is None else thinking
         active = route or self.route
         active_model = model or self.model
-        rf = (active.request_fields(messages, thinking=think, model=active_model)
-              if "reasoner" in active_model else active.request_fields(messages, thinking=think))
+        is_chat = purpose == "chat"
+        rf = (active.request_fields(messages, thinking=think, model=active_model,
+                                    native_search=self.native_search and is_chat,
+                                    thinking_budget=self.thinking_budget if is_chat else 0)
+              if "reasoner" in active_model
+              else active.request_fields(messages, thinking=think,
+                                         native_search=self.native_search and is_chat,
+                                         thinking_budget=self.thinking_budget if is_chat else 0))
         payload = {"model": active_model,
                    "temperature": self.temperature if temperature is None else temperature,
                    "max_tokens": max_tokens or self.max_tokens,
@@ -169,9 +178,13 @@ class LLM:
         think = self.thinking if thinking is None else bool(thinking)
         active = route or self.route
         active_model = model or self.model
-        rf = (active.request_fields(messages, thinking=think, stream=True, model=active_model)
+        rf = (active.request_fields(messages, thinking=think, stream=True, model=active_model,
+                                    native_search=self.native_search,
+                                    thinking_budget=self.thinking_budget)
               if "reasoner" in active_model
-              else active.request_fields(messages, thinking=think, stream=True))
+              else active.request_fields(messages, thinking=think, stream=True,
+                                         native_search=self.native_search,
+                                         thinking_budget=self.thinking_budget))
         payload = {"model": active_model,
                    "temperature": self.temperature,
                    "max_tokens": max_tokens or self.max_tokens,
@@ -313,4 +326,6 @@ def default_gateway(cfg, db):
                max_tokens=int(settings.get("max_tokens", 8192)), thinking=bool(settings.get("thinking")),
                summary_model=summary_model, summary_max=int(summary.get("max_tokens", 1600)),
                summary_retry=summary.get("retry_model") or summary_model,
-               summary_thinking=bool(summary.get("thinking")), route=route, summary_route=summary_route)
+               summary_thinking=bool(summary.get("thinking")), route=route, summary_route=summary_route,
+               native_search=bool(settings.get("native_search", False)),
+               thinking_budget=int(settings.get("thinking_budget", 0) or 0))

@@ -21,18 +21,19 @@ def setup(ctx):
             return "这一轮已经安排过一条语音了，其余内容直接用文字补充即可。"
         return "语音已安排发送。如无需补充文字，直接返回空内容结束本轮即可，不要复述语音内容。"
 
-    ctx.add_tool(
-        "voice_send",
-        "直接发一条语音消息给对方。短句闲聊、吐槽、安慰、晚安用嘴说更自然时调用；含代码、链接或数字列表时继续打字。每轮最多一条。",
-        {
-            "type": "object",
-            "properties": {
-                "text": {"type": "string", "description": "要说出来的口语短句（≤300 字）"},
+    if bool(ctx.config.get("voice_tool", True)):
+        ctx.add_tool(
+            "voice_send",
+            "直接发一条语音消息给对方。短句闲聊、吐槽、安慰、晚安用嘴说更自然时调用；含代码、链接或数字列表时继续打字。每轮最多一条。",
+            {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "要说出来的口语短句（≤300 字）"},
+                },
+                "required": ["text"],
             },
-            "required": ["text"],
-        },
-        _voice_send,
-        read_only=False,
-        public=False,
-        per_turn_cap=1,
-    )
+            _voice_send,
+            read_only=False,
+            public=False,
+            per_turn_cap=1,
+        )

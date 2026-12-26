@@ -98,21 +98,22 @@ def setup(ctx) -> None:
     # 1. before_prompt_stable：仅对主人注入常驻核心记忆块（进稳定前缀区保缓存）
     ctx.add_hook("before_prompt_stable", lambda tv: _render_all() if tv.get("owner") else "")
 
-    # 2. LLM 工具（自动写入 + 自动快照 + 写入 audit.jsonl，不弹 /approve 打断日常聊天）
-    ctx.add_tool(
-        "core_mem_update",
-        "更新常驻核心内存块（user / focus / style）。只在对方明确表达长期偏好、当前主线项目或沟通习惯变化时调用，保持精炼。",
-        {
-            "type": "object",
-            "properties": {
-                "block": {"type": "string", "enum": list(BLOCKS)},
-                "content": {"type": "string", "description": f"更新后的完整块内容（≤{max_chars} 字）"},
+    # 2. LLM 工具（默认启用，可设 tools_enabled: false 实现零工具纯聊天）
+    if bool(ctx.config.get("tools_enabled", True)):
+        ctx.add_tool(
+            "core_mem_update",
+            "更新常驻核心内存块（user / focus / style）。只在对方明确表达长期偏好、当前主线项目或沟通习惯变化时调用，保持精炼。",
+            {
+                "type": "object",
+                "properties": {
+                    "block": {"type": "string", "enum": list(BLOCKS)},
+                    "content": {"type": "string", "description": f"更新后的完整块内容（≤{max_chars} 字）"},
+                },
+                "required": ["block", "content"],
             },
-            "required": ["block", "content"],
-        },
-        lambda core, args: _write((args or {}).get("block", ""), (args or {}).get("content", "")),
-        read_only=False,
-    )
+            lambda core, args: _write((args or {}).get("block", ""), (args or {}).get("content", "")),
+            read_only=False,
+        )
 
     # 3. 斜杠命令：/coremem [show | set <block> <内容> | clear <block>]
     async def _cmd(cctx) -> str:
