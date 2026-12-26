@@ -22,7 +22,6 @@ SUITES = {
     "test-package.py": "pre all ci microkernel".split(),
     "test-provider-routes.py": "pre all ci".split(),
     "test-restore-drill.py": "pre all".split(),
-    "test-mcp.py": "quick pre all ci microkernel".split(),
     "test-memory-experiment.py": "ci microkernel".split(),
     "test-minimal.py": "pre all ci microkernel".split(),
     "test-extensions.py": "quick pre all ci microkernel".split(),

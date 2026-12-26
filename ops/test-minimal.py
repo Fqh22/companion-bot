@@ -167,17 +167,15 @@ async def run(root):
         await app.stop()
         sys.meta_path.remove(guard)
         print("PASS zero extensions, restart, cache-safe timestamps, vision, quote, streaming, slash cmd, absent business packages")
-        cfg["extensions"]["enabled"] = ["scratchpad", "core_memory", "md_memory", "history_search"]
+        cfg["extensions"]["enabled"] = ["core_memory", "md_memory", "recall_ext"]
         app = create_application()
         await app.start()
         bus = app.core.extensions
         assert set(bus.loaded()) == set(cfg["extensions"]["enabled"]), bus.health()
         assert bus.jobs() and bus.command_specs() and bus.tool_specs()
-        assert "第一句" in await bus.call_tool(app.core, "history_search", {"query":"第一句"})
-        await bus.dispatch_text("/scratch pin 标记", session=session, is_owner=True)
+        await app.core.persist_inbound(session, "今天聊聊第一句里提过的蓝色的海")
+        assert "蓝色的海" in await bus.call_tool(app.core, "recall", {"query": "蓝色的海"})
         view = {"owner": True, "session": session}
-        assert "标记" in (await bus.context(view))[1]
-        assert "标记" not in (await bus.context({"owner": False}))[1]
         await bus.call_tool(app.core, "core_mem_update", {"block":"user", "content":"测试偏好"})
         await bus.call_tool(app.core, "md_mem_save", {"title":"旅行", "content":"测试经历"})
         snapshot = await bus.state_operation("export")
@@ -205,18 +203,18 @@ async def run(root):
         assert "测试偏好" not in str(await bus.context(view))
         await app.stop()
         print("PASS example commands, tools, jobs, owner isolation, snapshot, mute")
-        cfg["extensions"]["enabled"] = ["media", "meme_ext", "web_ext", "ops_cmd", "mcp_connector"]
+        cfg["extensions"]["enabled"] = ["media", "web_ext", "ops_cmd", "draw_ext"]
         app = create_application()
         await app.start()
         try:
             assert set(app.core.extensions.loaded()) == set(cfg["extensions"]["enabled"]), app.core.extensions.health()
             assert all(app.channel_media())
-            assert {"voice_send", "web_search", "meme_send"} <= app.core.tools.names()
+            assert {"voice_send", "web_search", "draw_image"} <= app.core.tools.names()
             assert app.core.extensions.get_command("ping") is not None
             assert paths.MEM_DB.read_bytes() == b"untouched"
         finally:
             await app.stop()
-        print("PASS opt-in media, meme, web, ops_cmd and connector lifecycle")
+        print("PASS opt-in media, web, ops_cmd and draw_ext lifecycle")
 
     plugins = root / "examples"
     plugins.mkdir()

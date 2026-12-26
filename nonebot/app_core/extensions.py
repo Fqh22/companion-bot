@@ -584,7 +584,7 @@ class ExtensionManager:
 
     async def dispatch_text(self, text: str, *, session: str = "",
                             user_id: str = "", is_owner: bool = False) -> str | None:
-        """供 QQ/飞书等通道插件按原始字符串分发扩展命令，避免插件层直接 import app_core.commands。"""
+        """供 QQ/飞书等通道插件按原始字符串分发扩展命令，避免插件层直接依赖命令注册表。"""
         ctx = CommandContext(session=session, user_id=user_id, is_owner=is_owner)
         return await self.dispatch_command(text, ctx)
 

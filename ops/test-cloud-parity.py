@@ -4,7 +4,6 @@
 验证范围：
 - #2/#3/#9 飞书 file 消息解析（PDF/TXT）+ QQ _image_payload 兼容
 - #7 语音意图（含否定覆盖入站语音）+ voice_send 排队防刷屏 + run_private_turn 无 core.mood 走通合成
-- #11 meme_ext 挂载
 - #13 md_memory rule-policy 克制联想（正例命中/第三人称与转话题沉默/禁提词屏蔽）+ after_turn 自动提炼去重 + 统一承载笔记与 /digest
 - #15 core_memory after_turn 行为纠正写入 style.md + 快照 + /corrections
 - #24 web_ext（web_search / web_open + 天气 before_prompt 钩子，无冗余 weather_check）
@@ -33,12 +32,12 @@ from harness import check, report  # noqa: E402
 CLOUD_EXTS = [
     "core_memory",
     "md_memory",
-    "history_search",
+    "recall_ext",
     "media",
-    "meme_ext",
     "web_ext",
+    "draw_ext",
+    "inbox_ext",
     "ops_cmd",
-    "mcp_connector",
 ]
 
 
@@ -95,7 +94,7 @@ async def run() -> None:
         await rt.init_db()
         try:
             loaded = rt.extensions.loaded()
-            check("9 个云端推荐扩展全部加载无报错",
+            check("8 个云端推荐扩展全部加载无报错",
                   set(CLOUD_EXTS) <= set(loaded) and not rt.extensions.errors(),
                   f"loaded={loaded} errors={rt.extensions.errors()}")
 
@@ -107,12 +106,6 @@ async def run() -> None:
             vid_parsed = parse_content("media", json.dumps({"file_key": "fk_vid", "file_name": "clip.mp4"}))
             check("飞书视频消息返回 unsupported=video",
                   vid_parsed["unsupported"] == "video", str(vid_parsed))
-
-            # #11 meme_ext 压缩工具与无 core.meme 兼容
-            from extensions.meme_ext import meme as meme_mod
-            sample_img = ROOT / "sample.bin"
-            sample_img.write_bytes(b"img-bytes")
-            check("meme_ext.payload 可直接读取字节", meme_mod.payload(str(sample_img)) == b"img-bytes")
 
             # #7 语音意图与 voice_send 排队防刷屏 + run_private_turn 无 core.mood
             i_voice = await rt.interpret_intent(session, "用语音跟我说晚安")

@@ -102,11 +102,10 @@ DEFAULTS = {
         # 单个工具调用的超时；总预算是一轮回复里所有工具调用的上限
         "timeout_seconds": 30,
         "total_timeout_seconds": 120,
-        # C 的授权门：开启后写类工具（note_write / remind_* / meme_send / web_open 等）
+        # C 的授权门：开启后写类工具（core_mem_update / md_mem_save / web_open 等）
         # 先落待授权请求，主人 /approve <id> 批准后才执行。默认关，旧行为不变。
         "require_approval": False,
-        # 开启 require_approval 时，仅此列表中的内置写工具可跳过 /approve（仍完整写入 audit.jsonl）；
-        # 外置 MCP 写工具不受此列表影响，默认强制审批。
+        # 开启 require_approval 时，仅此列表中的内置写工具可跳过 /approve（仍完整写入 audit.jsonl）。
         "approval_exempt": [],
     },
     "context": {
@@ -130,21 +129,12 @@ DEFAULTS = {
         "deepseek-v4-pro": {"in": 9.0, "out": 27.0, "cache_in": 0.30},
         "cache_in": 0.04,
     },
-    "nanobot_channels": {
-        "max_text_chars": 4000,
-        "owner_identities": [],
-        "channels": {
-            "napcat": {"enabled": False, "ws_url": "ws://127.0.0.1:3001"},
-            "feishu": {"enabled": False, "domain": "feishu"},
-            "telegram": {"enabled": False, "mode": "polling"},
-        },
-    },
 }
 
 # Only data files from the bundled distribution. Do not execute disabled extension code.
 def _compatibility_defaults():
     root = Path(__file__).resolve().parents[1] / "extensions"
-    for name in ("media", "mcp_connector"):
+    for name in ("media",):
         path = root / name / "defaults.json"
         if path.is_file():
             values = json.loads(path.read_text(encoding="utf-8"))

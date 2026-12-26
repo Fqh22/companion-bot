@@ -3,15 +3,88 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import email.utils
 import ipaddress
+import re
 import urllib.parse
+import xml.etree.ElementTree as ET
 
 import httpx
 
 from ..base import Signal
-from .ai_radar import _parse_pub_dt, parse_feed_xml
 
 _BLOCKED_HOSTS = frozenset({"localhost", "localhost.localdomain"})
+_TAG_RE = re.compile(r"<[^>]{1,120}>")
+
+
+def _parse_pub_dt(raw: str | None) -> dt.datetime | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    try:
+        parsed = email.utils.parsedate_to_datetime(s)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.astimezone(dt.timezone.utc)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+        parsed = dt.datetime.fromisoformat(iso)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.astimezone(dt.timezone.utc)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if "}" in tag else tag.lower()
+
+
+def _clean_xml_text(raw: str | None) -> str:
+    if not raw:
+        return ""
+    s = _TAG_RE.sub(" ", raw)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def parse_feed_xml(xml_text: str, *, limit: int = 8) -> list[dict[str, str]]:
+    """最小 RSS/Atom 解析器（标准库实现，零额外依赖）。"""
+    items: list[dict[str, str]] = []
+    try:
+        root = ET.fromstring((xml_text or "").strip())
+    except ET.ParseError:
+        return items
+
+    for elem in root.iter():
+        kind = _local_tag(elem.tag)
+        if kind not in ("item", "entry"):
+            continue
+        title = ""
+        link = ""
+        summary = ""
+        pub = ""
+        for child in list(elem):
+            ctag = _local_tag(child.tag)
+            if ctag == "title" and not title:
+                title = _clean_xml_text(child.text)
+            elif ctag == "link" and not link:
+                link = str(child.attrib.get("href") or child.text or "").strip()
+            elif ctag in ("description", "summary", "content") and not summary:
+                summary = _clean_xml_text(child.text)
+            elif ctag in ("pubdate", "published", "updated") and not pub:
+                pub = str(child.text or "").strip()[:40]
+        if title or link:
+            items.append({
+                "title": title[:140] or link[:120],
+                "link": link[:300],
+                "summary": summary[:400],
+                "pub": pub,
+            })
+        if len(items) >= limit:
+            break
+    return items
 
 
 def _is_safe_feed_url(url: str) -> bool:

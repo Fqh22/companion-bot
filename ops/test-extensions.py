@@ -19,9 +19,8 @@ from harness import check, report  # noqa: E402
 async def run_checks() -> None:
     from types import SimpleNamespace
     from unittest.mock import patch as _patch
-    from app_core import audit, commands, config as cfg_mod, extensions, forget_policy, history, paths, runtime as rt_mod, tool_loop as tl_mod
+    from app_core import audit, command_types, config as cfg_mod, extensions, forget_policy, history, paths, runtime as rt_mod, tool_loop as tl_mod
     from app_core.runtime import ExtensionTools, Runtime
-    from extensions.mcp_connector import client as mcp
 
     tmp = Path(tempfile.mkdtemp(prefix="ext-test-"))
     orig_data = paths.DATA
@@ -42,23 +41,39 @@ async def run_checks() -> None:
     ext_tools = ExtensionTools(extensions.manager)
 
     try:
-        # 1. 加载内置参考扩展 scratchpad
+        # 1. 加载合成测试扩展 test_pad，验证总线/授权门/审计链/命令/定时任务/权限隔离
+        host_ext_dir = tmp / "host_exts"
+        host_ext_dir.mkdir(parents=True, exist_ok=True)
+        (host_ext_dir / "test_pad.py").write_text(
+            "def setup(ctx):\n"
+            "    items = []\n"
+            "    def _add(_core, args):\n"
+            "        txt = str(args.get('text') or '')\n"
+            "        items.append({'text': txt, 'pinned': bool(args.get('pinned'))})\n"
+            "        return f'已记下：{txt}'\n"
+            "    def _read(_core, _args):\n"
+            "        return '\\n'.join(i['text'] for i in items) or '空'\n"
+            "    ctx.add_tool('pad_add', '写便签', {'type':'object','properties':{'text':{'type':'string'},'pinned':{'type':'boolean'}}}, _add, read_only=False, public=False)\n"
+            "    ctx.add_tool('pad_read', '读便签', {'type':'object','properties':{}}, _read, read_only=True, public=False)\n"
+            "    ctx.add_tool('pub_ping', '公开探针', {'type':'object','properties':{}}, lambda _c, _a: 'pong', read_only=True, public=True)\n"
+            "    ctx.add_hook('before_prompt', lambda tv: '\\n'.join(i['text'] for i in items if i['pinned']) if tv.get('owner') else '')\n"
+            "    ctx.add_command('pad', '查看便签', lambda _c: '\\n'.join(i['text'] for i in items) or '空', owner_only=True)\n"
+            "    ctx.add_job('prune', 4, 0, lambda: None)\n",
+            encoding="utf-8",
+        )
         cfg = {
             "kernel": {"mode": "minimal"},
-            "extensions": {
-                "enabled": ["scratchpad"],
-                "config": {"scratchpad": {"max_items": 5, "ttl_days": 7}},
-            },
+            "extensions": {"enabled": ["test_pad"]},
             "tools": {"require_approval": True},
         }
-        loaded = extensions.manager.load_all(core=object(), cfg=cfg, ext_dir=CODE / "extensions")
-        check("成功加载 scratchpad 扩展", loaded == ["scratchpad"], loaded)
+        loaded = extensions.manager.load_all(core=object(), cfg=cfg, ext_dir=host_ext_dir)
+        check("成功加载测试扩展 test_pad", loaded == ["test_pad"], loaded)
         check("扩展工具进入 ExtensionTools.all_tools", any(
-            (t.get("function") or {}).get("name") == "scratch_add" for t in ext_tools.all_tools()
+            (t.get("function") or {}).get("name") == "pad_add" for t in ext_tools.all_tools()
         ))
         check("只读/写策略正确识别",
-              "scratch_read" in ext_tools.read_only_names()
-              and "scratch_add" not in ext_tools.read_only_names())
+              "pad_read" in ext_tools.read_only_names()
+              and "pad_add" not in ext_tools.read_only_names())
 
         # 2. 写工具自动走 /approve 授权门，批准后执行并落审计链
         orig_load = cfg_mod.load
@@ -66,14 +81,14 @@ async def run_checks() -> None:
         cfg_mod.load = lambda force=False: cfg
         cfg_mod.load_error = lambda: ""
         try:
-            gated = await ext_tools.execute(object(), "scratch_add", {"text": "买牛奶", "pinned": True})
+            gated = await ext_tools.execute(object(), "pad_add", {"text": "买牛奶", "pinned": True})
             check("扩展写工具被授权门拦截", "/approve " in gated, gated)
             pending = audit.pending_ids()
             check("待授权队列已落盘", len(pending) == 1, pending)
             rid = pending[0]
             decision = audit.decide(rid, True, by="owner")
-            check("主人批准成功", decision is not None and decision["name"] == "scratch_add", decision)
-            done = await ext_tools.execute(object(), "scratch_add", decision["args"],
+            check("主人批准成功", decision is not None and decision["name"] == "pad_add", decision)
+            done = await ext_tools.execute(object(), "pad_add", decision["args"],
                                            approved=True, request_id=rid)
             check("批准后扩展写工具执行成功", "买牛奶" in done, done)
             ok_chain, errs = audit.verify_chain(audit.recent(20, path=audit.AUDIT_LOG))
@@ -82,57 +97,22 @@ async def run_checks() -> None:
             cfg_mod.load = orig_load
             cfg_mod.load_error = orig_err
 
-        # 3. before_prompt 钩子与 /scratch 命令
+        # 3. before_prompt 钩子与 /pad 命令
         _, injected = await extensions.manager.context({"owner": True, "user_text": "hi"})
         check("before_prompt 注入置顶随手记", "买牛奶" in injected, injected)
-        cctx = commands.CommandContext(session="private:1", user_id="1", is_owner=True)
-        cmd_out = await extensions.manager.dispatch_command("/scratch", cctx)
-        check("扩展命令 /scratch 可执行", cmd_out is not None and "买牛奶" in cmd_out, cmd_out)
-        check("扩展定时任务已注册", any(j.name == "ext:scratchpad:prune" for j in extensions.manager.jobs()))
-
-        # 4. 受控写 MCP（fail-closed：默认需授权）
-        mcp_cfg = {
-            "enabled": True,
-            "servers": [{
-                "name": "demo",
-                "command": sys.executable,
-                "args": ["-c", "pass"],
-                "tools": [
-                    {"name": "ping", "read_only": True, "description": "读"},
-                    {"name": "mutate", "read_only": False, "description": "写"},
-                ],
-            }],
-        }
-        mcp.set_config(mcp_cfg)
-        cfg_mod.load = lambda force=False: {"kernel": {"mode": "minimal"}, "tools": {"require_approval": True}, "mcp": mcp_cfg}
-        cfg_mod.load_error = lambda: ""
-        try:
-            specs = mcp.tool_specs(mcp_cfg)
-            names = [n for n, _, _ in specs]
-            check("MCP 同时注册白名单读写工具",
-                  names == ["mcp__demo__ping", "mcp__demo__mutate"], names)
-            check("写 MCP 识别为副作用且默认需授权",
-                  mcp.is_side_effect("mcp__demo__mutate") and mcp.requires_approval("mcp__demo__mutate"))
-            extensions.manager.load_all(
-                core=object(),
-                cfg={"kernel": {"mode": "minimal"}, "extensions": {"enabled": ["mcp_connector"]}},
-                ext_dir=CODE / "extensions",
-            )
-            mcp_gated = await ext_tools.execute(object(), "mcp__demo__mutate", {"k": "v"})
-            check("写 MCP 未授权时被 /approve 拦截", "/approve " in mcp_gated, mcp_gated)
-        finally:
-            cfg_mod.load = orig_load
-            cfg_mod.load_error = orig_err
-            mcp.set_config(None)
+        cctx = command_types.CommandContext(session="private:1", user_id="1", is_owner=True)
+        cmd_out = await extensions.manager.dispatch_command("/pad", cctx)
+        check("扩展命令 /pad 可执行", cmd_out is not None and "买牛奶" in cmd_out, cmd_out)
+        check("扩展定时任务已注册", any(j.name == "ext:test_pad:prune" for j in extensions.manager.jobs()))
 
         # 5. 纯微内核工具集合 + 外置扩展（含 md_memory 与 core_memory）
         loaded_real = extensions.manager.load_all(
             core=object(),
-            cfg={"extensions": {"enabled": ["scratchpad", "web_ext", "ops_cmd", "md_memory", "core_memory"]}},
+            cfg={"extensions": {"enabled": ["web_ext", "ops_cmd", "md_memory", "core_memory", "recall_ext"]}},
             ext_dir=CODE / "extensions",
         )
-        check("加载外置扩展（含 md_memory / core_memory）",
-              loaded_real == ["scratchpad", "web_ext", "ops_cmd", "md_memory", "core_memory"],
+        check("加载外置扩展（含 md_memory / core_memory / recall_ext）",
+              loaded_real == ["web_ext", "ops_cmd", "md_memory", "core_memory", "recall_ext"],
               loaded_real)
         min_names = {(t.get("function") or {}).get("name") for t in ext_tools.all_tools()}
         check("无旧内置业务工具污染（memory_search/memory_read/note_write/meme_send/kb_search）",
@@ -141,52 +121,45 @@ async def run_checks() -> None:
               and "kb_search" not in min_names,
               sorted(min_names))
         check("保留已启用扩展工具",
-              {"scratch_add", "web_search", "md_mem_search", "md_mem_save", "core_mem_update"} <= min_names,
+              {"web_search", "md_mem_search", "md_mem_save", "core_mem_update", "recall"} <= min_names,
               sorted(min_names))
         check("外置扩展命令与定时任务就位",
               extensions.manager.get_command("ping") is not None
               and extensions.manager.get_command("help") is not None
               and extensions.manager.get_command("mdmem") is not None
               and extensions.manager.get_command("coremem") is not None
-              and any(j.name == "ext:scratchpad:prune" for j in extensions.manager.jobs())
               and any(j.name == "ext:md_memory:reindex" for j in extensions.manager.jobs()))
 
-        # 验证 A2/A3：统一服从全局 tools.require_approval 与 tools.approval_exempt；MCP 写工具仍强制审批
+        # 验证 A2/A3：统一服从全局 tools.require_approval 与 tools.approval_exempt
         forget_policy.invalidate_cache()
         strict_cfg = {
             "admin": {"user_id": "1"},
             "llm": {"model": "fake", "api": "https://example.invalid/v1/chat/completions"},
             "kernel": {"mode": "minimal"},
-            "extensions": {"enabled": ["core_memory", "md_memory", "web_ext", "media", "draw_ext", "mcp_connector"]},
-            "tools": {"require_approval": True, "approval_exempt": ["mcp__demo__mutate"]},
-            "mcp": mcp_cfg,
+            "extensions": {"enabled": ["core_memory", "md_memory", "web_ext", "media", "draw_ext"]},
+            "tools": {"require_approval": True, "approval_exempt": []},
         }
-        mcp.set_config(mcp_cfg)
         cfg_mod.load = lambda force=False: strict_cfg
         cfg_mod.load_error = lambda: ""
         audit.AUDIT_LOG.unlink(missing_ok=True)
         audit.PENDING_FILE.unlink(missing_ok=True)
         audit.EXECUTING_FILE.unlink(missing_ok=True)
         extensions.manager.load_all(core=object(), cfg=strict_cfg, ext_dir=CODE / "extensions")
-        try:
-            for tname, targs in (
-                ("core_mem_update", {"block": "focus", "content": "测试审批"}),
-                ("md_mem_save", {"title": "测试审批", "content": "内容"}),
-                ("web_open", {"url": "https://example.com"}),
-                ("voice_send", {"text": "你好"}),
-                ("draw_image", {"prompt": "一只猫"}),
-                ("mcp__demo__mutate", {"x": 1}),
-            ):
-                blocked = await ext_tools.execute(object(), tname, targs)
-                check(f"全局审批开启且未豁免时 {tname} 被 /approve 拦截", "/approve " in blocked, blocked)
-        finally:
-            mcp.set_config(None)
+        for tname, targs in (
+            ("core_mem_update", {"block": "focus", "content": "测试审批"}),
+            ("md_mem_save", {"title": "测试审批", "content": "内容"}),
+            ("web_open", {"url": "https://example.com"}),
+            ("voice_send", {"text": "你好"}),
+            ("draw_image", {"prompt": "一只猫"}),
+        ):
+            blocked = await ext_tools.execute(object(), tname, targs)
+            check(f"全局审批开启且未豁免时 {tname} 被 /approve 拦截", "/approve " in blocked, blocked)
 
         approval_cfg = {
             "admin": {"user_id": "1"},
             "llm": {"model": "fake", "api": "https://example.invalid/v1/chat/completions"},
             "kernel": {"mode": "minimal"},
-            "extensions": {"enabled": ["scratchpad", "meme_ext", "md_memory", "core_memory"]},
+            "extensions": {"enabled": ["md_memory", "core_memory"]},
             "tools": {"require_approval": True, "approval_exempt": ["core_mem_update", "md_mem_save"]},
         }
         cfg_mod.load = lambda force=False: approval_cfg
@@ -287,9 +260,14 @@ async def run_checks() -> None:
                   "秘密词" not in md_muted and "秘密备忘" not in (md_listed or ""),
                   f"search={md_muted} list={md_listed}")
 
-            # 5) scratch_add 在全局审批开启下仍被拦截
-            sc_gated = await ext_tools.execute(object(), "scratch_add", {"text": "仍需审批"})
-            check("普通扩展写工具 scratch_add 仍受全局 /approve 拦截", "/approve " in sc_gated, sc_gated)
+            # 5) 普通扩展写工具 web_open 在全局审批开启下仍被拦截
+            extensions.manager.load_all(
+                core=object(),
+                cfg={"kernel": {"mode": "minimal"}, "extensions": {"enabled": ["test_pad"]}, "tools": {"require_approval": True}},
+                ext_dir=host_ext_dir,
+            )
+            sc_gated = await ext_tools.execute(object(), "pad_add", {"text": "仍需审批"})
+            check("普通扩展写工具 pad_add 仍受全局 /approve 拦截", "/approve " in sc_gated, sc_gated)
 
             # 6) 外置扩展同名工具直接由 Runtime.tools 调度
             diary_stub_dir = tmp / "override_exts"
@@ -308,32 +286,14 @@ async def run_checks() -> None:
             routed = await ext_tools.execute(object(), "diary_read", {})
             check("Runtime.tools 直接调度外置扩展工具", routed == "FROM_EXT_OVERRIDE", routed)
 
-            # 7) meme_ext 统计正确读取嵌套 hits
-            from extensions.meme_ext import meme as meme_mod
-            extensions.manager.load_all(
-                core=object(),
-                cfg={"kernel": {"mode": "minimal"}, "extensions": {"enabled": ["meme_ext"]}},
-                ext_dir=CODE / "extensions",
-            )
-            with _patch.object(meme_mod, "stats", return_value={
-                "total": 12, "hits": {"semantic": 7, "category": 3, "none": 2},
-            }):
-                mstats = await extensions.manager.dispatch_text(
-                    "/meme_ext_stats", session="private:1", user_id="1", is_owner=True)
-            check("meme_ext 统计正确读取 hits 子字典",
-                  mstats is not None and "语义命中 7" in mstats and "分类回退 3" in mstats and "未命中 2" in mstats,
-                  mstats)
-
             # 8) Runtime 非主人会话隔离 + 写工具不被标为只读
             iso_cfg = {
                 "admin": {"user_id": "1"},
                 "llm": {"model": "fake", "api": "https://example.invalid/v1/chat/completions"},
                 "kernel": {"mode": "minimal"},
-                "extensions": {"enabled": ["scratchpad", "meme_ext", "md_memory", "core_memory", "mcp_connector"]},
+                "extensions": {"enabled": ["test_pad"]},
                 "tools": {"require_approval": True},
-                "mcp": mcp_cfg,
             }
-            mcp.set_config(mcp_cfg)
             cfg_mod.load = lambda force=False: iso_cfg
             captured_banned: list[set[str]] = []
 
@@ -342,22 +302,21 @@ async def run_checks() -> None:
                 return "ok"
 
             rt_iso = Runtime(iso_cfg, gateway=fake_gw)
+            rt_iso.extensions.load_all(core=rt_iso, cfg=iso_cfg, ext_dir=host_ext_dir)
             await rt_iso.init_db()
             with _patch.object(tl_mod, "run", side_effect=_capture_run):
                 await rt_iso.reply("private:999", "hi")
             non_owner_banned = captured_banned[0]
             ro_names = rt_iso.tools.read_only_names()
-            check("非主人会话拦截私有扩展与全部 MCP 工具",
-                  {"md_mem_search", "md_mem_read", "md_mem_save", "core_mem_update",
-                   "scratch_read", "scratch_add", "mcp__demo__ping", "mcp__demo__mutate"} <= non_owner_banned,
+            check("非主人会话拦截私有扩展工具",
+                  {"pad_read", "pad_add"} <= non_owner_banned,
                   sorted(non_owner_banned))
-            check("非主人会话放行 public=True 的扩展工具 meme_send",
-                  "meme_send" not in non_owner_banned, sorted(non_owner_banned))
+            check("非主人会话放行 public=True 的扩展工具 pub_ping",
+                  "pub_ping" not in non_owner_banned, sorted(non_owner_banned))
             check("写工具不被标为只读",
-                  not ({"scratch_add", "md_mem_save", "core_mem_update", "mcp__demo__mutate"} & ro_names),
+                  "pad_add" not in ro_names,
                   sorted(ro_names))
             await rt_iso.shutdown()
-            mcp.set_config(None)
 
             # 9) Runtime.reply 的 after_turn 收到真实回复文本
             seen_after: list[dict] = []
@@ -390,7 +349,6 @@ async def run_checks() -> None:
             cfg_mod.load = orig_load
             cfg_mod.load_error = orig_err
             forget_policy.invalidate_cache()
-            mcp.set_config(None)
 
         # 6. 故障隔离与零残留卸载
         bad_dir = tmp / "exts"
@@ -449,89 +407,7 @@ async def run_checks() -> None:
             hits_after_del = await history_fts.search_async(db, "private:1", "东京", limit=5)
             check("L0 DELETE 触发器自动同步清除 FTS5 记录", hits_after_del == [], hits_after_del)
 
-        # 8. 旧记忆幂等迁移脚本（profile.json + livingmemory.db + chat.db -> core_memory / md_memory / L0 FTS5）
-        import importlib.util
         import json
-
-        mig_spec = importlib.util.spec_from_file_location("_test_mig_v2", HERE / "migrate-memory-v2.py")
-        mig_mod = importlib.util.module_from_spec(mig_spec)
-        mig_spec.loader.exec_module(mig_mod)
-
-        mig_data = tmp / "mig_data"
-        mig_qdata = tmp / "mig_qdata"
-        (mig_qdata / "workspace" / "learn").mkdir(parents=True, exist_ok=True)
-        mig_data.mkdir(parents=True, exist_ok=True)
-        (mig_qdata / "workspace" / "learn" / "profile.json").write_text(
-            json.dumps({
-                "fields": {
-                    "明确讨厌": "讨厌啰嗦的废话开场白",
-                    "审美与偏好": "喜欢极简黑白灰界面",
-                    "当前项目": "companion-bot 微内核改造" + "长" * 60,
-                    "职业与求职": "正在探索 AI Agent 与个人软件工程方向" + "忙" * 60,
-                }
-            }, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        with sqlite3.connect(mig_qdata / "livingmemory.db") as mcon:
-            mcon.execute(
-                "CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                "doc_id TEXT UNIQUE, text TEXT, metadata TEXT, created_at REAL, updated_at REAL)"
-            )
-            mcon.execute(
-                "INSERT INTO documents(doc_id, text, metadata, created_at, updated_at) VALUES (?,?,?,?,?)",
-                ("doc-active-1", "偏好手冲耶加雪菲，不加糖不加奶",
-                 json.dumps({
-                     "status": "active", "importance": 0.9, "category": "preference",
-                     "type": "insight", "source_msg_ids": [12, 15],
-                 }, ensure_ascii=False),
-                 1700000000.0, 1700000000.0),
-            )
-            mcon.execute(
-                "INSERT INTO documents(doc_id, text, metadata, created_at, updated_at) VALUES (?,?,?,?,?)",
-                ("doc-deleted-2", "已删除的旧测试记忆",
-                 json.dumps({"status": "deleted", "importance": 0.9}, ensure_ascii=False),
-                 1700000000.0, 1700000000.0),
-            )
-            mcon.commit()
-        with sqlite3.connect(mig_data / "chat.db") as ccon:
-            ccon.execute(
-                "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                "session TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts REAL NOT NULL)"
-            )
-            ccon.execute(
-                "INSERT INTO messages(session, role, content, ts) VALUES (?,?,?,?)",
-                ("private:1", "user", "旧库里的咖啡偏好原话", 1700000000.0),
-            )
-            ccon.commit()
-
-        dry = mig_mod.run_migration(data_dir=mig_data, qdata_dir=mig_qdata, apply=False)
-        check("迁移脚本 dry-run 不写入文件",
-              dry["profile"]["blocks_found"] == 3 and dry["livingmemory"]["docs_found"] == 1
-              and not (mig_data / "extensions").exists(), dry)
-
-        applied = mig_mod.run_migration(
-            data_dir=mig_data, qdata_dir=mig_qdata, apply=True, max_block_chars=100,
-        )
-        check("迁移脚本 apply 成功迁移画像、活跃记忆与 L0 FTS5，并告警超长块",
-              applied["profile"]["blocks_written"] == 3
-              and applied["profile"]["blocks_truncated"] == 1
-              and applied["livingmemory"]["docs_written"] == 1
-              and applied["livingmemory"]["indexed"] == 1
-              and applied["l0_fts"] == 1, applied)
-        mig_note = (mig_data / "extensions" / "md_memory" / "notes" / "legacy-doc-active-1.md").read_text(encoding="utf-8")
-        check("迁移脚本保留 memory_type 与 source_msg_ids",
-              "memory_type: insight" in mig_note and "source_msg_ids:" in mig_note and "- 12" in mig_note and "- 15" in mig_note,
-              mig_note)
-        check("core_memory 三块内容正确分流",
-              "废话开场白" in (mig_data / "extensions" / "core_memory" / "style.md").read_text(encoding="utf-8")
-              and "微内核改造" in (mig_data / "extensions" / "core_memory" / "focus.md").read_text(encoding="utf-8")
-              and "黑白灰" in (mig_data / "extensions" / "core_memory" / "user.md").read_text(encoding="utf-8"))
-
-        rerun = mig_mod.run_migration(data_dir=mig_data, qdata_dir=mig_qdata, apply=True)
-        check("迁移脚本重复执行保持幂等（跳过已有条目）",
-              rerun["profile"]["blocks_written"] == 0 and rerun["profile"]["blocks_skipped"] == 3
-              and rerun["livingmemory"]["docs_written"] == 0 and rerun["livingmemory"]["docs_skipped"] == 1,
-              rerun)
 
         # 9) draw_ext：百炼端点自动推导、owner-only、per-tool timeout=65s、图片落盘与淘汰、PER_TURN_CAP=1
         import httpx as _httpx
@@ -636,13 +512,10 @@ async def run_checks() -> None:
         finally:
             await rt_draw.shutdown()
 
-        # 12. heartbeat_ext：零工具污染、三源采集过滤与去重、护栏、dry_run/live 投递与 /heartbeat 命令
+        # 12. heartbeat_ext：零工具污染、护栏、dry_run/live 投递、RSS 解析与 /heartbeat 命令
         import datetime as _dt
-        import email.message as _emsg
-        import httpx as _httpx
-        from app_core import proactive_channels as _pc, web as _web_mod
+        from app_core import proactive_channels as _pc
         from app_core.delivery import Receipt as _Receipt
-        from app_core.kernel import keys as _keys_mod
 
         hb_dir = tmp / "hb-test"
         hb_dir.mkdir(parents=True, exist_ok=True)
@@ -662,10 +535,7 @@ async def run_checks() -> None:
                         "max_daily": 2,
                         "chat_cooldown_minutes": 20,
                         "unanswered_cooldown_hours": 12,
-                        "sources": ["email", "github", "ai_radar"],
-                        "sources_config": {
-                            "ai_radar": {"slots": ["12:30", "19:30"], "slot_window_minutes": 90},
-                        },
+                        "sources": ["countdown", "feed_watch"],
                     }
                 },
             },
@@ -673,7 +543,7 @@ async def run_checks() -> None:
         sent_hb: list[tuple[str, str]] = []
         recorded_hb: list[tuple[str, str, str]] = []
         judge_calls: list[list[dict]] = []
-        judge_reply_box = {"text": "刚看到个值得留意的事：OpenAI 发了新版本。"}
+        judge_reply_box = {"text": "刚看到个值得留意的事：订阅博客发了新文章。"}
         history_rows: list[dict] = []
 
         class _FakeHbCore:
@@ -715,228 +585,24 @@ async def run_checks() -> None:
 
         import sys as _sys
         hb_mod = _sys.modules["companion_ext_heartbeat_ext"]
-        hb_email_mod = _sys.modules["companion_ext_heartbeat_ext.sources.email_imap"]
-        hb_gh_mod = _sys.modules["companion_ext_heartbeat_ext.sources.github_source"]
-        hb_ai_mod = _sys.modules["companion_ext_heartbeat_ext.sources.ai_radar"]
+        hb_fw_mod = _sys.modules["companion_ext_heartbeat_ext.sources.feed_watch"]
         hb_engine_mod = _sys.modules["companion_ext_heartbeat_ext.engine"]
 
         # 验证 startup 钩子在异步主循环中正常工作，shutdown 可干净回收后台任务
         await extensions.manager.emit("startup", {})
         await extensions.manager.emit("shutdown", {})
 
-        # 邮件过滤与脱敏 + IMAP BODY.PEEK[] 只读检查
-        assert hb_email_mod.filter_and_sanitize_email("您的验证码是 123456", "a@b.com", "code 123456") is None
-        assert hb_email_mod.filter_and_sanitize_email("限时特惠大促领券", "shop@b.com", "快来买") is None
-        assert hb_email_mod.filter_and_sanitize_email("重要通知", "noreply@b.com", "您的登录验证码为 889900，请勿泄露") is None
-        fake_key = "sk" + "-" + "1234567890abcdef1234"
-        fake_card = "62220212" + "34567890123"
-        kept_mail = hb_email_mod.filter_and_sanitize_email(
-            "面试邀请", "hr@example.com", f"请于明日沟通，密钥 {fake_key} 卡号 {fake_card}"
-        )
-        check("heartbeat_ext 邮件过滤验证码/广告并脱敏密钥与卡号",
-              kept_mail is not None
-              and fake_key not in kept_mail["snippet"]
-              and fake_card not in kept_mail["snippet"]
-              and "[已脱敏密钥]" in kept_mail["snippet"]
-              and "[已脱敏卡号/长号]" in kept_mail["snippet"],
-              kept_mail)
-
-        imap_calls: list[tuple] = []
-
-        class _FakeImap:
-            def __init__(self, host, port, timeout=12):
-                imap_calls.append(("init", host, port))
-
-            def login(self, _u, _p):
-                return "OK", [b""]
-
-            def select(self, mbox, readonly=False):
-                imap_calls.append(("select", mbox, readonly))
-                return "OK", [b"1"]
-
-            def response(self, code):
-                return code, [b"42"]
-
-            def uid(self, cmd, *args):
-                imap_calls.append(("uid", cmd, args))
-                if cmd == "SEARCH":
-                    return "OK", [b"10 11"]
-                raw = _emsg.EmailMessage()
-                raw["Subject"] = "验证码 111111" if args[0] == b"10" else "合作确认"
-                raw["From"] = "alice@example.com"
-                raw["Date"] = "Tue, 22 Dec 2026 12:00:00 +0800"
-                raw.set_content("明天下午三点见")
-                return "OK", [(b"11 (BODY[] {10})", raw.as_bytes())]
-
-            def logout(self):
-                return "BYE", [b""]
-
-        with _patch.object(hb_email_mod.imaplib, "IMAP4_SSL", _FakeImap), \
-             _patch.object(_keys_mod, "get", side_effect=lambda k, d="": "fake-imap-code" if k == "qqmail_imap" else "fake-gh-tok"):
-            esrc = hb_email_mod.EmailSource({"key_ref": "qqmail_imap", "lookback_hours": 12}, hb_cfg)
-            esigs, eerrs = await esrc.collect({}, now=_dt.datetime(2026, 12, 22, 13, 0, tzinfo=_dt.timezone(_dt.timedelta(hours=8))))
-        check("heartbeat_ext IMAP 使用 readonly 与 BODY.PEEK[] 并生成稳定 UID",
-              not eerrs and len(esigs) == 1 and esigs[0].id == "email:42:11"
-              and ("select", "INBOX", True) in imap_calls
-              and all("BODY.PEEK[]" in str(c[2]) for c in imap_calls if c[0] == "uid" and c[1] == "FETCH"),
-              f"sigs={esigs} calls={imap_calls}")
-
-        # GitHub 信号源（通知 + Star Release + 404 忽略）
-        class _FakeGhResp:
-            def __init__(self, status_code: int, payload):
-                self.status_code = status_code
-                self._payload = payload
-                self.request = _httpx.Request("GET", "https://api.github.com/fake")
-
-            def raise_for_status(self):
-                if self.status_code >= 400:
-                    raise _httpx.HTTPStatusError("err", request=self.request, response=self)
-
-            def json(self):
-                return self._payload
-
-        class _FakeGhClient:
-            def __init__(self, timeout=8.0):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_a):
-                return False
-
-            async def get(self, url, headers=None):
-                if "/notifications" in url:
-                    return _FakeGhResp(200, [{
-                        "id": "99",
-                        "unread": True,
-                        "reason": "mention",
-                        "updated_at": "2026-12-22T04:00:00Z",
-                        "subject": {"type": "Issue", "title": "Need review"},
-                        "repository": {"full_name": "acme/demo", "html_url": "https://github.com/acme/demo"},
-                    }])
-                if "/user/starred" in url:
-                    return _FakeGhResp(200, [{"full_name": "org/has-rel"}, {"full_name": "org/no-rel"}])
-                if "/org/has-rel/releases/latest" in url:
-                    return _FakeGhResp(200, {
-                        "tag_name": "v2.0.0",
-                        "name": "Major v2",
-                        "published_at": "2026-12-22T03:00:00Z",
-                        "html_url": "https://github.com/org/has-rel/releases/tag/v2.0.0",
-                        "body": "新特性",
-                    })
-                return _FakeGhResp(404, {})
-
-        with _patch.object(hb_gh_mod.httpx, "AsyncClient", _FakeGhClient), \
-             _patch.object(_keys_mod, "get", return_value="fake-gh-tok"):
-            gsrc = hb_gh_mod.GitHubSource({"release_hours": 48}, hb_cfg)
-            gsigs, gerrs = await gsrc.collect({}, now=_dt.datetime(2026, 12, 22, 13, 0, tzinfo=_dt.timezone(_dt.timedelta(hours=8))))
-        check("heartbeat_ext GitHub 采集通知与新 Release 并忽略 404",
-              not gerrs and {s.id for s in gsigs} == {
-                  "github:notif:99:2026-12-22T04:00:00Z",
-                  "github:release:org/has-rel:v2.0.0",
-              },
-              f"errs={gerrs} sigs={gsigs}")
-
-        # AI Radar 窗口门控 + RSS 解析
-        search_calls: list[str] = []
-
-        async def _fake_web_search(q: str, count: int = 5):
-            search_calls.append(q)
-            return "搜索结果：\n1. 某大模型发布新版（2026-12-22）"
-
-        with _patch.object(_web_mod, "search", _fake_web_search):
-            asrc = hb_ai_mod.AiRadarSource(
-                {
-                    "slots": ["12:30", "19:30"],
-                    "slot_window_minutes": 90,
-                    "openrouter_enabled": False,
-                    "hn_enabled": False,
-                    "builtin_feeds": False,
-                },
-                hb_cfg,
-            )
-            st_ai: dict = {"ai_radar_slots_done": [], "_pending_ai_slots": []}
-            outside_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 10, 0))
-            check("heartbeat_ext ai_radar 窗口外不调用 web.search",
-                  not outside_sigs and not search_calls, str(search_calls))
-            in_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 12, 45))
-            st_ai["ai_radar_slots_done"] = list(st_ai["_pending_ai_slots"])
-            st_ai["_pending_ai_slots"] = []
-            calls_after_first = len(search_calls)
-            again_sigs, _ = await asrc.collect(st_ai, now=_dt.datetime(2026, 12, 22, 13, 15))
-            check("heartbeat_ext ai_radar 窗口内触发一次且同窗口不重复搜索",
-                  len(in_sigs) == 2 and calls_after_first == 2 and not again_sigs and len(search_calls) == 2,
-                  f"in={len(in_sigs)} calls={len(search_calls)} again={len(again_sigs)}")
-
-        # OpenRouter 新品与免费模型过滤 + HN 高赞过滤 + RSS 时效过滤 + _pick_balanced 轮询
-        import json as _json
-        _now_utc = _dt.datetime(2026, 12, 22, 12, 0, tzinfo=_dt.timezone.utc)
-        _ts_recent = int((_now_utc - _dt.timedelta(hours=10)).timestamp())
-        _ts_free_recent = int((_now_utc - _dt.timedelta(hours=50)).timestamp())
-        _ts_old = int((_now_utc - _dt.timedelta(hours=120)).timestamp())
-
-        async def _fake_ai_fetch(url: str):
-            if "openrouter.ai" in url:
-                return _json.dumps({"data": [
-                    {"id": "vendor/demo:free", "name": "Demo Free", "created": _ts_free_recent, "context_length": 128000, "pricing": {"prompt": "0", "completion": "0"}},
-                    {"id": "openai/gpt-next", "name": "GPT Next", "created": _ts_recent, "context_length": 200000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
-                    {"id": "small/paid-new", "name": "Small Paid", "created": _ts_recent, "context_length": 32000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
-                    {"id": "openai/old-model", "name": "Old Model", "created": _ts_old, "context_length": 64000, "pricing": {"prompt": "0.00001", "completion": "0.00002"}},
-                ]}), url, 200
-            if "hn.algolia.com" in url and "search_by_date" in url:
-                _ts_2h = int((_now_utc - _dt.timedelta(hours=2)).timestamp())
-                return _json.dumps({"hits": [
-                    {"objectID": "d1", "title": "Free $100 OpenAI API credits promo", "points": 18, "num_comments": 5, "created_at_i": _ts_2h, "url": "https://example.com/deal"},
-                    {"objectID": "d2", "title": "AI random discussion", "points": 20, "num_comments": 3, "created_at_i": _ts_2h},
-                    {"objectID": "d3", "title": "Free pizza promo", "points": 50, "num_comments": 9, "created_at_i": _ts_2h},
-                ]}), url, 200
-            if "hn.algolia.com" in url:
-                return _json.dumps({"hits": [
-                    {"objectID": "h1", "title": "Claude new release", "points": 300, "num_comments": 99, "created_at_i": _ts_recent, "url": "https://example.com/c"},
-                    {"objectID": "h2", "title": "AI tiny post", "points": 40, "num_comments": 2, "created_at_i": _ts_recent},
-                    {"objectID": "h3", "title": "Baking sourdough bread", "points": 500, "num_comments": 80, "created_at_i": _ts_recent},
-                    {"objectID": "h4", "title": "OpenAI old post", "points": 400, "num_comments": 50, "created_at_i": _ts_old},
-                ]}), url, 200
-            if "example.com/feed" in url:
-                return (
-                    "<rss><channel>"
-                    "<item><title>Fresh Drop</title><link>https://example.com/fresh</link>"
-                    "<pubDate>Tue, 22 Dec 2026 06:00:00 GMT</pubDate><description>new</description></item>"
-                    "<item><title>Stale Drop</title><link>https://example.com/stale</link>"
-                    "<pubDate>Mon, 14 Dec 2026 06:00:00 GMT</pubDate><description>old</description></item>"
-                    "</channel></rss>"
-                ), url, 200
-            return "", url, 404
-
-        with _patch.object(_web_mod, "fetch", _fake_ai_fetch):
-            or_sigs, or_errs = await hb_ai_mod._collect_openrouter(_now_utc, max_age_hours=48, free_age_hours=72)
-            hn_sigs, hn_errs = await hb_ai_mod._collect_hn(_now_utc, max_age_hours=48, min_points=150)
-            fd_sigs, fd_errs = await hb_ai_mod._collect_feeds([("Test", "https://example.com/feed")], _now_utc, max_age_hours=48)
-        check("heartbeat_ext OpenRouter 捕获新一线模型与免费模型并跳过旧/杂牌付费模型",
-              not or_errs and {s.id for s in or_sigs} == {"ai_radar:or_free:vendor/demo:free", "ai_radar:or_new:openai/gpt-next"},
-              f"errs={or_errs} sigs={or_sigs}")
-        check("heartbeat_ext HN 双通道捕获低赞鲜羊毛与高赞热帖",
-              not hn_errs
-              and [s.id for s in hn_sigs] == ["ai_radar:hn:d1", "ai_radar:hn:h1"]
-              and "鲜羊毛" in hn_sigs[0].title
-              and hn_sigs[0].urgency == "high",
-              f"errs={hn_errs} sigs={hn_sigs}")
-        check("heartbeat_ext RSS 过滤超期旧文",
-              not fd_errs and len(fd_sigs) == 1 and "Fresh Drop" in fd_sigs[0].title,
-              f"errs={fd_errs} sigs={fd_sigs}")
-
         bal_in = (
-            [hb_mod.base.Signal(id=f"a{i}", source="ai_radar", title=f"a{i}", summary="") for i in range(12)]
-            + [hb_mod.base.Signal(id="e1", source="email", title="e1", summary="")]
-            + [hb_mod.base.Signal(id="g1", source="github", title="g1", summary="")]
+            [hb_mod.base.Signal(id=f"f{i}", source="feed_watch", title=f"f{i}", summary="") for i in range(12)]
+            + [hb_mod.base.Signal(id="c1", source="countdown", title="c1", summary="")]
+            + [hb_mod.base.Signal(id="o1", source="other", title="o1", summary="")]
         )
         bal_out = hb_engine_mod._pick_balanced(bal_in, 6)
-        check("heartbeat_ext _pick_balanced 避免单一高频源挤占邮件与 GitHub",
-              {"e1", "g1"} <= {s.id for s in bal_out} and len(bal_out) == 6,
+        check("heartbeat_ext _pick_balanced 避免单一高频源挤占其他信号源",
+              {"c1", "o1"} <= {s.id for s in bal_out} and len(bal_out) == 6,
               [s.id for s in bal_out])
 
-        parsed_rss = hb_ai_mod.parse_feed_xml(
+        parsed_rss = hb_fw_mod.parse_feed_xml(
             "<rss><channel><item><title>AI News</title><link>https://example.com/1</link>"
             "<description>&lt;b&gt;Release&lt;/b&gt;</description></item></channel></rss>"
         )
@@ -945,11 +611,11 @@ async def run_checks() -> None:
               parsed_rss)
 
         # HeartbeatEngine 护栏：免打扰 / 无信号 / dry_run / SILENT / live 投递 / 去重 / 每日上限
-        fake_sig = hb_mod.base.Signal(id="email:1:1", source="email", title="重要邮件", summary="请查收", ts="12-22 12:00")
+        fake_sig = hb_mod.base.Signal(id="countdown:1:1", source="countdown", title="重要提醒", summary="请查收", ts="12-22 12:00")
         sig_box = {"items": [fake_sig]}
 
         class _FakeSrc:
-            name = "email"
+            name = "countdown"
 
             async def collect(self, _st, *, now, force=False):
                 return list(sig_box["items"]), []
@@ -989,14 +655,14 @@ async def run_checks() -> None:
                 eng.ext_cfg["dry_run"] = False
                 eng.ext_cfg["max_daily"] = 1
                 judge_reply_box["text"] = "SILENT"
-                sig_box["items"] = [hb_mod.base.Signal(id="email:1:2", source="email", title="水文", summary="无")]
+                sig_box["items"] = [hb_mod.base.Signal(id="countdown:1:2", source="countdown", title="水文", summary="无")]
                 r_silent = await eng.tick(now=_dt.datetime(2026, 12, 22, 15, 30))
                 check("heartbeat_ext SILENT 不发送飞书",
                       r_silent["decision"] == "SILENT" and not sent_hb and not recorded_hb, r_silent)
 
                 # live 正常发送 + 回写历史 + 撞每日上限
-                judge_reply_box["text"] = "刚看到一条重要邮件，顺手喊你看一下。"
-                sig_box["items"] = [hb_mod.base.Signal(id="email:1:3", source="email", title="面试通知", summary="明日")]
+                judge_reply_box["text"] = "快到期啦，顺手喊你看一下。"
+                sig_box["items"] = [hb_mod.base.Signal(id="countdown:1:3", source="countdown", title="套餐到期", summary="明日")]
                 r_live = await eng.tick(now=_dt.datetime(2026, 12, 22, 16, 0))
                 r_cap = await eng.tick(now=_dt.datetime(2026, 12, 22, 17, 0))
                 check("heartbeat_ext live 推送飞书、写回历史并受每日上限约束",
@@ -1028,25 +694,11 @@ async def run_checks() -> None:
             _pc.unregister("feishu")
             cfg_mod.load = orig_load_hb
 
-        # 13. _strip_leading_timestamp 剥离 [现在] / [现在 HH:MM]；history_min_id 软窗口不删原话；heartbeat_ext email_tool 开关
+        # 13. _strip_leading_timestamp 剥离 [现在] / [现在 HH:MM]；history_min_id 软窗口不删原话
         check("_strip_leading_timestamp 剥离 [现在] 与 [现在 HH:MM] 前缀",
               rt_mod._strip_leading_timestamp("[现在 23:48] 你好") == "你好"
               and rt_mod._strip_leading_timestamp("[现在] 你好") == "你好"
               and rt_mod._strip_leading_timestamp("[2026-12-24 00:01] [现在] 嗯") == "嗯")
-
-        cfg_hb_tool = {
-            "admin": {"user_id": "10001"},
-            "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
-            "extensions": {
-                "enabled": ["heartbeat_ext"],
-                "config": {"heartbeat_ext": {"dry_run": True, "email_tool": True}},
-            },
-        }
-        extensions.manager.load_all(core=object(), cfg=cfg_hb_tool)
-        et_tool = extensions.manager.get_tool("email_recent")
-        check("heartbeat_ext 开启 email_tool 后注册只读 owner-only email_recent",
-              et_tool is not None and et_tool.policy.read_only and not et_tool.policy.public,
-              str(et_tool))
 
         rt_floor_cfg = {
             "admin": {"user_id": "10001"},
@@ -1076,7 +728,7 @@ async def run_checks() -> None:
             "admin": {"user_id": "10001"},
             "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "mock"},
             "context": {"history_max_chars": 40000, "history_low_water_chars": 22000},
-            "extensions": {"enabled": ["history_search", "heartbeat_ext"]},
+            "extensions": {"enabled": ["recall_ext", "heartbeat_ext"]},
         }
         async def _p1_complete(messages, tools=None, **kw):
             return {"content": "收到"}
@@ -1099,61 +751,20 @@ async def run_checks() -> None:
             insp = rt_p1.format_inspect(p1_sess)
             check("/inspect 暴露遗忘过滤条数", "遗忘过滤：1 条" in insp, insp)
 
-            hs_tool = rt_p1.extensions.get_tool("history_search")
-            hs_desc = (hs_tool.spec.get("function") or {}).get("description", "") if hs_tool else ""
-            import datetime as _dt
+            rc_tool = rt_p1.extensions.get_tool("recall")
+            rc_desc = (rc_tool.spec.get("function") or {}).get("description", "") if rc_tool else ""
             import logging as _logging
             from extensions.heartbeat_ext.engine import HeartbeatEngine
             hb_eng = HeartbeatEngine(rt_p1, {}, tmp / "hb_p1", _logging.getLogger("test.hb"))
             hb_msgs = hb_eng._build_judge_messages(p1_sess, _dt.datetime.now(), [], set(), [])
-            check("history_search 与 heartbeat_ext 模型提示词不含“主人”",
-                  bool(hs_desc) and "主人" not in hs_desc and "主人" not in hb_msgs[0]["content"],
-                  f"hs={hs_desc!r} hb={hb_msgs[0]['content']!r}")
+            check("recall 与 heartbeat_ext 模型提示词不含“主人”",
+                  bool(rc_desc) and "主人" not in rc_desc and "主人" not in hb_msgs[0]["content"],
+                  f"rc={rc_desc!r} hb={hb_msgs[0]['content']!r}")
         finally:
             await rt_p1.shutdown()
 
-        # 15. 阶段 2 & 3 回归：migrate-kb-notes 幂等迁移、web_ext 去 weather_check、/digest 人审轻沉淀
-        kb_mig_spec = importlib.util.spec_from_file_location("_test_mig_kb", HERE / "migrate-kb-notes.py")
-        kb_mig_mod = importlib.util.module_from_spec(kb_mig_spec)
-        kb_mig_spec.loader.exec_module(kb_mig_mod)
-
-        km_data = tmp / "km_data"
-        km_qdata = tmp / "km_qdata"
-        km_src = km_qdata / "workspace" / "learn" / "notes"
-        km_src.mkdir(parents=True, exist_ok=True)
-        km_data.mkdir(parents=True, exist_ok=True)
-        (km_src / "上线检查.md").write_text(
-            "---\ntitle: 上线检查\ntag: ops\nupdated_at: '2026-12-20 10:00:00'\n---\n\n先备份再切流量。\n",
-            encoding="utf-8",
-        )
-        (km_src / "deploy-guide.md").write_text("灰度发布时先观察错误率。\n", encoding="utf-8")
-        (km_src / "敏感草稿.md").write_text("这里包含禁提旧暗号应该跳过。\n", encoding="utf-8")
-        _orig_km_data = paths.DATA
-        paths.DATA = km_data
-        try:
-            await forget_policy.suppress(object(), "禁提旧暗号")
-        finally:
-            paths.DATA = _orig_km_data
-
-        km_dry = kb_mig_mod.run_kb_migration(data_dir=km_data, qdata_dir=km_qdata, apply=False)
-        check("migrate-kb-notes dry-run 不写盘且过滤遗忘笔记",
-              km_dry["found"] == 2 and km_dry["suppressed"] == 1
-              and not (km_data / "extensions" / "md_memory" / "notes").exists(),
-              km_dry)
-        km_apply = kb_mig_mod.run_kb_migration(data_dir=km_data, qdata_dir=km_qdata, apply=True)
-        km_rerun = kb_mig_mod.run_kb_migration(data_dir=km_data, qdata_dir=km_qdata, apply=True)
-        check("migrate-kb-notes apply 幂等迁移、保留原目录并重建索引",
-              km_apply["written"] == 2 and km_apply["indexed"] == 2
-              and km_rerun["written"] == 0 and km_rerun["skipped"] == 2
-              and (km_src / "上线检查.md").is_file()
-              and not (km_data / "extensions" / "md_memory" / "notes" / "敏感草稿.md").exists(),
-              f"apply={km_apply} rerun={km_rerun}")
-
+        # 15. 阶段 2 & 3 回归：web_ext 去 weather_check、/digest 人审轻沉淀
         from extensions import md_memory as md_mod2
-        km_store = md_mod2._Store(km_data / "extensions" / "md_memory")
-        km_hits = km_store.search("备份 切流量")
-        check("migrate-kb-notes 迁入的中文笔记可被 md_memory 检索",
-              any("上线检查" in h["title"] for h in km_hits), km_hits)
 
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": ["web_ext"]}})
         check("web_ext 仅保留 web_search 与 web_open（移除 weather_check）",

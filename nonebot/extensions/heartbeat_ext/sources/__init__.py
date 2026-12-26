@@ -2,15 +2,9 @@
 from __future__ import annotations
 
 from ..base import SignalSource, get_source_factory, register_source
-from .ai_radar import AiRadarSource
 from .countdown import CountdownSource
-from .email_imap import EmailSource
 from .feed_watch import FeedWatchSource
-from .github_source import GitHubSource
 
-register_source("email", EmailSource)
-register_source("github", GitHubSource)
-register_source("ai_radar", AiRadarSource)
 register_source("countdown", CountdownSource)
 register_source("feed_watch", FeedWatchSource)
 

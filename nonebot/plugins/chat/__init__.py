@@ -65,12 +65,8 @@ async def _draw_later(sid: str, ask: str) -> None:
 
 
 def _image_payload(path: Path) -> bytes:
-    """优先借用 meme_ext 的图片压缩逻辑，未启用时直接读原始字节。"""
-    try:
-        from extensions.meme_ext import meme as _meme
-        return _meme.payload(str(path))
-    except Exception:  # noqa: BLE001
-        return path.read_bytes()
+    """读取图片原始字节供发送。"""
+    return path.read_bytes()
 
 
 async def _speak_later(sid: str, text: str, rewrite: bool = True) -> None:

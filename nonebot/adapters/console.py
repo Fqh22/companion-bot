@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from app_core.commands import CommandContext, default_registry
+from app_core.command_types import CommandContext, default_registry
 from app_core.delivery import Capability
 from app_core.engine import Engine, InboundMessage, OutboundMessage
 from app_core.runner import TurnRunner

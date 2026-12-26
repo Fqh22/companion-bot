@@ -112,40 +112,8 @@ tools:
   # 主人发 /approve <id> 批准才执行；不发 10 分钟后自动过期。默认 false。
   require_approval: false
   # 开启 require_approval: true 时，仅此列表中的内置写工具可跳过 /approve
-  # （例如 ["core_mem_update", "md_mem_save", "meme_send", "voice_send"]），仍完整写入 audit.jsonl；
-  # 外置 MCP 写工具仍默认强制审批（除非在 MCP 配置里显式写 allow_unapproved_write: true）。
+  # （例如 ["core_mem_update", "md_mem_save", "voice_send"]），仍完整写入 audit.jsonl。
   approval_exempt: []
-
-mcp:
-  enabled: false
-  servers: []
-  # 社区常用 MCP 挂载示例（启用时将 enabled 改为 true，写操作默认强制走 /approve 授权门）：
-  # servers:
-  #   - name: "fetch"
-  #     command: "uvx"
-  #     args: ["mcp-server-fetch"]
-  #     tools:
-  #       - name: "fetch"
-  #         read_only: true
-  #         description: "抓取网页并转为干净 Markdown 正文（替代自研 web_open）"
-  #   - name: "fs"
-  #     command: "npx"
-  #     args: ["-y", "@modelcontextprotocol/server-filesystem", "/opt/qqbot-data/workspace"]
-  #     tools:
-  #       - name: "read_file"
-  #         read_only: true
-  #         description: "读取工作区文件"
-  #       - name: "write_file"
-  #         read_only: false
-  #         description: "写入工作区文件（默认需 /approve 批准）"
-  #   - name: "qmd"
-  #     transport: "streamable_http"  # 或 "sse"（url 以 /sse 结尾也可自动推断）
-  #     url: "http://127.0.0.1:8181/mcp"
-  #     # 认证凭证放 /opt/qqbot-data/keys.json 的 mcp_qmd 字段（支持 bearer/token/api_key/headers）
-  #     tools:
-  #       - name: "query"
-  #         read_only: true
-  #         description: "检索本地笔记知识库"
 
 kernel:
   # 仅保留 minimal 微内核模式：只保留基础对话与原始历史，扩展按 enabled 显式启用
@@ -157,14 +125,14 @@ extensions:
   providers: {}
   timeout_seconds: 3.0
   # 启用的独立扩展名（对应 nonebot/extensions/<name>/ 或 <name>.py）。
-  # 推荐云端组合：["core_memory", "md_memory", "history_search", "media", "meme_ext", "web_ext", "ops_cmd", "mcp_connector"]
+  # 推荐云端组合：["core_memory", "md_memory", "recall_ext", "media", "web_ext", "draw_ext", "heartbeat_ext", "inbox_ext", "ops_cmd"]
   enabled: []
   # 各扩展的私有配置，键名为扩展名。
   # 说明：md_memory.auto_recall 与 md_memory.auto_extract 均默认为 false（交由主循环按需检索与显式写入）；
   # 如需每周定时自动生成 /digest 待确认草稿（绝不自动落盘），可配置：
   #   md_memory: {weekly_digest: {enabled: true, weekday: 6, hour: 21, minute: 0, days: 7, channel: "qq", fallback_channel: "feishu"}}
   # 如需开启规则联想或后台自动提炼，可显式设为 {md_memory: {auto_recall: true, auto_extract: true}}。
-  # heartbeat_ext 示例（默认 dry_run: true，零工具污染，首批接入 email/github/ai_radar，其他空位通过注册表扩展）：
+  # heartbeat_ext 示例（默认 dry_run: true，零工具污染，内置 countdown / feed_watch）：
   # config:
   #   heartbeat_ext:
   #     dry_run: true
@@ -175,11 +143,8 @@ extensions:
   #     max_daily: 2
   #     chat_cooldown_minutes: 20
   #     unanswered_cooldown_hours: 12
-  #     sources: ["email", "github", "ai_radar"]
+  #     sources: ["countdown"]
   #     sources_config:
-  #       email: {imap_host: "imap.qq.com", imap_port: 993, key_ref: "qqmail_imap", lookback_hours: 12, max_emails: 15}
-  #       github: {key_ref: "github", api_bases: ["https://api.github.com"], release_hours: 48, max_notifications: 15, max_star_releases: 10}
-  #       ai_radar: {slots: ["12:30", "19:30"], slot_window_minutes: 90, openrouter_enabled: true, hn_enabled: true, builtin_feeds: true, max_age_hours: 48, free_age_hours: 72, hn_min_points: 150, feeds: [], watch_repos: []}
   #       countdown: {items: [{name: "百炼 Token Plan 到期", date: "2027-01-09", remind_days: [7, 3, 1, 0], note: "提前切路由"}]}
   #       feed_watch: {feeds: [{name: "示例博客", url: "https://example.com/rss.xml"}], max_age_hours: 72, per_feed_limit: 3}
   config: {}
@@ -196,7 +161,7 @@ context:
   history_item_max_chars: 1500
   # 最近 N 条历史保留完整图注；更早的长图注自动折叠成一行摘要，不修改数据库原话。
   history_fold_after: 10
-  # 软起点消息编号（0 不启用）：仅让大于该 ID 的原话进入对话滑窗，不删除数据库原话，history_search 仍可检索旧记录。
+  # 软起点消息编号（0 不启用）：仅让大于该 ID 的原话进入对话滑窗，不删除数据库原话，recall 仍可检索旧记录。
   history_min_id: 0
   # clean = 无墙布局（动态背景在历史前，历史紧贴带时间戳的当前消息）；legacy = 旧布局。
   context_layout: "clean"
@@ -245,26 +210,3 @@ pricing:
     in: 2.0
     out: 8.0
     cache_in: 0.5
-
-# 可选：通过 nanobot-ai 外设包接入多平台通道（无 NoneBot，见 nonebot/run_nanobot.py）。
-# 敏感凭证统一放 /opt/qqbot-data/keys.json 的 nanobot_<通道名> 字段，不写入此文件。
-nanobot_channels:
-  max_text_chars: 4000
-  # 跨平台主人身份映射：命中后会汇入同一个 private:<admin.user_id> 会话。
-  owner_identities: []
-  # 示例：
-  # owner_identities:
-  #   - platform: "feishu"
-  #     user_id: "ou_xxx"
-  #   - platform: "telegram"
-  #     user_id: "123456789"
-  channels:
-    napcat:
-      enabled: false
-      ws_url: "ws://127.0.0.1:3001"
-    feishu:
-      enabled: false
-      domain: "feishu"
-    telegram:
-      enabled: false
-      mode: "polling"

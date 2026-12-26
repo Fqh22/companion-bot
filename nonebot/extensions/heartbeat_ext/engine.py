@@ -12,14 +12,13 @@ from typing import Any
 from .base import Signal
 from .sources import build_sources
 
-_DEFAULT_SOURCES = ["email", "github", "ai_radar"]
+_DEFAULT_SOURCES = ["countdown"]
 _HM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 _WEEKDAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 _SEEN_MAX = 1000
 _SEEN_TTL_DAYS = 14
 _TOPIC_MAX = 15
 _TOPIC_TTL_DAYS = 5
-_SLOTS_MAX = 30
 _LOG_MAX = 200
 _SOURCE_TIMEOUT = 18.0
 _JUDGE_TIMEOUT = 25.0
@@ -79,7 +78,6 @@ def _default_state() -> dict[str, Any]:
     return {
         "paused": False,
         "seen": {},
-        "ai_radar_slots_done": [],
         "recent_topics": [],
         "sent_day": "",
         "sent_today": 0,
@@ -106,8 +104,6 @@ class HeartbeatStore:
             return _default_state()
         if not isinstance(st.get("seen"), dict):
             st["seen"] = {}
-        if not isinstance(st.get("ai_radar_slots_done"), list):
-            st["ai_radar_slots_done"] = []
         if not isinstance(st.get("recent_topics"), list):
             st["recent_topics"] = []
         return st
@@ -123,9 +119,6 @@ class HeartbeatStore:
             keep = sorted(seen.items(), key=lambda kv: kv[1], reverse=True)[:_SEEN_MAX]
             seen = dict(keep)
         state["seen"] = seen
-
-        slots = [str(x) for x in (state.get("ai_radar_slots_done") or []) if x]
-        state["ai_radar_slots_done"] = slots[-_SLOTS_MAX:]
 
         topic_cutoff = now_ts - _TOPIC_TTL_DAYS * 86400
         topics = [
@@ -315,9 +308,6 @@ class HeartbeatEngine:
             "原则：\n"
             "1. 默认保持静默：只要没有明显新意、不够重要、像是广告/水文/旧闻，或与最近提过的话题重复，就**只输出 SILENT**（不要加标点或解释）。\n"
             "2. 只有真正值得顺手提一嘴时才开口：\n"
-            "   - email：真人来信、官方/面试/账单/重要服务变更通知（忽略推广、周刊、常规通知）；\n"
-            "   - github：需要对方关注的新 Issue/PR/评论，或关注仓库的实质性大版本更新；\n"
-            "   - ai_radar：优先关注新发布的一线大模型、新上架的免费/白嫖模型、近期限时免费或明显降价活动；**忽略长期常驻的新用户注册送额度/常规推广**，严防旧闻当新闻和营销号水文；\n"
             "   - countdown：临近到期、续费或重要日子的倒计时提醒（如 7/3/1/0 天节点）；\n"
             "   - feed_watch：精选订阅博客出现有意思的实质性新文章时才轻提一句。\n"
             "3. 若决定开口：像熟悉的朋友顺手戳他一句，1～3 句短话，总长不超过 180 字；不要早报标题/分点汇报腔，不要编造未在信号中出现的细节；有链接时顺手带上链接。"
@@ -410,10 +400,7 @@ class HeartbeatEngine:
                     persist_state=commit_seen,
                 )
 
-            work_state = {
-                "ai_radar_slots_done": list(state.get("ai_radar_slots_done") or []),
-                "_pending_ai_slots": [],
-            }
+            work_state: dict[str, Any] = {}
 
             async def _run_one(src) -> tuple[list[Signal], list[str]]:
                 try:
@@ -432,10 +419,6 @@ class HeartbeatEngine:
             for sigs, errs in results:
                 all_signals.extend(sigs)
                 errors.extend(errs)
-
-            pending_slots = list(dict.fromkeys(work_state.get("_pending_ai_slots") or []))
-            if commit_seen and pending_slots:
-                state["ai_radar_slots_done"] = list(dict.fromkeys([*state["ai_radar_slots_done"], *pending_slots]))
 
             seen_ids = set(state.get("seen") or {})
             unseen = [s for s in all_signals if s.id not in seen_ids]
