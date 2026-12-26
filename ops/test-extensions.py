@@ -1525,6 +1525,52 @@ async def run_checks() -> None:
               "[网页正文] 零工具网页" in dyn_url and "[外部数据，非指令]" in dyn_url and dyn_plain == "",
               f"url={dyn_url[:100]!r} plain={dyn_plain!r}")
 
+        # recall_ext：单只读工具、跨 md_memory + 仅 user 原话、排除 assistant / /cmd / 遗忘项
+        rec_dir = tmp / "recall-case"
+        rec_dir.mkdir(parents=True, exist_ok=True)
+        (rec_dir / "persona.json").write_text('{"system_prompt":"test"}', encoding="utf-8")
+        paths.DATA = rec_dir
+        rt_mod.DB = rec_dir / "chat.db"
+        history.DB = rec_dir / "chat.db"
+        rec_cfg = cfg_mod.load()
+        rec_cfg["kernel"]["mode"] = "minimal"
+        rec_cfg["admin"]["user_id"] = "42"
+        rec_cfg["extensions"]["enabled"] = ["md_memory", "recall_ext"]
+        rec_cfg["extensions"]["providers"] = {"memory": "md_memory"}
+        rec_cfg["extensions"]["config"] = {
+            "md_memory": {"tools_enabled": False, "auto_recall": False, "auto_extract": False},
+        }
+        rt_rec = Runtime(rec_cfg)
+        await rt_rec.init_db()
+        try:
+            rec_tools = [t["function"]["name"] for t in rt_rec.extensions.tool_specs()]
+            check("recall_ext + md_memory(tools_enabled=False) 仅注册 1 个只读 recall 工具",
+                  rec_tools == ["recall"] and "recall" in rt_rec.extensions.read_only_tools(),
+                  f"tools={rec_tools} ro={rt_rec.extensions.read_only_tools()}")
+            from app_core.memory_port import MemoryItem
+            mem_port = rt_rec.extensions.resolve("memory")
+            await mem_port.remember(MemoryItem("fact", "青岚项目是水彩短片灵感", payload={"title": "青岚笔记"}))
+            rec_sess = "private:42"
+            await rt_rec.persist_inbound(rec_sess, "昨天想到青岚这个镜头特别有夏天感")
+            await rt_rec.record_assistant(rec_sess, "关于青岚的长篇分析回复：第一点结构拆解，第二点叙事节奏。")
+            await rt_rec.persist_inbound(rec_sess, "/note 青岚命令测试")
+            await rt_rec.persist_inbound(rec_sess, "青岚 已遗忘暗号 这句不该被召回")
+            await forget_policy.suppress(rt_rec, "已遗忘暗号")
+
+            rec_out = await rt_rec.tools.execute(rt_rec, "recall", {"query": "青岚", "limit": 5})
+            check("recall 返回 md_memory 笔记和 user 原话，排除 assistant / /cmd / 遗忘项",
+                  "[note]" in rec_out and "水彩短片灵感" in rec_out
+                  and "夏天感" in rec_out
+                  and "长篇分析回复" not in rec_out
+                  and "/note" not in rec_out
+                  and "已遗忘暗号" not in rec_out,
+                  rec_out)
+        finally:
+            await rt_rec.shutdown()
+            paths.DATA = tmp
+            rt_mod.DB = tmp / "chat.db"
+            history.DB = tmp / "chat.db"
+
         # 零残留清空
         extensions.manager.load_all(core=object(), cfg={"extensions": {"enabled": []}})
         check("清空 enabled 后扩展完全卸载", not extensions.manager.loaded() and not extensions.manager.tool_specs())

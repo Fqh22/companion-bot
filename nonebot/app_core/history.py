@@ -155,39 +155,56 @@ class HistoryMixin:
                 for _, r, c, t in reversed(picked)]
 
     async def search_history(self, session: str, query: str, limit: int = 5,
-                             context_window: int = 2) -> list[dict]:
+                             context_window: int = 2,
+                             *,
+                             roles: tuple[str, ...] = ("user", "assistant"),
+                             min_chars: int = 0) -> list[dict]:
         """按关键词检索本会话历史原话（优先走 L0 FTS5，不足时回落子串扫描），并附带前后上下文。"""
         from app_core import forget_policy, history_fts
 
         raw_q = (query or "").strip().lower()
         if not (session and raw_q):
             return []
+        allowed_roles = tuple(r for r in roles if r in ("user", "assistant")) or ("user", "assistant")
+        role_placeholders = ",".join("?" for _ in allowed_roles)
+        min_len = max(0, int(min_chars or 0))
         terms = [t for t in raw_q.split() if len(t) >= 2] or [raw_q]
         terms = sorted(set(terms), key=lambda x: -len(x))[:6]
         where = " OR ".join("instr(lower(content), ?)>0" for _ in terms)
         max_hits = max(1, min(10, int(limit or 5)))
-        win = max(0, min(4, int(context_window or 2)))
+        win = max(0, min(4, int(2 if context_window is None else context_window)))
+
+        def _eligible(role: str, content: str) -> bool:
+            if role not in allowed_roles:
+                return False
+            if min_len > 0:
+                stripped = str(content or "").strip()
+                if stripped.startswith("/") or len(stripped) < min_len:
+                    return False
+            return True
 
         async with aiosqlite.connect(DB, timeout=5) as db:
-            fts_rows = await history_fts.search_async(db, session, raw_q, limit=max_hits * 4)
+            fts_rows = await history_fts.search_async(db, session, raw_q, limit=max_hits * 8)
             seen_ids: set[int] = set()
             candidates: list[tuple[int, str, str, float]] = []
             for row in fts_rows:
                 mid = int(row[0])
-                if mid not in seen_ids:
+                role, content = str(row[1]), str(row[2] or "")
+                if mid not in seen_ids and _eligible(role, content):
                     seen_ids.add(mid)
-                    candidates.append(row)
+                    candidates.append((mid, role, content, float(row[3] or 0.0)))
             if len(candidates) < max_hits:
                 cur = await db.execute(
                     f"SELECT id, role, content, ts FROM messages "
-                    f"WHERE session=? AND role IN ('user','assistant') AND ({where}) "
+                    f"WHERE session=? AND role IN ({role_placeholders}) AND ({where}) "
                     f"ORDER BY id DESC LIMIT ?",
-                    (session, *terms, max_hits * 4))
+                    (session, *allowed_roles, *terms, max_hits * 8))
                 for mid, role, content, ts in await cur.fetchall():
                     imid = int(mid)
-                    if imid not in seen_ids:
+                    srole, scontent = str(role), str(content or "")
+                    if imid not in seen_ids and _eligible(srole, scontent):
                         seen_ids.add(imid)
-                        candidates.append((imid, str(role), str(content or ""), float(ts or 0)))
+                        candidates.append((imid, srole, scontent, float(ts or 0)))
             hits = []
             for rank, (mid, role, content, ts) in enumerate(candidates):
                 if forget_policy.is_suppressed(msg_ids=(int(mid),), text=str(content), db_path=DB):
@@ -203,16 +220,16 @@ class HistoryMixin:
             for _score, mid, _role, _content, _ts in chosen:
                 if win > 0:
                     c_before = await db.execute(
-                        "SELECT id, role, content, ts FROM messages "
-                        "WHERE session=? AND id<=? AND role IN ('user','assistant') "
-                        "ORDER BY id DESC LIMIT ?",
-                        (session, mid, win + 1))
+                        f"SELECT id, role, content, ts FROM messages "
+                        f"WHERE session=? AND id<=? AND role IN ({role_placeholders}) "
+                        f"ORDER BY id DESC LIMIT ?",
+                        (session, mid, *allowed_roles, win + 1))
                     before_rows = list(reversed(await c_before.fetchall()))
                     c_after = await db.execute(
-                        "SELECT id, role, content, ts FROM messages "
-                        "WHERE session=? AND id>? AND role IN ('user','assistant') "
-                        "ORDER BY id ASC LIMIT ?",
-                        (session, mid, win))
+                        f"SELECT id, role, content, ts FROM messages "
+                        f"WHERE session=? AND id>? AND role IN ({role_placeholders}) "
+                        f"ORDER BY id ASC LIMIT ?",
+                        (session, mid, *allowed_roles, win))
                     after_rows = await c_after.fetchall()
                     snippet_rows = before_rows + after_rows
                 else:
@@ -227,7 +244,13 @@ class HistoryMixin:
                     mark = "▶ " if int(smid) == mid else "  "
                     lines.append(f"{mark}{stamp}[{who}] {_clip(' '.join(str(scontent).split()), 280)}")
                 if lines:
-                    results.append({"id": mid, "snippet": "\n".join(lines)})
+                    results.append({
+                        "id": mid,
+                        "ts": _ts,
+                        "role": _role,
+                        "content": _content,
+                        "snippet": "\n".join(lines),
+                    })
             return results
 
     async def existing_message_ids(self, ids: tuple[int, ...] | list[int], *, session: str = "") -> set[int] | None:

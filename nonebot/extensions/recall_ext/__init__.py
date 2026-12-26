@@ -1,0 +1,84 @@
+"""Owner-only, read-only unified recall tool (Codex-style neutral interface)."""
+from __future__ import annotations
+
+from datetime import datetime
+
+API_VERSION = 1
+
+_MAX_CHARS = 1200
+
+
+def setup(ctx) -> None:
+    async def _recall(core, args: dict) -> str:
+        session = core.private_session()
+        if not session or not core.is_owner(session):
+            return "No past context available."
+        query = str((args or {}).get("query") or "").strip()
+        if not query:
+            return "Empty query."
+        try:
+            limit = max(1, min(5, int((args or {}).get("limit") or 4)))
+        except (TypeError, ValueError):
+            limit = 4
+
+        lines: list[str] = []
+        seen: set[str] = set()
+
+        mem = ctx.resolve("memory")
+        if mem is not None:
+            try:
+                items = await mem.recall(query, limit=min(3, limit))
+            except Exception:  # noqa: BLE001
+                items = []
+            for it in items:
+                text = " ".join(str(getattr(it, "text", "") or "").split())[:220]
+                if text and text not in seen:
+                    seen.add(text)
+                    lines.append(f"[note] {text}")
+
+        try:
+            hits = await core.search_history(
+                session, query, limit=limit, context_window=0,
+                roles=("user",), min_chars=8,
+            )
+        except Exception:  # noqa: BLE001
+            hits = []
+        for hit in hits:
+            body = " ".join(str(hit.get("content") or "").split())[:180]
+            if not body or body in seen:
+                continue
+            seen.add(body)
+            ts = hit.get("ts")
+            try:
+                stamp = datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d") if ts else ""
+            except (TypeError, ValueError, OSError):
+                stamp = ""
+            prefix = f"[{stamp}] " if stamp else ""
+            lines.append(f"{prefix}{body}")
+
+        if not lines:
+            return "No matching past notes or messages."
+        out: list[str] = []
+        used = 0
+        for line in lines:
+            if out and used + len(line) + 1 > _MAX_CHARS:
+                break
+            out.append(line)
+            used += len(line) + 1
+        return "\n".join(out)[:_MAX_CHARS]
+
+    ctx.add_tool(
+        "recall",
+        "Read past notes or the user's earlier messages by keyword. Optional utility; call only when specific past context would genuinely enrich the reply, and never announce tool use.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keyword or short phrase to look up"},
+                "limit": {"type": "integer", "description": "Max items (1-5, default 4)"},
+            },
+            "required": ["query"],
+        },
+        _recall,
+        read_only=True,
+        public=False,
+    )

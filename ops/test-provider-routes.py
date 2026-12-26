@@ -217,6 +217,36 @@ async def main() -> int:
               and "thinking_budget" not in seen_payloads[0],
               str(seen_payloads))
 
+        seen_payloads.clear()
+        tool_messages = [
+            {"role": "user", "content": "看下旧事"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "recall", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "水彩短片"},
+        ]
+
+        async def _sse_transport(request: httpx.Request) -> httpx.Response:
+            seen_payloads.append(json.loads(request.content.decode("utf-8")))
+            body = 'data: {"choices":[{"delta":{"content":"好的"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body.encode("utf-8"))
+
+        with patch.object(llm.keys, "get", return_value="fx-qwen"), patch.object(
+                httpx, "AsyncClient",
+                side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_capture_transport), **kw)):
+            await ns_llm.complete(messages, purpose="chat")
+            await ns_llm.complete(tool_messages, purpose="chat")
+        with patch.object(llm.keys, "get", return_value="fx-qwen"), patch.object(
+                httpx, "AsyncClient",
+                side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_sse_transport), **kw)):
+            await ns_llm.stream(messages)
+            await ns_llm.stream(tool_messages)
+        check("complete/stream 首轮透传 enable_search，含 role=tool 的二轮自动关闭",
+              len(seen_payloads) == 4
+              and seen_payloads[0].get("enable_search") is True
+              and "enable_search" not in seen_payloads[1]
+              and seen_payloads[2].get("enable_search") is True
+              and "enable_search" not in seen_payloads[3],
+              str([p.get("enable_search") for p in seen_payloads]))
+
         import sqlite3
         from contextlib import closing
         usage_db = temp_root("provider-usage-") / "usage.db"

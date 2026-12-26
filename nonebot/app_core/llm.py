@@ -96,12 +96,13 @@ class LLM:
         active = route or self.route
         active_model = model or self.model
         is_chat = purpose == "chat"
+        has_tool_msg = any(m.get("role") == "tool" for m in messages)
         rf = (active.request_fields(messages, thinking=think, model=active_model,
-                                    native_search=self.native_search and is_chat,
+                                    native_search=self.native_search and is_chat and not has_tool_msg,
                                     thinking_budget=self.thinking_budget if is_chat else 0)
               if "reasoner" in active_model
               else active.request_fields(messages, thinking=think,
-                                         native_search=self.native_search and is_chat,
+                                         native_search=self.native_search and is_chat and not has_tool_msg,
                                          thinking_budget=self.thinking_budget if is_chat else 0))
         payload = {"model": active_model,
                    "temperature": self.temperature if temperature is None else temperature,
@@ -178,12 +179,13 @@ class LLM:
         think = self.thinking if thinking is None else bool(thinking)
         active = route or self.route
         active_model = model or self.model
+        has_tool_msg = any(m.get("role") == "tool" for m in messages)
         rf = (active.request_fields(messages, thinking=think, stream=True, model=active_model,
-                                    native_search=self.native_search,
+                                    native_search=self.native_search and not has_tool_msg,
                                     thinking_budget=self.thinking_budget)
               if "reasoner" in active_model
               else active.request_fields(messages, thinking=think, stream=True,
-                                         native_search=self.native_search,
+                                         native_search=self.native_search and not has_tool_msg,
                                          thinking_budget=self.thinking_budget))
         payload = {"model": active_model,
                    "temperature": self.temperature,
