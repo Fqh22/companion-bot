@@ -402,11 +402,13 @@ async def _handle(data) -> None:
             await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": "当前未启用语音媒体扩展，请发送文字或图片。"})
             return
         file_payload: tuple[str, str, str] | None = None
+        saved_file_path: Path | None = None
         if file_key:
             fpath = await asyncio.to_thread(_save_file, mid, file_key, file_name)
             if not fpath or not fpath.is_file():
                 await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": "文件没拿到，可能太大了（上限 20MB）或者格式不支持"})
                 return
+            saved_file_path = fpath
             remember_pending(fpath, file_name)
             try:
                 body, note = await asyncio.wait_for(asyncio.to_thread(parse, fpath), timeout=60)
@@ -485,6 +487,31 @@ async def _handle(data) -> None:
             if ext_reply is not None:
                 await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": ext_reply})
                 return
+        inbox = core.extensions.resolve("inbox")
+        is_reply = bool(getattr(msg, "parent_id", None))
+        if inbox is not None and inbox.should_capture(
+            text=text,
+            has_images=bool(loaders),
+            has_voice=bool(voice_loader),
+            has_file=bool(file_payload),
+            is_reply=is_reply,
+        ):
+            _chat_of[session] = str(msg.chat_id)
+            _chat_of[f"feishu:{open_id}"] = str(msg.chat_id)
+            _save_chat_map()
+            image_paths = [p for p in [await fn() for fn in loaders] if p]
+            voice_text = await voice_loader() if voice_loader else ""
+            _, summary = await inbox.capture(
+                text=text,
+                image_paths=image_paths,
+                voice_text=voice_text,
+                file_path=str(saved_file_path) if saved_file_path else "",
+                file_name=file_name if file_payload else "",
+                file_body=file_payload[1] if file_payload else "",
+                message_id=mid,
+            )
+            await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": summary})
+            return
         media = "文件" if file_payload else "语音" if voice_loader else "图片" if loaders else ""
         spec = None
         if media:

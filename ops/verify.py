@@ -26,6 +26,7 @@ SUITES = {
     "test-memory-experiment.py": "ci microkernel".split(),
     "test-minimal.py": "pre all ci microkernel".split(),
     "test-extensions.py": "quick pre all ci microkernel".split(),
+    "test-inbox.py": "quick pre all ci microkernel".split(),
     "test-cloud-parity.py": "quick pre all ci microkernel".split(),
     "test-lint-layers.py": "static".split(),
     "scan-secrets.py": "static".split(),

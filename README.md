@@ -24,7 +24,7 @@
 ## 房间布局
 
 - `nonebot/app_core/` — 极简微内核（对话循环、原始历史、身份与隐私隔离、流式投递、安全防护）
-- `nonebot/extensions/` — 按需装卸的扩展：`core_memory` · `md_memory` · `history_search` · `web_ext` · `draw_ext` · `heartbeat_ext` · `mcp_connector`（另有 `media` / `meme_ext` / `ops_cmd` 按需启用）
+- `nonebot/extensions/` — 按需装卸的扩展：`core_memory` · `md_memory` · `history_search` · `web_ext` · `draw_ext` · `heartbeat_ext` · `inbox_ext` · `media` · `ops_cmd`（另有 `meme_ext` / `scratchpad` / `mcp_connector` 按需启用）
 - `nonebot/adapters/` & `plugins/` — QQ / 飞书 / 终端 / 可选 `nanobot` 通道适配
 - `ops/` — 原子发布、备份恢复演练与 22 项离线验证（`python ops/verify.py --profile all`）
 

@@ -226,7 +226,7 @@ CORE_API = {
     "proactive_channels.register", "proactive_channels.unregister", "proactive_channels.send", "proactive_channels.Receipt",
     "proactive_runtime.ProactiveRuntime",
     "relational.is_quiet_hour", "relational.describe",
-    "extensions.status_text", "extensions.dispatch_command", "extensions.dispatch_text",
+    "extensions.status_text", "extensions.dispatch_command", "extensions.dispatch_text", "extensions.resolve",
 }
 
 # 插件门面命名空间：这些名字后面的子成员按 core.<ns>.<func> 两层登记检查；

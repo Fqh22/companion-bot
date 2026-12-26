@@ -67,6 +67,13 @@ send() {
         -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$js" 2>/dev/null | grep -q '^200$'
 }
 
+send_feishu_fallback() {
+    local msg="$1"
+    [ -f /opt/nonebot/ops/feishu-alert.py ] || return 1
+    printf '%s' "$msg" | "$PY" /opt/nonebot/ops/feishu-alert.py \
+        --title "云端健康告警" --dedup-key "cloud-health" --cooldown 3600 >/dev/null 2>&1
+}
+
 if [ "${1:-}" = "--test-alert" ]; then
     if send "$(printf '🔧 告警通道测试\n%s' "$(date '+%m-%d %H:%M')")"; then
         echo "test-alert sent"; exit 0
@@ -203,7 +210,13 @@ fi
 if [ "${#probs[@]}" -eq 0 ]; then
     if [ "$fail_count" -ge 2 ]; then
         rec="$(printf '✅ 云端机器人已恢复\n%s' "$(date '+%m-%d %H:%M')")"
-        send "$rec" && log "recovered, alert sent" || { log "recovered, alert send failed"; log_alert "$rec"; }
+        if send "$rec"; then
+            log "recovered, alert sent"
+        elif send_feishu_fallback "$rec"; then
+            log "recovered, feishu fallback sent"
+        else
+            log "recovered, alert send failed"; log_alert "$rec"
+        fi
     fi
     flush_alerts
     echo "0 0" > "$STATE"
@@ -217,7 +230,13 @@ log "fail($fail_count): $(IFS='; '; echo "${probs[*]}")"
 if [ "$fail_count" -ge 2 ] && [ $((now - last_alert)) -ge "$REPEAT_ALERT_SEC" ]; then
     body=$(printf '%s\n' "${probs[@]}" | sed 's/^/- /')
     msg=$(printf '⚠️ 云端机器人异常（连续 %s 次）\n%s\n%s' "$fail_count" "$body" "$(date '+%m-%d %H:%M')")
-    send "$msg" && { last_alert=$now; log "alert sent"; } || { log "alert send failed"; log_alert "$msg"; }
+    if send "$msg"; then
+        last_alert=$now; log "alert sent"
+    elif send_feishu_fallback "$msg"; then
+        last_alert=$now; log "feishu fallback sent"
+    else
+        log "alert send failed"; log_alert "$msg"
+    fi
 fi
 
 echo "$fail_count $last_alert" > "$STATE"
