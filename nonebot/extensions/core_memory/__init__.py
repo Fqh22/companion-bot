@@ -40,10 +40,10 @@ def setup(ctx) -> None:
     max_chars = int(ctx.config.get("max_block_chars", 400) or 400)
     history_dir = ctx.data_dir / "snapshots"
 
-    from app_core.extension_state import TextState
+    from app_core.infra.extension_state import TextState
 
     def sanitize(name, raw):
-        from app_core import forget_policy
+        from app_core.storage import forget_policy
         return "".join(line for line in raw.splitlines(keepends=True)
                        if not forget_policy.is_suppressed(text=line, purge_only=True))
 
@@ -51,7 +51,7 @@ def setup(ctx) -> None:
 
     def _is_suppressed(text: str) -> bool:
         try:
-            from app_core import forget_policy
+            from app_core.storage import forget_policy
             return bool(forget_policy.is_suppressed(text=text))
         except Exception:  # noqa: BLE001
             return True
@@ -280,7 +280,7 @@ def setup(ctx) -> None:
     auto_correction = bool(ctx.config.get("auto_correction", True))
 
     async def _judge_correction(user_text: str) -> None:
-        from app_core import forget_policy
+        from app_core.storage import forget_policy
 
         if not hasattr(ctx.core, "complete_raw"):
             return

@@ -19,13 +19,14 @@ from collections import defaultdict
 from dataclasses import replace
 from types import SimpleNamespace
 
-from app_core import audit, conversation_store, extensions, forget_policy, self_check, tool_loop, turn_journal
+from app_core.host import audit, extensions, self_check, tool_loop
+from app_core.storage import conversation_store, forget_policy, turn_journal
 from app_core import paths as _paths
-from app_core.history import HistoryMixin
-from app_core.delivery import Capability, DeliveryPolicy, plan_delivery
-from app_core.round_timing import current
-from app_core.identity import IdentityResolver
-from app_core.llm import default_gateway
+from app_core.storage.history import HistoryMixin
+from app_core.channel.delivery import Capability, DeliveryPolicy, plan_delivery
+from app_core.channel.round_timing import current
+from app_core.host.identity import IdentityResolver
+from app_core.infra.llm import default_gateway
 
 _WEEK = "一二三四五六日"
 _BASE_GUARD = (
@@ -336,7 +337,7 @@ class Runtime(HistoryMixin):
         self.audit = audit
         self.tools = ExtensionTools(self.extensions)
         self._kernel = cfg.get("kernel") or {}
-        from app_core import proactive_channels
+        from app_core.channel import proactive_channels
         self.proactive_channels = proactive_channels
         self._jobs = None
         self._pending_voices: dict[str, list[str]] = {}

@@ -57,54 +57,51 @@ def _key_of(path: Path, core: Path) -> str:
     return ".".join(rel.parts)
 
 
-def _imports_of(path: Path) -> list[str]:
-    """把 import 归一成 app_core.xxx 形式；相对导入按所在包解析。"""
+def _expand_import_node(node: ast.AST, path: Path, core: Path | None) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names if a.name.startswith("app_core")]
+    if isinstance(node, ast.ImportFrom):
+        if node.level:
+            if core is not None:
+                try:
+                    base = list(path.relative_to(core).parent.parts)
+                except ValueError:
+                    base = [] if path.parent.name == "app_core" else [path.parent.name]
+            else:
+                base = [] if path.parent.name == "app_core" else [path.parent.name]
+            for _ in range(node.level - 1):
+                base = base[:-1]
+            mod = ".".join(base + ([node.module] if node.module else []))
+            return [f"app_core.{mod}.{a.name}" for a in node.names] if mod else [
+                f"app_core.{a.name}" for a in node.names]
+        if node.module and node.module.startswith("app_core"):
+            if node.module == "app_core" or node.module.count(".") == 1:
+                return [f"{node.module}.{a.name}" for a in node.names]
+            return [node.module]
+    return []
+
+
+def _imports_of(path: Path, core: Path | None = None) -> list[str]:
+    """把 import 归一成 app_core.xxx 形式；相对导入按所在子包解析。"""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except Exception:  # noqa: BLE001
         return []
     out: list[str] = []
-    pkg = path.parent.name
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            out.extend(a.name for a in node.names if a.name.startswith("app_core"))
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = [pkg] if pkg != "app_core" else []
-                for _ in range(node.level - 1):
-                    base = base[:-1]
-                mod = ".".join(base + ([node.module] if node.module else []))
-                targets = [f"app_core.{mod}.{a.name}" for a in node.names] if mod else [
-                    f"app_core.{a.name}" for a in node.names]
-                out.extend(targets)
-            elif node.module and node.module.startswith("app_core"):
-                if node.module == "app_core":
-                    out.extend(f"app_core.{a.name}" for a in node.names)
-                else:
-                    out.append(node.module)
+        out.extend(_expand_import_node(node, path, core))
     return out
 
 
-def _toplevel_imports(path: Path) -> list[str]:
-    """只取模块级 import：函数内 import 是显式的运行时解耦，不算结构环。
-
-    与 ops/link-check.py 的判据一致：环本身不一定炸（函数内 import 能绕），
-    但双向**顶层** import 一定炸。
-    """
+def _toplevel_imports(path: Path, core: Path | None = None) -> list[str]:
+    """只取模块级 import：函数内 import 是显式的运行时解耦，不算结构环。"""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except Exception:  # noqa: BLE001
         return []
     out: list[str] = []
     for node in tree.body:
-        if isinstance(node, ast.Import):
-            out.extend(a.name for a in node.names if a.name.startswith("app_core"))
-        elif isinstance(node, ast.ImportFrom):
-            if node.module and node.module.startswith("app_core"):
-                if node.module == "app_core":
-                    out.extend(f"app_core.{a.name}" for a in node.names)
-                else:
-                    out.append(node.module)
+        out.extend(_expand_import_node(node, path, core))
     return out
 
 
@@ -155,7 +152,7 @@ def check_direction(mods: dict[Path, str], core: Path) -> None:
     layers = {_key_of(p, core): t for p, t in mods.items()}
     for p, tag in mods.items():
         name = p.relative_to(core.parent)
-        for target in _imports_of(p):
+        for target in _imports_of(p, core):
             other = _layer_of_target(target, layers)
             if other is None:
                 continue
@@ -187,7 +184,7 @@ def check_kernel(mods: dict[Path, str], core: Path) -> None:
     for p in mods:
         if p.parent != core / "kernel":
             continue
-        for t in _imports_of(p):
+        for t in _imports_of(p, core):
             other = _layer_of_target(t, layers)
             if other in ("domain", "orchestration"):
                 FAILS.append(
@@ -195,67 +192,48 @@ def check_kernel(mods: dict[Path, str], core: Path) -> None:
                     "（kernel 只放基础设施，依赖方向是业务 -> kernel）")
 
 
-# 插件可以直接 import 的 app_core 模块：通道协议与基础设施，不是业务实现。
-PLUGIN_ALLOWED = frozenset({
-    "config", "paths", "pacing", "delivery", "message", "outbound",
-    "engine", "runner", "turn", "inbound_turns", "files",
-    "kernel", "adapters", "seen",       # seen：无 IO 的有界去重，事件入口共用
-})
+# 插件可以直接 import 的 app_core 模块前缀：通道协议与基础设施，不是业务实现。
+PLUGIN_ALLOWED_PREFIXES = (
+    "app_core.config",
+    "app_core.paths",
+    "app_core.engine",
+    "app_core.kernel",
+    "app_core.channel",
+    "app_core.infra.files",
+)
 
-# 冻结存量：插件 -> 允许继续直接 import 的业务模块。
-# 这是迁移脚手架，不是永久门禁：到期日之后一律 FAIL；迁掉一个删一个。
-# 2026-11-16：29 条全部迁到 core 门面（app_core/plugin_api.py），白名单清空。
-# 以后插件不得直接 import 任何业务模块；要加就加 core.<ns>.<func> 并登记 CORE_API。
-PLUGIN_LEGACY: dict[str, set[str]] = {}
-PLUGIN_LEGACY_DEADLINE = "2026-12-31"
+
+def _plugin_import_allowed(target: str) -> bool:
+    return any(target == p or target.startswith(p + ".") for p in PLUGIN_ALLOWED_PREFIXES)
 
 
 def check_plugins(core: Path) -> None:
-    """插件不得直接 import 业务实现；只能走 core 门面或通道协议模块。
-
-    为什么需要：插件是平台胶水，业务内部结构一旦被插件 import 焊死，
-    改内部就要同时改 7 个插件（2026-11-11 起 AGENTS 红线 3 的原意）。
-    存量按「文件 -> 模块」冻结，带到期日；新文件/新模块直接 FAIL。
-    """
-    from datetime import date
-
+    """插件不得直接 import 业务实现；只能走通道协议与基础设施白名单。"""
     plugins = core.parent / "plugins"
     if not plugins.is_dir():
         return
-    expired = date.today().isoformat() > PLUGIN_LEGACY_DEADLINE
     for p in sorted(plugins.rglob("*.py")):
-        rel = p.relative_to(plugins).as_posix()
-        legacy = PLUGIN_LEGACY.get(rel, set())
-        for t in _imports_of(p):
-            parts = t.split(".")
-            mod = parts[1] if len(parts) > 1 else ""
-            if not mod or mod in PLUGIN_ALLOWED:
+        for t in _imports_of(p, core):
+            if not t.startswith("app_core."):
                 continue
-            if mod in legacy and not expired:
-                WARNS.append(
-                    f"{p.relative_to(core.parent)}: 仍直接 import app_core.{mod}"
-                    f"（迁移白名单，{PLUGIN_LEGACY_DEADLINE} 到期；改走 core 门面）")
-            elif mod in legacy and expired:
-                FAILS.append(
-                    f"{p.relative_to(core.parent)}: 迁移白名单已到期（{PLUGIN_LEGACY_DEADLINE}），"
-                    f"仍直接 import app_core.{mod}")
-            else:
-                FAILS.append(
-                    f"{p.relative_to(core.parent)}: 插件不得直接 import 业务实现：app_core.{mod}"
-                    "（走宿主应用的 core 门面；通道协议模块见 PLUGIN_ALLOWED）")
+            if _plugin_import_allowed(t):
+                continue
+            FAILS.append(
+                f"{p.relative_to(core.parent)}: 插件不得直接 import 业务实现：{t}"
+                "（走通道协议模块，见 PLUGIN_ALLOWED_PREFIXES）")
 
 
 def check_adapters(core: Path) -> None:
     adapters = core.parent / "adapters"
     if not adapters.is_dir():
         return
-    banned = {"app_core.chat", "app_core.chat_turn", "app_core.tool_loop", "app_core.runtime"}
+    banned = {"app_core.host.tool_loop", "app_core.runtime"}
     for p in adapters.rglob("*.py"):
-        for t in _imports_of(p):
-            if t in banned:
+        for t in _imports_of(p, core):
+            if any(t == b or t.startswith(b + ".") for b in banned):
                 FAILS.append(
                     f"{p.relative_to(core.parent)}: 适配层不得 import 内部实现：{t}"
-                    "（只走 engine / runner / commands / delivery 门面）")
+                    "（只走 engine / runner / command_types / delivery 门面）")
 
 
 # 已知循环依赖基线：只许减少，不许新增。拆掉一组就删一条（会 WARN 提醒）。
@@ -268,11 +246,19 @@ def check_cycles(mods: dict[Path, str], core: Path) -> None:
     for p in mods:
         rel = p.relative_to(core).as_posix()
         deps: set[str] = set()
-        for t in _toplevel_imports(p):
+        for t in _toplevel_imports(p, core):
             key = t[len("app_core."):] if t.startswith("app_core.") else t
-            q = core / (key.replace(".", "/") + ".py")
-            if q in mods:
-                deps.add(q.relative_to(core).as_posix())
+            parts = key.split(".")
+            for i in range(len(parts), 0, -1):
+                sub = "/".join(parts[:i])
+                q_file = core / (sub + ".py")
+                q_pkg = core / sub / "__init__.py"
+                if q_file in mods:
+                    deps.add(q_file.relative_to(core).as_posix())
+                    break
+                if q_pkg in mods:
+                    deps.add(q_pkg.relative_to(core).as_posix())
+                    break
         graph[rel] = deps
     found: set[tuple[str, ...]] = set()
     def dfs(start: str, node: str, path: list[str], seen: set[str]) -> None:
@@ -337,16 +323,19 @@ def check_extensions(core: Path) -> None:
                     f"{p.relative_to(core.parent)}: 扩展 {own} 不得导入其他扩展：{t}")
 
 
-OUTSOURCED = frozenset({"web", "asr", "llm"})
-OUTSOURCED_ALLOWED = frozenset({
-    "engine", "runtime", "__init__",
+OUTSOURCED = ("llm", "web")
+OUTSOURCED_EXEMPT = frozenset({
+    "__init__.py", "engine.py", "runtime.py",
+    "infra/__init__.py", "infra/llm.py", "infra/web.py",
 })
 
 
 def check_outsourced(core: Path) -> None:
-    for p in sorted(core.glob("*.py")):
-        name = p.stem
-        if name in OUTSOURCED or name in OUTSOURCED_ALLOWED:
+    for p in sorted(core.rglob("*.py")):
+        if "__pycache__" in p.parts:
+            continue
+        rel = p.relative_to(core).as_posix()
+        if rel in OUTSOURCED_EXEMPT:
             continue
         for i, line in enumerate(
                 p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -354,10 +343,10 @@ def check_outsourced(core: Path) -> None:
             if t.startswith("#"):
                 continue
             for mod in OUTSOURCED:
-                hit = (f"app_core.{mod}" in t) or (
-                    t.startswith("from app_core import") and re.search(rf"\b{mod}\b", t))
+                hit = (f"app_core.infra.{mod}" in t) or (
+                    t.startswith("from app_core.infra import") and re.search(rf"\b{mod}\b", t))
                 if hit:
-                    WARNS.append(f"{p.name}:{i}: import 外包模块 {mod}（见 docs/01-架构与扩展.md）")
+                    WARNS.append(f"{rel}:{i}: import 外包模块 {mod}（见 docs/01-架构与扩展.md）")
 
 
 def main() -> int:

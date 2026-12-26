@@ -165,7 +165,7 @@ async def _call_summary(core: Any, messages: list[dict[str, str]]) -> str:
 
 async def generate(core: Any, store: Any, data_dir: Path, session: str,
                    *, days: int = 7, core_port: Any = None) -> str:
-    from app_core import forget_policy
+    from app_core.storage import forget_policy
 
     eff_days = max(1, min(30, int(days or 7)))
     if not session or not hasattr(core, "recent_messages_since"):
@@ -348,7 +348,8 @@ def _parse_indices(raw_selector: str, total: int) -> list[int] | None:
 
 def keep(store: Any, data_dir: Path, raw_selector: str,
          *, session: str = "", core_port: Any = None) -> str:
-    from app_core import audit, forget_policy
+    from app_core.host import audit
+    from app_core.storage import forget_policy
 
     pending = _load_pending(data_dir)
     if not pending:

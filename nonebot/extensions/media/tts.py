@@ -10,9 +10,10 @@ import base64
 import time
 from pathlib import Path
 
-from app_core import audio, config, http_client
+from app_core.infra import audio, http_client
+from app_core import config
 from app_core import paths as _paths
-from app_core.provider_routes import model_route, service_route
+from app_core.infra.provider_routes import model_route, service_route
 from app_core.kernel import keys
 
 audio_duration_ms = audio.duration_ms

@@ -75,12 +75,10 @@ def check_no_print(p: Path) -> list[str]:
 def lint_core(name: str | None) -> tuple[list[str], list[str]]:
     fails: list[str] = []
     warns: list[str] = []
-    files = sorted(CORE.glob("*.py"))
+    files = sorted(p for p in CORE.rglob("*.py") if "__pycache__" not in p.parts)
     if name:
         files = [f for f in files if f.stem == name]
     for f in files:
-        # 不能跳过 __init__.py：`import nonebot` 写在这里同样是分层红线违规，
-        # 之前整包跳过，等于给了一个后门（实测确实漏掉了）。
         problems = check_syntax(f) + check_no_nonebot(f) + check_no_print(f)
         for msg in problems:
             fails.append(f"{_rel(f)}: {msg}")
@@ -302,7 +300,7 @@ _MEM_MODULES = frozenset({"memory", "profile", "wiki", "kb", "diary", "learn"})
 # 装配点与实现层豁免：chat 持有 Memory 实例，memory_port 就是适配器本身，
 # memory/kb/wiki/learn/review/purge/web 是存储实现及它们的内部协作。
 _MEM_EXEMPT = frozenset({
-    "app_core/forget_policy.py", "app_core/memory_port.py",
+    "app_core/storage/forget_policy.py", "app_core/storage/memory_port.py",
 })
 
 _MEM_ALLOWED: dict[str, dict[str, set[str]]] = {}

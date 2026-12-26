@@ -44,7 +44,7 @@ def should_read(text: str) -> bool:
 
 async def _wttr(city_name: str) -> dict | None:
     try:
-        from app_core import http_client
+        from app_core.infra import http_client
 
         r = await http_client.request(
             "GET", f"https://wttr.in/{city_name}",
@@ -62,7 +62,7 @@ async def _wttr(city_name: str) -> dict | None:
 
 async def _search(city_name: str) -> dict | None:
     try:
-        from app_core import web
+        from app_core.infra import web
 
         res = await web.search(f"{city_name}今天天气", 3)
         if not res or res.startswith(("搜索失败", "没搜到")):

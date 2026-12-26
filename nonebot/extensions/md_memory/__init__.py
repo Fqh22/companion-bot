@@ -72,7 +72,7 @@ def _build_match_query(query: str) -> str:
 
 def _is_suppressed(meta: dict, nid: str, body: str) -> bool:
     try:
-        from app_core import forget_policy
+        from app_core.storage import forget_policy
         doc_id = str(meta.get("legacy_doc_id") or nid)
         msg_ids = meta.get("source_msg_ids") or ()
         if not isinstance(msg_ids, (list, tuple)):
@@ -444,7 +444,7 @@ class MarkdownPort:
         self.store, self.core = store, core
 
     async def recall(self, query, types=("fact",), limit=5, qv=None, touch=True, trace=None):
-        from app_core.memory_port import MemoryItem
+        from app_core.storage.memory_port import MemoryItem
         if "fact" not in types:
             return []
         hits = await asyncio.to_thread(self.store.search, query, limit=limit)
@@ -459,7 +459,7 @@ class MarkdownPort:
         return meta["id"]
 
     async def forget(self, ref, type="fact"):
-        from app_core import forget_policy
+        from app_core.storage import forget_policy
         path = self.store._note_path(ref)
         if type != "fact" or not path or not path.is_file():
             return False
@@ -471,10 +471,10 @@ class MarkdownPort:
 
 
 def setup(ctx) -> None:
-    from app_core.extension_state import TextState
+    from app_core.infra.extension_state import TextState
 
     def sanitize(name, raw):
-        from app_core import forget_policy
+        from app_core.storage import forget_policy
         meta, body = _decode(Path(name), raw)
         source = meta.get("source_msg_ids") or ()
         if not isinstance(source, (list, tuple)):
@@ -681,8 +681,8 @@ def setup(ctx) -> None:
         user_text = str(view.get("user_text") or "").strip()
         if not user_text or user_text.startswith("/"):
             return ""
-        from app_core import forget_policy
-        from app_core.memory_port import MemoryItem
+        from app_core.storage import forget_policy
+        from app_core.storage.memory_port import MemoryItem
         from extensions.md_memory.policy import choose, terms
 
         recent: list[str] = []
@@ -738,7 +738,7 @@ def setup(ctx) -> None:
 
     async def _extract_memories(session: str) -> None:
         import json as _json
-        from app_core import forget_policy
+        from app_core.storage import forget_policy
 
         if not hasattr(ctx.core, "history") or not hasattr(ctx.core, "complete_summary"):
             return

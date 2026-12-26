@@ -21,11 +21,11 @@ from nonebot.adapters.onebot.v11 import (
 )
 
 from app_core import config
-from app_core import turn as turn_mod
-from app_core.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
-from app_core.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt
-from app_core.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
-from app_core.files import MAX_IMAGES, parse, remember_pending, save_from_segment, save_image
+from app_core.channel import turn as turn_mod
+from app_core.channel.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
+from app_core.channel.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt
+from app_core.channel.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
+from app_core.infra.files import MAX_IMAGES, parse, remember_pending, save_from_segment, save_image
 from adapters.qq import to_inbound
 from companion_core import shared_application
 
@@ -73,8 +73,8 @@ async def _speak_later(sid: str, text: str, rewrite: bool = True) -> None:
     """后台合成语音并发送。公共编排在 app_core/outbound.py。"""
     if tts is None:
         return
-    from app_core import outbound
-    from app_core.message import Part
+    from app_core.channel import outbound
+    from app_core.channel.message import Part
 
     ch = QQChannel()
     await outbound.speak_later(

@@ -4,8 +4,8 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-from app_core import audio, http_client
-from app_core.provider_routes import service_route
+from app_core.infra import audio, http_client
+from app_core.infra.provider_routes import service_route
 
 MAX_SECONDS = 30.0
 MAX_BYTES = 25 * 1024 * 1024

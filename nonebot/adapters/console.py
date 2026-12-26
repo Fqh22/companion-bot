@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from app_core.command_types import CommandContext, default_registry
-from app_core.delivery import Capability
+from app_core.host.command_types import CommandContext, default_registry
+from app_core.channel.delivery import Capability
 from app_core.engine import Engine, InboundMessage, OutboundMessage
-from app_core.runner import TurnRunner
+from app_core.channel.runner import TurnRunner
 
 
 class ConsoleChannel:

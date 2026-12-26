@@ -19,7 +19,7 @@ def _wrap(text: str) -> str:
 
 
 def setup(ctx) -> None:
-    from app_core import web
+    from app_core.infra import web
     from extensions.web_ext import weather
 
     auto_weather = bool(ctx.config.get("auto_weather", True))

@@ -123,7 +123,7 @@ class InboxHandler:
         return f"./assets/{dest.name}"
 
     async def _fetch_link(self, url: str) -> tuple[str, str]:
-        from app_core import web
+        from app_core.infra import web
 
         try:
             html, _final, status = await asyncio.wait_for(web.fetch(url), timeout=15.0)

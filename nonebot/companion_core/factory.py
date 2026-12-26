@@ -56,7 +56,8 @@ class Application:
     def _record_latency_settings(self) -> None:
         if not hasattr(self.core, "reply_deadline"):
             return
-        from app_core import config, round_timing
+        from app_core import config
+        from app_core.channel import round_timing
 
         try:
             version = (Path(__file__).resolve().parents[1] / ".deployed_sha").read_text(
@@ -97,7 +98,7 @@ class Application:
                 await asyncio.gather(task, return_exceptions=True)
             self._catch_up_task = None
             if self._started:
-                from app_core import http_client
+                from app_core.infra import http_client
 
                 for _, stop in reversed(self._background):
                     try:

@@ -35,12 +35,12 @@ from lark_oapi.api.im.v1 import (
 from nonebot import get_driver, logger
 
 from app_core import config, paths
-from app_core.files import parse, remember_pending
-from app_core.inbound_turns import InboundTurns
-from app_core.turn import Turn
-from app_core.delivery import BUFFERED, Capability, DeliveryResult, Receipt
-from app_core.seen import BoundedSeen
-from app_core.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
+from app_core.infra.files import parse, remember_pending
+from app_core.channel.inbound_turns import InboundTurns
+from app_core.channel.turn import Turn
+from app_core.channel.delivery import BUFFERED, Capability, DeliveryResult, Receipt
+from app_core.channel.seen import BoundedSeen
+from app_core.channel.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
 from adapters.feishu import parse_content, to_inbound
 
 # 和 QQ 共用宿主启动的同一个应用。
@@ -342,7 +342,7 @@ async def _speak_later(session: str, chat_id: str, text: str,
     """文字发完后补一条语音。公共编排在 app_core/outbound.py。"""
     if tts is None:
         return
-    from app_core import outbound
+    from app_core.channel import outbound
 
     ch = FeishuChannel(session="", chat_id=chat_id)
     await outbound.speak_later(
