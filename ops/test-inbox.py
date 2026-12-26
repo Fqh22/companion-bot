@@ -105,6 +105,26 @@ async def run_checks() -> None:
             check("文件复制并写入摘录",
                   "文件摘要正文" in file_text and "./assets/" in file_text, file_text[:200])
 
+            # 守卫必须有测试锁住：路径穿越回落、文件名清洗。没有用例的守卫会在下次重构时消失。
+            from extensions.inbox_ext import InboxHandler as _IH, _safe_filename as _sf
+
+            check("inbox dir 配置穿越时回落到 DATA/inbox",
+                  _IH(inbox_dir="../../etc").inbox_dir == (paths.DATA / "inbox").resolve(),
+                  str(_IH(inbox_dir="../../etc").inbox_dir))
+            check("_safe_filename 剥掉目录成分",
+                  _sf("../../evil.sh") == "evil.sh" and "/" not in _sf("a/b:c")
+                  and "\\" not in _sf("..\\..\\x.png") and _sf("..") == "file",
+                  f"{_sf('../../evil.sh')!r} {_sf('a/b:c')!r} {_sf('..')!r}")
+            evil_src = tmp / "evil.bin"
+            evil_src.write_bytes(b"x")
+            md_evil, _ = await inbox.capture(file_path=str(evil_src), file_name="../../escape.sh",
+                                             file_body="x", message_id="m6")
+            assets_dir = (paths.DATA / "inbox" / "assets").resolve()
+            escaped = [p for p in assets_dir.glob("*escape*")]
+            check("恶意 file_name 落入 assets/ 而非逃逸目录",
+                  len(escaped) == 1 and escaped[0].parent == assets_dir and md_evil.is_file(),
+                  [str(p) for p in escaped])
+
             cmd_out = await rt.extensions.dispatch_text("/inbox 3", session="private:42", user_id="42", is_owner=True)
             check("/inbox 命令返回最近条目",
                   cmd_out is not None and "最近 3 条收件箱" in cmd_out and md_file.name in cmd_out,

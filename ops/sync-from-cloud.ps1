@@ -10,9 +10,14 @@
 # local_dir 必须在共享工作区（Documents/ai）和本仓库之外。备份包含 keys.json。
 #
 # 用法：powershell -File ops/sync-from-cloud.ps1
+#   只重跑 inbox 回拉（不碰 SSH/配置）：-InboxOnly -Tarball <本地 cloud-*.tgz 路径>
 # 计划和登录补拉统一由本机 DSH-Memory-Backup 调度器调用。
 
-param([switch]$SkipRetention)
+param(
+    [switch]$SkipRetention,
+    [switch]$InboxOnly,
+    [string]$Tarball = ""
+)
 
 $ErrorActionPreference = "Continue"
 
@@ -26,8 +31,57 @@ function Write-Log($msg) {
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
 }
 
+function Import-InboxFromBackup([string]$Tgz) {
+    # 从已落地的备份包解出 nonebot-data/inbox/ → <ai>/_drafts/inbox/，只增不覆盖。
+    # 云端 inbox_ext 把飞书便签落在 /opt/nonebot/data/inbox/，cloud-backup.sh 每天打进包，
+    # 所以不再开一次 SSH。失败只记日志：回拉是附带的，不能拖垮备份和时间戳。
+    # 注意不用 Test-BackupDirAllowed——那是禁入守卫（备份含 keys.json）；inbox 是便签，
+    # 目的地本来就该在共享工作区里，所以这里是正向检查。
+    $destFull = [System.IO.Path]::GetFullPath((Join-Path (Split-Path $Root -Parent) "_drafts\inbox"))
+    $shared   = [System.IO.Path]::GetFullPath((Join-Path $env:USERPROFILE "Documents\ai")).TrimEnd('\') + '\'
+    if (-not $destFull.StartsWith($shared, [StringComparison]::OrdinalIgnoreCase)) {
+        Write-Log "inbox 回拉跳过：目的地不在共享工作区内（$destFull）"; return 0
+    }
+    if (-not $Tarball -or -not (Test-Path -LiteralPath $Tgz)) {
+        Write-Log "inbox 回拉跳过：备份包不存在（$Tgz）"; return 0
+    }
+    $members = @(& tar -tzf $Tgz 2>$null | Where-Object { $_ -like 'nonebot-data/inbox/*' })
+    if ($LASTEXITCODE -ne 0) { Write-Log "inbox 回拉失败：无法列出备份包内容（$Tgz）"; return 1 }
+    if ($members.Count -eq 0) {
+        Write-Log "inbox 回拉：备份包内无 nonebot-data/inbox/（尚未部署 inbox_ext 或为空）"; return 0
+    }
+    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("inbox-pull-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    $added = 0
+    try {
+        & tar -xzf $Tgz -C $stage 'nonebot-data/inbox' 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "tar 解包失败" }
+        $src = Join-Path $stage 'nonebot-data\inbox'
+        foreach ($f in Get-ChildItem -LiteralPath $src -Recurse -File) {
+            $rel = $f.FullName.Substring($src.Length).TrimStart('\')
+            $dst = Join-Path $destFull $rel
+            # 只增不覆盖：本地改过的便签不能被云端版本冲掉
+            if (Test-Path -LiteralPath $dst) { continue }
+            New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+            Copy-Item -LiteralPath $f.FullName -Destination $dst
+            $added++
+        }
+        Write-Log ("inbox 回拉完成：新增 {0} 个文件 → {1}" -f $added, $destFull)
+        return 0
+    } catch {
+        Write-Log "inbox 回拉失败（不影响备份）：$($_.Exception.Message)"; return 1
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 New-Item -ItemType Directory -Force -Path (Split-Path $LogFile) | Out-Null
 Write-Log "=== pull start ==="
+
+if ($InboxOnly) {
+    # 单独重跑/验证 inbox 回拉，不走配置检查和 SSH
+    exit (Import-InboxFromBackup $Tarball)
+}
 
 if (-not (Test-Path $ConfigFile)) {
     Write-Log "缺少配置：$ConfigFile（模板见 ops/sync-config.example.json）"
@@ -138,6 +192,8 @@ if ($stampOk) {
     & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 $SshHost `
         "echo $epoch > /opt/nonebot/ops/.local-pull-ts" 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Log "写本地拉取时间戳失败（不影响本次备份）" }
+    # 备份和时间戳都落地之后，再顺手把 inbox 解出来。放在最后：它的失败不影响上面任何一步。
+    [void](Import-InboxFromBackup $newestLocal)
 } else {
     Write-Log "最新备份未完整落地，不更新拉取时间戳"
 }

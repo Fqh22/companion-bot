@@ -69,9 +69,13 @@ send() {
 
 send_feishu_fallback() {
     local msg="$1"
+    # dedup-key 必须按「通知种类」分开：告警和恢复共用一个 key 时，恢复通知会被
+    # 刚发过的告警的 3600s 冷却吞掉——恰恰是 QQ 挂了、只能走飞书的那段时间最需要它。
+    local key="${2:-cloud-health}"
+    local title="${3:-云端健康告警}"
     [ -f /opt/nonebot/ops/feishu-alert.py ] || return 1
     printf '%s' "$msg" | "$PY" /opt/nonebot/ops/feishu-alert.py \
-        --title "云端健康告警" --dedup-key "cloud-health" --cooldown 3600 >/dev/null 2>&1
+        --title "$title" --dedup-key "$key" --cooldown 3600 >/dev/null 2>&1
 }
 
 if [ "${1:-}" = "--test-alert" ]; then
@@ -212,7 +216,7 @@ if [ "${#probs[@]}" -eq 0 ]; then
         rec="$(printf '✅ 云端机器人已恢复\n%s' "$(date '+%m-%d %H:%M')")"
         if send "$rec"; then
             log "recovered, alert sent"
-        elif send_feishu_fallback "$rec"; then
+        elif send_feishu_fallback "$rec" "cloud-health-recovered" "云端机器人已恢复"; then
             log "recovered, feishu fallback sent"
         else
             log "recovered, alert send failed"; log_alert "$rec"
