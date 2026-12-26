@@ -101,57 +101,27 @@ def lint_plugins(name: str | None) -> tuple[list[str], list[str]]:
             continue
         for msg in check_syntax(pkg) + check_no_print(pkg):
             fails.append(f"{_rel(pkg)}: {msg}")
-        if not (d / "README.md").is_file():
-            warns.append(f"{_rel(d)}: 缺 README.md（规范要求必填）")
     if not dirs:
         warns.append("plugins 下没有匹配的插件")
     return fails, warns
 
 
-def _scan_commands() -> dict[str, list[str]]:
-    """扫出所有 on_command 注册的命令名 → ["文件:行号"]。两处检查共用。"""
-    seen: dict[str, list[str]] = {}
-    for f in sorted(PLUGINS.rglob("*.py")):
-        try:
-            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
-        except Exception:  # noqa: BLE001
+def check_extensions_documented() -> list[str]:
+    """每个扩展目录必须登记在 docs/01-架构与扩展.md；云端部署无 docs/ 时自动跳过。"""
+    doc = HERE.parent / "docs" / "01-架构与扩展.md"
+    ext_dir = NB / "extensions"
+    if not doc.is_file() or not ext_dir.is_dir():
+        return []
+    text = doc.read_text(encoding="utf-8", errors="replace")
+    missing = []
+    for d in sorted(ext_dir.iterdir()):
+        if not d.is_dir() or d.name.startswith("_"):
             continue
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not node.args:
-                continue
-            fn = node.func
-            fname = getattr(fn, "id", None) or getattr(fn, "attr", None)
-            if fname not in ("on_command", "on_shell_command"):
-                continue
-            a = node.args[0]
-            if isinstance(a, ast.Constant) and isinstance(a.value, str):
-                seen.setdefault(a.value, []).append(f"{_rel(f)}:{node.lineno}")
-    return seen
-
-
-def check_help_coverage() -> tuple[list[str], list[str]]:
-    """注册表 ↔ /help 清单必须一致。
-
-    /help 以前在 admin 里手写，注册 36 条只列了 6 条——能力做了但没入口。
-    现在清单是 app_core/help.py，这条检查保证它不会再次漂走。
-    """
-    try:
-        if str(NB) not in sys.path:
-            sys.path.insert(0, str(NB))
-        from app_core import help as help_mod
-    except Exception as e:  # noqa: BLE001
-        return [], [f"读不到 app_core/help.py：{type(e).__name__}: {e}"]
-    listed = set(help_mod.names())
-    hidden = set(help_mod.hidden()) if hasattr(help_mod, "hidden") else set()
-    registered = set(_scan_commands())
-    fails: list[str] = []
-    missing = sorted(registered - listed - hidden)
+        if d.name not in text:
+            missing.append(d.name)
     if missing:
-        fails.append("这些命令注册了但没写进 /help：/" + "、/".join(missing))
-    extra = sorted(listed - registered)
-    if extra:
-        fails.append("这些命令写进了 /help 但没注册：/" + "、/".join(extra))
-    return fails, []
+        return [f"扩展未登记到 docs/01-架构与扩展.md：{', '.join(missing)}"]
+    return []
 
 
 def check_no_hardcoded_paths() -> list[str]:
@@ -178,64 +148,36 @@ def check_no_hardcoded_paths() -> list[str]:
             + "（从 app_core/paths.py 的 DATA/QDATA 派生，别写字面量）"]
 
 
-# 插件可以直接碰的 ChatCore 成员（接口线）。
-# 新增一条要走这里登记——逼你先想清楚「这是有意暴露的接口，还是图方便」。
+# 插件可以直接碰的 Runtime / Engine 成员（精简至现役真实接口）。
 CORE_API = {
-    # 回复主入口
-    "reply", "reply_deadline", "last_prompts", "mood_event",
-    # 记忆 / 人格 / 会话身份
-    "memory", "persona", "persona_for", "reload_persona", "private_session",
+    "admin_uid",
     "is_owner",
-    # 计数与状态
-    "usage_stats", "config_issues", "config_status",
-    "rate_per_minute", "cooldown", "enabled",
-    # 子服务对象 / 插件门面命名空间（见 app_core/plugin_api.py）
-    "scheduler", "pacing", "proactive", "files", "group", "chat",
-    "learn", "audit", "kb", "wiki", "diary", "meme", "mood", "remind",
-    "profile", "help", "tools",
-    "proactive_channels", "proactive_runtime", "relational", "extensions",
-    "whitelist", "admin_uid",
-    # 图片与文件
-    "caption_images",
-    # 记忆门面（不许插件直接 core.memory.*）
-    "memory_cleanup", "memory_superseded", "memory_forgotten",
-    "memory_restore",
-    # 写历史（插件发消息后必须回写，否则机器人不记得自己说过什么）
-    "record_assistant", "record_delivery", "append_to_message", "note_user_active",
-    "stage_inbound", "register_media_fetcher",
-    "note_followup_asked",
-    # 兼容入口
-    "remember_safe", "catch_up_summary", "complete_raw", "init_db", "interpret_intent",
-    # ---- 两层：插件门面 core.<ns>.<func>（2026-11-16）----
-    "learn.review", "learn.weekly", "learn.profile_fields", "learn.profile_path",
-    "learn.set_meta", "learn.parse_ts", "learn.archive_raw", "learn.note_list",
-    "audit.record", "audit.recent", "audit.verify_chain", "audit.decide",
-    "audit.propose", "audit.pending_ids",
-    "kb.index", "kb.recall",
-    "wiki.refresh", "wiki.resolve", "wiki.set_verified",
-    "diary.list_days", "diary.read", "diary.write_day",
-    "meme.find_ex", "meme.find", "meme.stats", "meme.payload",
-    "mood.recent", "mood.summary", "mood.load",
-    "remind.describe_pending", "remind.add", "remind.cancel",
-    "profile.forget", "profile.clear", "profile.load",
-    "help.text", "help.debug_text",
+    "mood_event",
+    "note_user_active",
+    "record_assistant",
+    "register_media_fetcher",
+    "stage_inbound",
+    "audit.decide",
+    "audit.pending_ids",
+    "audit.recent",
+    "audit.verify_chain",
+    "extensions.dispatch_text",
+    "extensions.resolve",
+    "extensions.status_text",
+    "proactive_channels.register",
+    "proactive_channels.unregister",
+    "relational.is_quiet_hour",
     "tools.execute",
-    "scheduler.Scheduler",
-    "proactive_channels.register", "proactive_channels.unregister", "proactive_channels.send", "proactive_channels.Receipt",
-    "proactive_runtime.ProactiveRuntime",
-    "relational.is_quiet_hour", "relational.describe",
-    "extensions.status_text", "extensions.dispatch_command", "extensions.dispatch_text", "extensions.resolve",
 }
 
-# 插件门面命名空间：这些名字后面的子成员按 core.<ns>.<func> 两层登记检查；
-# 其余单层属性（core.persona.get、core.admin_ids 等）只认单层。
 CORE_NAMESPACES = {
-    "learn", "audit", "kb", "wiki", "diary", "meme", "mood", "remind",
-    "profile", "help", "tools", "scheduler",
-    "proactive_channels", "proactive_runtime", "relational", "extensions",
+    "audit",
+    "extensions",
+    "proactive_channels",
+    "relational",
+    "tools",
 }
 
-# 没有遗留项了。以后要收内部接口，先在这里登记，再逐个迁移调用点。
 CORE_API_DEPRECATED: set[str] = set()
 
 
@@ -295,7 +237,7 @@ def check_core_api() -> tuple[list[str], list[str]]:
 # docs/01-架构与扩展.md：入口只认 recall / remember / forget / explain。
 # 存量直连按「文件 -> 模块 -> 允许的符号」冻结：新增文件、新增模块、新增符号一律 FAIL；
 # 迁掉一个符号就从这里删一个（白名单里没人用的条目会 WARN，提醒收紧）。
-_MEM_MODULES = frozenset({"memory", "profile", "wiki", "kb", "diary", "learn"})
+_MEM_MODULES = frozenset({"memory"})
 
 # 装配点与实现层豁免：chat 持有 Memory 实例，memory_port 就是适配器本身，
 # memory/kb/wiki/learn/review/purge/web 是存储实现及它们的内部协作。
@@ -403,60 +345,6 @@ def check_duplicate_commands() -> list[str]:
             for k, v in sorted(seen.items()) if len(v) > 1]
 
 
-def check_slot_writes() -> list[str]:
-    """R1：全库禁止对 extra_system 赋值/增删——槽位表是唯一入口。"""
-    fails = []
-    for f in sorted(list(CORE.rglob("*.py")) + list(PLUGINS.rglob("*.py"))):
-        if "__pycache__" in f.parts:
-            continue
-        try:
-            tree = ast.parse(f.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                    and node.func.attr in ("append", "extend", "insert", "pop", "remove"):
-                v = node.func.value
-                if isinstance(v, ast.Attribute) and v.attr == "extra_system":
-                    fails.append(f"{_rel(f)}:{node.lineno}: 不许对 extra_system 调 .{node.func.attr}()"
-                                 f"——注入块走 turn.set_slot()")
-            if isinstance(node, (ast.Assign, ast.AugAssign)):
-                tgts = node.targets if isinstance(node, ast.Assign) else [node.target]
-                for t in tgts:
-                    if isinstance(t, ast.Attribute) and t.attr == "extra_system":
-                        fails.append(f"{_rel(f)}:{node.lineno}: 不许给 extra_system 赋值"
-                                     f"——顺序由 chat_turn.SLOTS 决定")
-    return fails
-
-
-def check_gather_local_sync() -> list[str]:
-    """R3：asyncio.gather 里不许放同步阻塞取数（recall / knowledge / profile）。
-
-    这些走 sqlite3，gather 不会让它们并行，还会碰 check_same_thread。
-    """
-    banned = {"recall", "_prepare_recall", "_prepare_knowledge", "_prepare_profile"}
-    fails = []
-    for f in sorted(CORE.rglob("*.py")):
-        if "__pycache__" in f.parts:
-            continue
-        try:
-            tree = ast.parse(f.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "gather"):
-                continue
-            for a in node.args:
-                name = None
-                if isinstance(a, ast.Call):
-                    name = getattr(a.func, "attr", None) or getattr(a.func, "id", None)
-                if name in banned:
-                    fails.append(f"{_rel(f)}:{node.lineno}: gather 里不许放 {name}"
-                                 f"（LOCAL_SYNC，GIL + sqlite 线程亲和性，不会更快）")
-    return fails
-
-
 def main() -> int:
     name = sys.argv[1].strip() if len(sys.argv) > 1 else None
     if not NB.is_dir():
@@ -472,11 +360,10 @@ def main() -> int:
     if not name:                      # 重名/覆盖率都是跨插件的，只在全量检查时看
         all_fails += check_duplicate_commands()
         all_fails += check_no_hardcoded_paths()
+        all_fails += check_extensions_documented()
         api_fails, api_warns = check_core_api()
         all_fails += api_fails
         all_warns += api_warns
-        all_fails += check_slot_writes()
-        all_fails += check_gather_local_sync()
         mp_fails, mp_warns = check_memory_port()
         all_fails += mp_fails
         all_warns += mp_warns

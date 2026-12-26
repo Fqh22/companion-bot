@@ -52,6 +52,11 @@ def main() -> None:
             hp = tmp / "hp.py"
             hp.write_text('DB = "/opt/nonebot/data/x.db"\n', encoding="utf-8")
             check("抓硬编码 /opt", bool(lp.check_no_hardcoded_paths()))
+            nested = tmp / "infra" / "nested_bad.py"
+            nested.parent.mkdir(parents=True, exist_ok=True)
+            nested.write_text("import nonebot\n", encoding="utf-8")
+            nfails, _ = lp.lint_core(None)
+            check("抓子包内 app_core import nonebot", any("nested_bad.py" in x for x in nfails), str(nfails))
         finally:
             lp.CORE, lp.PLUGINS = old_core, old_plugins
 

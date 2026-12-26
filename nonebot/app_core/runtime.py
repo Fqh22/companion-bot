@@ -617,191 +617,211 @@ class Runtime(HistoryMixin):
             lines.append("工具调用：（本轮未调用工具）")
         return "\n".join(lines)
 
+    async def _dispatch_slash_command(self, session, user_text, owner, policy, caps, on_sentence):
+        try:
+            cmd_text = await self.extensions.dispatch_text(user_text, session=session, is_owner=owner)
+        except Exception:
+            cmd_text = "命令暂时不可用。"
+        if cmd_text is None:
+            return None
+        chunks = plan_delivery(cmd_text, policy, caps)
+        if on_sentence:
+            retry = []
+            for part in chunks:
+                if await on_sentence(part) is False:
+                    retry.append(part)
+            chunks = retry
+        return chunks
+
+    async def _prepare_turn_prompt(self, session, user_text, images, *, view, store_text,
+                                   window, event_ids, quote_text, timing):
+        history = await self.history(session)
+        last_ts = await self.last_user_ts(session)
+        gap_hours = max(0.0, (time.time() - last_ts) / 3600.0) if last_ts else 0.0
+        inbound_mid = await self.persist_inbound(
+            session, user_text if store_text is None else store_text,
+            window=window, event_ids=event_ids, turn_id=view["rid"])
+        if inbound_mid and int(inbound_mid) > 0:
+            ACTIVE_INBOUND_ID.set(int(inbound_mid))
+        if timing:
+            timing.mark("inbound_saved")
+
+        stable, dynamic = await self.extensions.context(view, int(self._kernel.get("context_chars", 4000)))
+        persona = self.persona_for(session).get("system_prompt", "")
+        system = "\n\n".join(x for x in (persona, _BASE_GUARD, stable) if x)
+        messages = [{"role": "system", "content": system}] if system else []
+        messages.extend(_format_history_row(row) for row in history)
+        quote = str(quote_text or "").strip()
+        tail_parts = [x for x in (
+            dynamic,
+            f"（引用前文：{quote}）" if quote else "",
+            f"（{_now_line(gap_hours=gap_hours)}）",
+        ) if x]
+        context_header = "\n".join(tail_parts)
+
+        image_parts = []
+        for img in (images or ()):
+            url = _image_data_url(img)
+            if url:
+                image_parts.append({"type": "image_url", "image_url": {"url": url}})
+        has_images = bool(image_parts)
+        if has_images:
+            base_text = user_text or "[发了图片]"
+            text_part = f"{context_header}\n\n{base_text}" if context_header else base_text
+            user_content = [{"type": "text", "text": text_part}, *image_parts]
+        else:
+            user_content = f"{context_header}\n\n{user_text}" if context_header else user_text
+        messages.append({"role": "user", "content": user_content})
+        return messages, {
+            "system_chars": len(system),
+            "persona_chars": len(persona),
+            "stable_chars": len(stable),
+            "stable_preview": stable[:200],
+            "history_count": len(history),
+            "history_chars": sum(len(str(r.get("content") or "")) for r in history),
+            "dynamic_tail": context_header[:600],
+            "has_images": has_images,
+        }
+
+    async def _run_model_turn(self, messages, *, owner, has_images, on_sentence,
+                              policy, caps, outgoing, tool_trace):
+        active_model = self.vision_model if (has_images and self.vision_model) else None
+        display_model = active_model or str(getattr(self.llm, "model", "") or "unknown")
+
+        async def _complete(m, t):
+            if active_model:
+                return await self.llm.complete(m, t, model=active_model)
+            return await self.llm.complete(m, t)
+
+        async def _stream(m, t, cb):
+            if active_model:
+                return await self.llm.stream(m, t, cb, model=active_model)
+            return await self.llm.stream(m, t, cb)
+
+        banned = set() if owner else self.tools.names() - self.extensions.public_tools()
+        available_tools = [t for t in self.tools.all_tools()
+                           if (t.get("function") or {}).get("name") not in banned]
+        avail_names = [str((t.get("function") or {}).get("name") or "") for t in available_tools]
+        max_parts = min(max(1, int(policy.max_parts)), max(1, int(caps.max_parts)))
+
+        if on_sentence is not None and not available_tools:
+            full_parts: list[str] = []
+            emitter = _StreamEmitter(on_sentence, policy, caps, max_parts, set())
+
+            async def _on_delta(delta: str) -> None:
+                if not delta:
+                    return
+                full_parts.append(delta)
+                await emitter.feed(delta)
+
+            msg = await _stream(messages, [], _on_delta)
+            if msg.get("stream_finished") is False:
+                text = ""
+                chunks = list(emitter.failed_chunks)
+            else:
+                text = _strip_leading_timestamp(msg.get("content") or "".join(full_parts))
+                chunks = await emitter.finish_round(text)
+            return text, chunks, display_model, avail_names
+
+        tracing_tools = _TracingTools(self.tools, tool_trace)
+        if on_sentence is not None:
+            emitter = _StreamEmitter(on_sentence, policy, caps, max_parts, tracing_tools.names())
+            text = _strip_leading_timestamp(await tool_loop.run(
+                self, messages, complete=_complete, stream=_stream,
+                tools_mod=tracing_tools, tools_banned=banned,
+                max_rounds=self.max_tool_rounds, tool_timeout=self.tool_timeout,
+                total_timeout=self.tool_total, images=outgoing,
+                on_text=None, on_live_delta=emitter.feed,
+                on_live_reset=emitter.reset_round))
+            chunks = await emitter.finish_round(text) if text else list(emitter.failed_chunks)
+        else:
+            text = _strip_leading_timestamp(await tool_loop.run(
+                self, messages, complete=_complete, stream=_stream,
+                tools_mod=tracing_tools, tools_banned=banned,
+                max_rounds=self.max_tool_rounds, tool_timeout=self.tool_timeout,
+                total_timeout=self.tool_total, images=outgoing,
+                on_text=None))
+            chunks = plan_delivery(text, policy, caps)
+        return text, chunks, display_model, avail_names
+
     async def _reply_locked(self, session, user_text, images=None, *, on_sentence=None, store_text=None,
                             defer_history=False, window="", event_ids=(), quote_text=None, **kwargs):
-            owner = self.is_owner(session)
-            timing = current.get()
-            view = dict(session=session, owner=owner, user_text=user_text,
-                        rid=timing.rid if timing else uuid.uuid4().hex, window=window)
-            policy = kwargs.get("delivery_policy") or DeliveryPolicy()
-            caps = kwargs.get("caps") or Capability()
-            outgoing = []
-            cmd_text = None
-            if not images and (user_text or "").strip().startswith("/"):
-                try:
-                    cmd_text = await self.extensions.dispatch_text(user_text, session=session, is_owner=owner)
-                except Exception:
-                    cmd_text = "命令暂时不可用。"
-            if cmd_text is not None:
-                chunks = plan_delivery(cmd_text, policy, caps)
-                if on_sentence:
-                    retry = []
-                    for part in chunks:
-                        if await on_sentence(part) is False:
-                            retry.append(part)
-                    chunks = retry
-                return chunks, outgoing
+        owner = self.is_owner(session)
+        timing = current.get()
+        view = dict(session=session, owner=owner, user_text=user_text,
+                    rid=timing.rid if timing else uuid.uuid4().hex, window=window)
+        policy = kwargs.get("delivery_policy") or DeliveryPolicy()
+        caps = kwargs.get("caps") or Capability()
+        outgoing: list[str] = []
+        if not images and (user_text or "").strip().startswith("/"):
+            cmd_chunks = await self._dispatch_slash_command(
+                session, user_text, owner, policy, caps, on_sentence)
+            if cmd_chunks is not None:
+                return cmd_chunks, outgoing
 
-            history = await self.history(session)
-            last_ts = await self.last_user_ts(session)
-            gap_hours = max(0.0, (time.time() - last_ts) / 3600.0) if last_ts else 0.0
-            inbound_mid = await self.persist_inbound(session, user_text if store_text is None else store_text,
-                                                     window=window, event_ids=event_ids, turn_id=view["rid"])
-            if inbound_mid and int(inbound_mid) > 0:
-                ACTIVE_INBOUND_ID.set(int(inbound_mid))
-            if timing:
-                timing.mark("inbound_saved")
+        messages, meta = await self._prepare_turn_prompt(
+            session, user_text, images, view=view, store_text=store_text,
+            window=window, event_ids=event_ids, quote_text=quote_text, timing=timing)
+        t_inspect = time.perf_counter()
+        tool_trace: list[dict] = []
+        text, chunks, display_model, avail_names = await self._run_model_turn(
+            messages, owner=owner, has_images=meta["has_images"], on_sentence=on_sentence,
+            policy=policy, caps=caps, outgoing=outgoing, tool_trace=tool_trace)
+        forget_filtered = (
+            int(getattr(self, "_last_history_filtered", {}).get(session, 0))
+            + int(getattr(self.extensions, "last_context_filtered", 0))
+        )
+        self._last_inspect[session] = {
+            "model": display_model,
+            **meta,
+            "forget_filtered": forget_filtered,
+            "user_chars": len(str(user_text or "")),
+            "available_tools": avail_names,
+            "tool_trace": tool_trace,
+            "elapsed_ms": int((time.perf_counter() - t_inspect) * 1000),
+            "reply_chars": len(text or ""),
+        }
+        if text and not defer_history:
+            await self.record_delivery(session, text)
+        await self.extensions.emit("after_turn", dict(view, reply=text, reply_text=text))
+        return chunks, outgoing
 
-            stable, dynamic = await self.extensions.context(view, int(self._kernel.get("context_chars", 4000)))
-            persona = self.persona_for(session).get("system_prompt", "")
-            system = "\n\n".join(x for x in (persona, _BASE_GUARD, stable) if x)
-            messages = [{"role": "system", "content": system}] if system else []
-            messages.extend(_format_history_row(row) for row in history)
-            quote = str(quote_text or "").strip()
-            tail_parts = [x for x in (
-                dynamic,
-                f"（引用前文：{quote}）" if quote else "",
-                f"（{_now_line(gap_hours=gap_hours)}）",
-            ) if x]
-            context_header = "\n".join(tail_parts)
 
-            image_parts = []
-            for img in (images or ()):
-                url = _image_data_url(img)
-                if url:
-                    image_parts.append({"type": "image_url", "image_url": {"url": url}})
-            has_images = bool(image_parts)
-            if has_images:
-                base_text = user_text or "[发了图片]"
-                text_part = f"{context_header}\n\n{base_text}" if context_header else base_text
-                user_content = [{"type": "text", "text": text_part}, *image_parts]
-            else:
-                user_content = f"{context_header}\n\n{user_text}" if context_header else user_text
-            messages.append({"role": "user", "content": user_content})
+class _TracingTools:
+    def __init__(self, inner, trace: list[dict]) -> None:
+        self._inner = inner
+        self._trace = trace
 
-            t_inspect = time.perf_counter()
-            tool_trace: list[dict] = []
-            active_model = self.vision_model if (has_images and self.vision_model) else None
-            display_model = active_model or str(getattr(self.llm, "model", "") or "unknown")
+    def all_tools(self):
+        return self._inner.all_tools()
 
-            async def _complete(m, t):
-                if active_model:
-                    return await self.llm.complete(m, t, model=active_model)
-                return await self.llm.complete(m, t)
+    def names(self):
+        return self._inner.names()
 
-            async def _stream(m, t, cb):
-                if active_model:
-                    return await self.llm.stream(m, t, cb, model=active_model)
-                return await self.llm.stream(m, t, cb)
+    def read_only_names(self):
+        return self._inner.read_only_names()
 
-            banned = set() if owner else self.tools.names() - self.extensions.public_tools()
-            available_tools = [t for t in self.tools.all_tools()
-                               if (t.get("function") or {}).get("name") not in banned]
-            avail_names = [str((t.get("function") or {}).get("name") or "") for t in available_tools]
-            history_chars = sum(len(str(r.get("content") or "")) for r in history)
-            forget_filtered = (
-                int(getattr(self, "_last_history_filtered", {}).get(session, 0))
-                + int(getattr(self.extensions, "last_context_filtered", 0))
-            )
-            inspect_rec = {
-                "model": display_model,
-                "system_chars": len(system),
-                "persona_chars": len(persona),
-                "stable_chars": len(stable),
-                "stable_preview": stable[:200],
-                "history_count": len(history),
-                "history_chars": history_chars,
-                "forget_filtered": forget_filtered,
-                "dynamic_tail": context_header[:600],
-                "has_images": has_images,
-                "user_chars": len(str(user_text or "")),
-                "available_tools": avail_names,
-                "tool_trace": tool_trace,
-                "elapsed_ms": 0,
-                "reply_chars": 0,
-            }
-            max_parts = min(max(1, int(policy.max_parts)), max(1, int(caps.max_parts)))
+    def tool_timeout_for(self, name, default):
+        if hasattr(self._inner, "tool_timeout_for"):
+            return self._inner.tool_timeout_for(name, default)
+        return default
 
-            if on_sentence is not None and not available_tools:
-                full_parts: list[str] = []
-                emitter = _StreamEmitter(on_sentence, policy, caps, max_parts, set())
+    def per_turn_cap_for(self, name):
+        if hasattr(self._inner, "per_turn_cap_for"):
+            return self._inner.per_turn_cap_for(name)
+        return None
 
-                async def _on_delta(delta: str) -> None:
-                    if not delta:
-                        return
-                    full_parts.append(delta)
-                    await emitter.feed(delta)
-
-                msg = await _stream(messages, [], _on_delta)
-                if msg.get("stream_finished") is False:
-                    text = ""
-                    chunks = list(emitter.failed_chunks)
-                else:
-                    text = _strip_leading_timestamp(msg.get("content") or "".join(full_parts))
-                    chunks = await emitter.finish_round(text)
-            else:
-                class _TracingTools:
-                    def __init__(self, inner):
-                        self._inner = inner
-
-                    def all_tools(self):
-                        return self._inner.all_tools()
-
-                    def names(self):
-                        return self._inner.names()
-
-                    def read_only_names(self):
-                        return self._inner.read_only_names()
-
-                    def tool_timeout_for(self, name, default):
-                        if hasattr(self._inner, "tool_timeout_for"):
-                            return self._inner.tool_timeout_for(name, default)
-                        return default
-
-                    def per_turn_cap_for(self, name):
-                        if hasattr(self._inner, "per_turn_cap_for"):
-                            return self._inner.per_turn_cap_for(name)
-                        return None
-
-                    async def execute(self, core_arg, name, args, images_arg=None, **ek):
-                        ts0 = time.perf_counter()
-                        res = await self._inner.execute(core_arg, name, args, images_arg, **ek)
-                        res_s = str(res or "")
-                        tool_trace.append({
-                            "name": str(name),
-                            "ms": int((time.perf_counter() - ts0) * 1000),
-                            "chars": len(res_s),
-                            "preview": " ".join(res_s.split())[:60],
-                        })
-                        return res
-
-                tracing_tools = _TracingTools(self.tools)
-                if on_sentence is not None:
-                    emitter = _StreamEmitter(
-                        on_sentence, policy, caps, max_parts, tracing_tools.names())
-                    text = _strip_leading_timestamp(await tool_loop.run(
-                        self, messages, complete=_complete, stream=_stream,
-                        tools_mod=tracing_tools, tools_banned=banned,
-                        max_rounds=self.max_tool_rounds, tool_timeout=self.tool_timeout,
-                        total_timeout=self.tool_total, images=outgoing,
-                        on_text=None, on_live_delta=emitter.feed,
-                        on_live_reset=emitter.reset_round))
-                    chunks = await emitter.finish_round(text) if text else list(emitter.failed_chunks)
-                else:
-                    text = _strip_leading_timestamp(await tool_loop.run(
-                        self, messages, complete=_complete, stream=_stream,
-                        tools_mod=tracing_tools, tools_banned=banned,
-                        max_rounds=self.max_tool_rounds, tool_timeout=self.tool_timeout,
-                        total_timeout=self.tool_total, images=outgoing,
-                        on_text=None))
-                    chunks = plan_delivery(text, policy, caps)
-            inspect_rec["elapsed_ms"] = int((time.perf_counter() - t_inspect) * 1000)
-            inspect_rec["reply_chars"] = len(text or "")
-            self._last_inspect[session] = inspect_rec
-            if text and not defer_history:
-                await self.record_delivery(session, text)
-            await self.extensions.emit("after_turn", dict(view, reply=text, reply_text=text))
-            return chunks, outgoing
+    async def execute(self, core_arg, name, args, images_arg=None, **ek):
+        ts0 = time.perf_counter()
+        res = await self._inner.execute(core_arg, name, args, images_arg, **ek)
+        res_s = str(res or "")
+        self._trace.append({
+            "name": str(name),
+            "ms": int((time.perf_counter() - ts0) * 1000),
+            "chars": len(res_s),
+            "preview": " ".join(res_s.split())[:60],
+        })
+        return res
 
 
 class ExtensionTools:

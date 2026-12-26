@@ -19,7 +19,6 @@ class Application:
         self.core = engine.core
         self._lock = asyncio.Lock()
         self._started = False
-        self._catch_up_task: asyncio.Task | None = None
         self._background: list[tuple[Hook, Hook]] = []
 
     def channel_media(self):
@@ -36,6 +35,7 @@ class Application:
             self._background.append(service)
 
     async def start(self, *, catch_up: bool = False) -> None:
+        del catch_up
         async with self._lock:
             if self._started:
                 return
@@ -45,8 +45,6 @@ class Application:
                 log.error("[config] %s", issue)
             log.info("chat core ready（%s）", self.core.config_status())
             self._record_latency_settings()
-            if catch_up and hasattr(self.core, "catch_up_summary"):
-                self._catch_up_task = asyncio.create_task(self._catch_up())
             for start, _ in self._background:
                 try:
                     await start()
@@ -56,7 +54,6 @@ class Application:
     def _record_latency_settings(self) -> None:
         if not hasattr(self.core, "reply_deadline"):
             return
-        from app_core import config
         from app_core.channel import round_timing
 
         try:
@@ -64,9 +61,6 @@ class Application:
                 encoding="utf-8").strip()
         except OSError:
             version = "local"
-        settings = config.load()
-        llm = settings.get("llm") or {}
-        parallel = llm.get("prepare_parallel") or {}
         client = getattr(self.core, "llm", None)
         route = getattr(client, "route", None)
         summary_route = getattr(client, "summary_route", None) or route
@@ -77,26 +71,10 @@ class Application:
             "summary_model": getattr(client, "summary_model", ""),
             "reply_deadline_seconds": self.core.reply_deadline,
             "first_token_budget_seconds": self.core.first_token_budget,
-            "prepare_parallel": {key: bool(parallel.get(key)) for key in ("search", "weather")},
         })
-
-    async def _catch_up(self) -> None:
-        try:
-            result = await self.core.catch_up_summary()
-            if result.get("ran"):
-                log.info("[summary] 启动补偿：补了 %s 轮未总结的对话", result.get("pending"))
-            elif result.get("reason") == "no-admin":
-                log.warning("[summary] 启动补偿跳过：admin.user_id 未配置")
-        except Exception as exc:
-            log.warning("[summary] 启动补偿失败：%s", exc)
 
     async def stop(self) -> None:
         async with self._lock:
-            task = self._catch_up_task
-            if task is not None:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-            self._catch_up_task = None
             if self._started:
                 from app_core.infra import http_client
 

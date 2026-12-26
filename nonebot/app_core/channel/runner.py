@@ -83,6 +83,54 @@ def voice_reply_mode(settings: dict) -> str:
     return mode if mode in ("text_then_voice", "voice_then_text", "voice") else "voice"
 
 
+async def _handle_unavailable_media(core, session: str, inbound: InboundMessage,
+                                    turn: Turn, timing: TurnTiming, notify) -> None:
+    voice_failed = turn.meta.get("voice_unavailable")
+    timing.status = "voice_unavailable" if voice_failed else "image_unavailable"
+    message = "这段语音没转出来，可以重发或打字补一下。" if voice_failed else IMAGE_UNAVAILABLE
+    if event_ids := turn.meta.get("event_ids"):
+        media = "语音" if voice_failed else "图片"
+        await core.persist_inbound(session, f"[收到{media}，内容未读取]", window=inbound.window,
+                                   event_ids=event_ids, turn_id=timing.rid)
+    result = await turn_journal.deliver(timing.rid, "text", lambda: notify(message), text=message)
+    notice = ConfirmedText()
+    if notice.add(message, result):
+        timing.mark("first_sent")
+        await core.record_delivery(session, notice.parts[0], references=tuple(notice.references),
+                                   turn_id=timing.rid, track_followup=False)
+
+
+async def _deliver_voice_turn(core, session: str, platform: str, channel: PrivateChannel,
+                              timing: TurnTiming, *, buffered: list[str], mode: str,
+                              rewrite: bool, synthesize, speak, decision_voice: bool) -> None:
+    if buffered and synthesize is not None:
+        channel.defer_text = False
+        await deliver_voice_reply(
+            buffered=buffered,
+            synth=lambda seg: synthesize(seg, mood={}, rewrite=rewrite),
+            send_voice=lambda path, seg="": turn_journal.deliver(
+                timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
+            send_text=lambda part: turn_journal.deliver(
+                timing.rid, "text", lambda: channel.send_text(session, part), text=part),
+            record_delivery=lambda part, refs: core.record_delivery(
+                session, part, references=refs, turn_id=timing.rid),
+            mode=mode, tag=f"[{platform}]",
+            on_delivery=lambda: timing.mark("first_sent"))
+    elif buffered:
+        channel.defer_text = False
+        for part in buffered:
+            res = await turn_journal.deliver(
+                timing.rid, "text", lambda p=part: channel.send_text(session, p), text=part)
+            confirmed = ConfirmedText()
+            if confirmed.add(part, res):
+                timing.mark("first_sent")
+                await core.record_delivery(
+                    session, confirmed.parts[0],
+                    references=tuple(confirmed.references), turn_id=timing.rid)
+    elif decision_voice and channel.sent_text:
+        asyncio.create_task(speak("".join(channel.sent_text), rewrite=rewrite))
+
+
 async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: PrivateChannel, *,
                            engine: Engine, caps: Capability, voice_mode: str,
                            synthesize, speak, draw, notify, on_timeout,
@@ -105,18 +153,7 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         voice_failed = turn.meta.get("voice_unavailable")
         image_failed = turn.meta.get("image_unavailable")
         if turn.empty() and (image_failed or voice_failed):
-            timing.status = "voice_unavailable" if voice_failed else "image_unavailable"
-            message = "这段语音没转出来，可以重发或打字补一下。" if voice_failed else IMAGE_UNAVAILABLE
-            if event_ids := turn.meta.get("event_ids"):
-                media = "语音" if voice_failed else "图片"
-                await core.persist_inbound(session, f"[收到{media}，内容未读取]", window=inbound.window,
-                                           event_ids=event_ids, turn_id=timing.rid)
-            result = await turn_journal.deliver(timing.rid, "text", lambda: notify(message), text=message)
-            notice = ConfirmedText()
-            if notice.add(message, result):
-                timing.mark("first_sent")
-                await core.record_delivery(session, notice.parts[0], references=tuple(notice.references),
-                                           turn_id=timing.rid, track_followup=False)
+            await _handle_unavailable_media(core, session, inbound, turn, timing, notify)
             return
 
         timing.mark("intent_start")
@@ -126,9 +163,7 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         timing.mark("intent_finish")
         timing.reply_form = "voice" if decision.voice else "text"
         channel.defer_text = decision.voice and voice_mode != "text_then_voice"
-        prompt = turn.image_status(text)
-        if decision.read_aloud:
-            prompt = READ_ALOUD_DIRECTIVE + prompt
+        prompt = READ_ALOUD_DIRECTIVE + turn.image_status(text) if decision.read_aloud else turn.image_status(text)
         if store_composed or (image_failed and stored is None):
             stored = text
         msg = replace(inbound, text=prompt, store_text=stored, intent=decision,
@@ -150,44 +185,15 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         rewrite = not decision.read_aloud
         tool_voices = core.pop_pending_voices(session) if hasattr(core, "pop_pending_voices") else []
         if tool_voices and synthesize is not None:
-            channel.defer_text = False
-            await deliver_voice_reply(
-                buffered=tool_voices,
-                synth=lambda seg: synthesize(seg, mood={}, rewrite=True),
-                send_voice=lambda path, seg="": turn_journal.deliver(
-                    timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
-                send_text=lambda part: turn_journal.deliver(
-                    timing.rid, "text", lambda: channel.send_text(session, part), text=part),
-                record_delivery=lambda part, refs: core.record_delivery(
-                    session, part, references=refs, turn_id=timing.rid),
-                mode="voice", tag=f"[{platform}]",
-                on_delivery=lambda: timing.mark("first_sent"))
-        elif decision.voice and channel.buffered:
-            channel.defer_text = False
-            if synthesize is not None:
-                await deliver_voice_reply(
-                    buffered=list(channel.buffered),
-                    synth=lambda seg: synthesize(seg, mood={}, rewrite=rewrite),
-                    send_voice=lambda path, seg="": turn_journal.deliver(
-                        timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
-                    send_text=lambda part: turn_journal.deliver(
-                        timing.rid, "text", lambda: channel.send_text(session, part), text=part),
-                    record_delivery=lambda part, refs: core.record_delivery(
-                        session, part, references=refs, turn_id=timing.rid),
-                    mode=voice_mode, tag=f"[{platform}]",
-                    on_delivery=lambda: timing.mark("first_sent"))
-            else:
-                for part in list(channel.buffered):
-                    res = await turn_journal.deliver(
-                        timing.rid, "text", lambda p=part: channel.send_text(session, p), text=part)
-                    confirmed = ConfirmedText()
-                    if confirmed.add(part, res):
-                        timing.mark("first_sent")
-                        await core.record_delivery(
-                            session, confirmed.parts[0],
-                            references=tuple(confirmed.references), turn_id=timing.rid)
-        elif decision.voice and channel.sent_text:
-            asyncio.create_task(speak("".join(channel.sent_text), rewrite=rewrite))
+            await _deliver_voice_turn(
+                core, session, platform, channel, timing,
+                buffered=tool_voices, mode="voice", rewrite=True,
+                synthesize=synthesize, speak=speak, decision_voice=False)
+        elif decision.voice:
+            await _deliver_voice_turn(
+                core, session, platform, channel, timing,
+                buffered=list(channel.buffered), mode=voice_mode, rewrite=rewrite,
+                synthesize=synthesize, speak=speak, decision_voice=True)
         if decision.draw:
             asyncio.create_task(draw(text if store_composed else raw))
     except asyncio.TimeoutError:
@@ -415,6 +421,63 @@ class TurnRunner:
         except Exception as e:  # noqa: BLE001
             log.warning("[runner] 写回已发送回复失败：%s", e)
 
+    async def _send_progress_notice(self, session: str, part: str, timing: TurnTiming, started: float) -> None:
+        timeout = min(2.0, self._remaining(started))
+        send_progress = getattr(self.channel, "send_progress", None)
+        timing.mark("progress_attempt")
+        try:
+            sent = (await asyncio.wait_for(send_progress(session, part), timeout)
+                    if send_progress else
+                    await self._send_part(session, _Part("text", part), timeout=timeout))
+        except Exception:
+            sent = False
+        if sent and not is_buffered(sent):
+            timing.mark("progress_sent")
+
+    async def _drain_pending(self, session: str, pending: asyncio.Queue, delivery: ConfirmedText,
+                             timing: TurnTiming, state: dict, started: float) -> None:
+        confirmed = delivery.parts
+        interrupted = False
+        while (entry := await pending.get()) is not None:
+            part, progress = entry
+            if progress:
+                if not confirmed and timing.checking:
+                    await self._send_progress_notice(session, part, timing, started)
+                continue
+            if interrupted:
+                continue
+            state["sending"] = True
+            status = await self._pace_and_send(
+                session, part, len(confirmed), started, state.get("last_sent_at"))
+            if status is False and self._remaining(started) > 0:
+                status = await self._send_part(
+                    session, _Part("text", part), timeout=self._remaining(started), project_text=True)
+            if is_buffered(status):
+                continue
+            if not status:
+                interrupted = True
+                timing.status = "delivery_unknown" if status is DELIVERY_UNKNOWN else "delivery_failed"
+                part = "刚才的回复发送中断了，我可以接着说。"
+                status = await self._send_part(
+                    session, _Part("text", part), timeout=min(2.0, self._remaining(started)),
+                    project_text=True)
+                if not is_delivered(status):
+                    continue
+            if not delivery.add(part, status):
+                continue
+            state["sent"] = len(confirmed)
+            state["last_sent_at"] = time.monotonic()
+            state["last_progress"] = state["last_sent_at"]
+            timing.mark("first_sent")
+
+    async def _send_attachments(self, session: str, out: OutboundMessage, timing: TurnTiming, started: float) -> None:
+        for target, form, sent in ((out.images, "image", out.images_sent),
+                                   (out.audio, "voice", out.audio_sent)):
+            for path in target:
+                if await self._send_part(session, _Part(form, path), timeout=self._remaining(started)):
+                    sent.append(path)
+                    timing.mark("first_sent")
+
     async def _run(self, msg: InboundMessage, timing: TurnTiming) -> OutboundMessage:
         started = time.monotonic()
         delivery = ConfirmedText()
@@ -432,55 +495,10 @@ class TurnRunner:
 
         typing.add_done_callback(forget_typing)
 
-        async def sender() -> None:
-            interrupted = False
-            while (entry := await pending.get()) is not None:
-                part, progress = entry
-                if progress:
-                    if not confirmed and timing.checking:
-                        timeout = min(2.0, self._remaining(started))
-                        send_progress = getattr(self.channel, "send_progress", None)
-                        timing.mark("progress_attempt")
-                        try:
-                            sent = (await asyncio.wait_for(send_progress(msg.session, part), timeout)
-                                    if send_progress else
-                                    await self._send_part(msg.session, _Part("text", part), timeout=timeout))
-                        except Exception:
-                            sent = False
-                        if sent and not is_buffered(sent):
-                            timing.mark("progress_sent")
-                    continue
-                if interrupted:
-                    continue
-                state["sending"] = True
-                status = await self._pace_and_send(
-                    msg.session, part, len(confirmed), started, state.get("last_sent_at"))
-                if status is False and self._remaining(started) > 0:
-                    status = await self._send_part(
-                        msg.session, _Part("text", part), timeout=self._remaining(started), project_text=True)
-                if is_buffered(status):
-                    continue
-                if not status:
-                    interrupted = True
-                    timing.status = "delivery_unknown" if status is DELIVERY_UNKNOWN else "delivery_failed"
-                    part = "刚才的回复发送中断了，我可以接着说。"
-                    status = await self._send_part(
-                        msg.session, _Part("text", part), timeout=min(2.0, self._remaining(started)),
-                        project_text=True)
-                    if not is_delivered(status):
-                        continue
-                if not delivery.add(part, status):
-                    continue
-                state["sent"] = len(confirmed)
-                state["last_sent_at"] = time.monotonic()
-                state["last_progress"] = state["last_sent_at"]
-                timing.mark("first_sent")
-
         async def enqueue(part: str) -> DeliveryResult:
             state["sending"] = True
             state["last_progress"] = time.monotonic()
             await asyncio.wait_for(pending.put((part, False)), timeout=self._remaining(started))
-            # 内核只知道片段已入队，发送结果由消费者统一回写。
             return BUFFERED
 
         async def notify_progress() -> None:
@@ -491,7 +509,7 @@ class TurnRunner:
                     return
                 await asyncio.sleep(0.25)
 
-        worker = asyncio.create_task(sender())
+        worker = asyncio.create_task(self._drain_pending(msg.session, pending, delivery, timing, state, started))
         progress = asyncio.create_task(notify_progress())
         handle = asyncio.create_task(
             self.engine.handle(msg, on_sentence=enqueue, caps=self.caps,
@@ -515,13 +533,7 @@ class TurnRunner:
             await asyncio.wait_for(worker, timeout=self._remaining(started))
             if timing.status in ("delivery_failed", "delivery_unknown"):
                 return out
-            for target, form, sent in ((out.images, "image", out.images_sent),
-                                       (out.audio, "voice", out.audio_sent)):
-                for path in target:
-                    if await self._send_part(msg.session, _Part(form, path),
-                                             timeout=self._remaining(started)):
-                        sent.append(path)
-                        timing.mark("first_sent")
+            await self._send_attachments(msg.session, out, timing, started)
             return out
         finally:
             if _ACTIVE_RUNS.get(msg.session, {}).get("handle") is handle:

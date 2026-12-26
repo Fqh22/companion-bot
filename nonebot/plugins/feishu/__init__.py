@@ -371,6 +371,109 @@ async def _load_voice(message_id: str, file_key: str) -> str:
         wav.unlink(missing_ok=True)
 
 
+async def _handle_owner_command(raw_cmd: str, session: str, chat_id: str, open_id: str) -> bool:
+    if raw_cmd == "/approve" or raw_cmd.startswith("/approve "):
+        rid = raw_cmd[len("/approve"):].strip().split()[0] if raw_cmd[len("/approve"):].strip() else ""
+        if not rid:
+            reply_txt = "用法：/approve <id>（/audit 看最近的记录）"
+        else:
+            item = core.audit.decide(rid, True, by="owner")
+            if not item:
+                reply_txt = "没有这个待授权请求（可能已过期或已处理）。"
+            else:
+                out_images: list[str] = []
+                out = await core.tools.execute(
+                    core, str(item["name"]), dict(item.get("args") or {}),
+                    images=out_images, approved=True,
+                    request_id=rid, session=str(item.get("session") or session),
+                )
+                ch = FeishuChannel(session=session, chat_id=chat_id)
+                for img in out_images:
+                    p = Path(img)
+                    if p.exists():
+                        await ch.send_image(session, str(p))
+                reply_txt = f"已批准并执行：{item['name']}\n{out[:200]}"
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": reply_txt})
+        return True
+    if raw_cmd == "/audit":
+        rows = core.audit.recent(8)
+        if not rows:
+            reply_txt = "还没有审计记录。写类工具执行后会记一条。"
+        else:
+            ok, errors = core.audit.verify_chain(rows)
+            lines = [f"最近 {len(rows)} 条副作用："]
+            for r in rows:
+                try:
+                    ts = datetime.fromtimestamp(float(r.get("ts") or 0)).strftime("%m-%d %H:%M")
+                except Exception:  # noqa: BLE001
+                    ts = "—"
+                flag = "可回滚" if r.get("revertible") else "不可回滚"
+                lines.append(
+                    f"{ts} {str(r.get('status')):8} {r.get('action', '')} "
+                    f"{str(r.get('target') or '')[:24]} [{flag}] {r.get('actor', '')}"
+                )
+            lines.append("哈希链：" + ("完整" if ok else "异常 " + "; ".join(errors)[:80]))
+            pend = core.audit.pending_ids()
+            if pend:
+                lines.append("待授权：" + ", ".join(pend[:5]) + "（/approve <id>）")
+            reply_txt = "\n".join(lines)
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": reply_txt})
+        return True
+    ext_reply = (
+        core.extensions.status_text() if raw_cmd == "/ext"
+        else await core.extensions.dispatch_text(
+            raw_cmd, session=session, user_id=str(open_id), is_owner=True)
+    )
+    if ext_reply is not None:
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": ext_reply})
+        return True
+    return False
+
+
+async def _try_capture_inbox(msg, session: str, open_id: str, mid: str, text: str,
+                             loaders: tuple, voice_loader, file_payload, saved_file_path: Path | None,
+                             file_name: str) -> bool:
+    inbox = core.extensions.resolve("inbox")
+    is_reply = bool(getattr(msg, "parent_id", None))
+    if inbox is None or not inbox.should_capture(
+        text=text, has_images=bool(loaders), has_voice=bool(voice_loader),
+        has_file=bool(file_payload), is_reply=is_reply,
+    ):
+        return False
+    _chat_of[session] = str(msg.chat_id)
+    _chat_of[f"feishu:{open_id}"] = str(msg.chat_id)
+    _save_chat_map()
+    image_paths = [p for p in [await fn() for fn in loaders] if p]
+    voice_text = await voice_loader() if voice_loader else ""
+    _, summary = await inbox.capture(
+        text=text, image_paths=image_paths, voice_text=voice_text,
+        file_path=str(saved_file_path) if saved_file_path else "",
+        file_name=file_name if file_payload else "",
+        file_body=file_payload[1] if file_payload else "",
+        message_id=mid,
+    )
+    await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": summary})
+    return True
+
+
+async def _load_feishu_file(chat_id: str, mid: str, file_key: str, file_name: str):
+    fpath = await asyncio.to_thread(_save_file, mid, file_key, file_name)
+    if not fpath or not fpath.is_file():
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": "文件没拿到，可能太大了（上限 20MB）或者格式不支持"})
+        return None, None
+    remember_pending(fpath, file_name)
+    try:
+        body, note = await asyncio.wait_for(asyncio.to_thread(parse, fpath), timeout=60)
+    except asyncio.TimeoutError:
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": "文件解析超时了，换个小点的或者直接发文本吧"})
+        return None, None
+    if not body.strip():
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": f"读不了这个文件：{note or '内容为空'}"})
+        return None, None
+    logger.info(f"[feishu] file {file_name} -> {len(body)} chars ({note})")
+    return fpath, (file_name, body, note)
+
+
 async def _handle(data) -> None:
     """处理一条飞书事件（3 秒内返回由 _on_event 保证，这里是后台任务）。"""
     received = time.monotonic()
@@ -404,22 +507,9 @@ async def _handle(data) -> None:
         file_payload: tuple[str, str, str] | None = None
         saved_file_path: Path | None = None
         if file_key:
-            fpath = await asyncio.to_thread(_save_file, mid, file_key, file_name)
-            if not fpath or not fpath.is_file():
-                await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": "文件没拿到，可能太大了（上限 20MB）或者格式不支持"})
+            saved_file_path, file_payload = await _load_feishu_file(msg.chat_id, mid, file_key, file_name)
+            if file_payload is None:
                 return
-            saved_file_path = fpath
-            remember_pending(fpath, file_name)
-            try:
-                body, note = await asyncio.wait_for(asyncio.to_thread(parse, fpath), timeout=60)
-            except asyncio.TimeoutError:
-                await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": "文件解析超时了，换个小点的或者直接发文本吧"})
-                return
-            if not body.strip():
-                await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": f"读不了这个文件：{note or '内容为空'}"})
-                return
-            file_payload = (file_name, body, note)
-            logger.info(f"[feishu] file {file_name} -> {len(body)} chars ({note})")
         loaders = tuple(loaders)
         if not text and not loaders and voice_loader is None and file_payload is None:
             await asyncio.to_thread(
@@ -427,90 +517,13 @@ async def _handle(data) -> None:
                 {"text": "这条消息我暂时读不了（%s）" % (parsed["unsupported"] or msg.message_type)})
             return
 
-        # 主人消息的会话由 config 统一解析；映射同时记平台键，主动消息
-        # 在共享会话和平台会话两种布局下都能找到 chat_id。
         session = config.owner_session() or f"feishu:{open_id}"
         if text and not loaders and voice_loader is None and file_payload is None and text.strip().startswith("/"):
-            raw_cmd = text.strip()
-            if raw_cmd == "/approve" or raw_cmd.startswith("/approve "):
-                rid = raw_cmd[len("/approve"):].strip().split()[0] if raw_cmd[len("/approve"):].strip() else ""
-                if not rid:
-                    reply_txt = "用法：/approve <id>（/audit 看最近的记录）"
-                else:
-                    item = core.audit.decide(rid, True, by="owner")
-                    if not item:
-                        reply_txt = "没有这个待授权请求（可能已过期或已处理）。"
-                    else:
-                        out_images: list[str] = []
-                        out = await core.tools.execute(
-                            core, str(item["name"]), dict(item.get("args") or {}),
-                            images=out_images, approved=True,
-                            request_id=rid, session=str(item.get("session") or session),
-                        )
-                        ch = FeishuChannel(session=session, chat_id=msg.chat_id)
-                        for img in out_images:
-                            p = Path(img)
-                            if p.exists():
-                                await ch.send_image(session, str(p))
-                        reply_txt = f"已批准并执行：{item['name']}\n{out[:200]}"
-                await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": reply_txt})
+            if await _handle_owner_command(text.strip(), session, msg.chat_id, open_id):
                 return
-            if raw_cmd == "/audit":
-                rows = core.audit.recent(8)
-                if not rows:
-                    reply_txt = "还没有审计记录。写类工具执行后会记一条。"
-                else:
-                    ok, errors = core.audit.verify_chain(rows)
-                    lines = [f"最近 {len(rows)} 条副作用："]
-                    for r in rows:
-                        try:
-                            ts = datetime.fromtimestamp(float(r.get("ts") or 0)).strftime("%m-%d %H:%M")
-                        except Exception:  # noqa: BLE001
-                            ts = "—"
-                        flag = "可回滚" if r.get("revertible") else "不可回滚"
-                        lines.append(
-                            f"{ts} {str(r.get('status')):8} {r.get('action', '')} "
-                            f"{str(r.get('target') or '')[:24]} [{flag}] {r.get('actor', '')}"
-                        )
-                    lines.append("哈希链：" + ("完整" if ok else "异常 " + "; ".join(errors)[:80]))
-                    pend = core.audit.pending_ids()
-                    if pend:
-                        lines.append("待授权：" + ", ".join(pend[:5]) + "（/approve <id>）")
-                    reply_txt = "\n".join(lines)
-                await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": reply_txt})
-                return
-            ext_reply = (
-                core.extensions.status_text() if raw_cmd == "/ext"
-                else await core.extensions.dispatch_text(
-                    raw_cmd, session=session, user_id=str(open_id), is_owner=True)
-            )
-            if ext_reply is not None:
-                await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": ext_reply})
-                return
-        inbox = core.extensions.resolve("inbox")
-        is_reply = bool(getattr(msg, "parent_id", None))
-        if inbox is not None and inbox.should_capture(
-            text=text,
-            has_images=bool(loaders),
-            has_voice=bool(voice_loader),
-            has_file=bool(file_payload),
-            is_reply=is_reply,
+        if await _try_capture_inbox(
+            msg, session, open_id, mid, text, loaders, voice_loader, file_payload, saved_file_path, file_name
         ):
-            _chat_of[session] = str(msg.chat_id)
-            _chat_of[f"feishu:{open_id}"] = str(msg.chat_id)
-            _save_chat_map()
-            image_paths = [p for p in [await fn() for fn in loaders] if p]
-            voice_text = await voice_loader() if voice_loader else ""
-            _, summary = await inbox.capture(
-                text=text,
-                image_paths=image_paths,
-                voice_text=voice_text,
-                file_path=str(saved_file_path) if saved_file_path else "",
-                file_name=file_name if file_payload else "",
-                file_body=file_payload[1] if file_payload else "",
-                message_id=mid,
-            )
-            await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": summary})
             return
         media = "文件" if file_payload else "语音" if voice_loader else "图片" if loaders else ""
         spec = None
@@ -531,7 +544,6 @@ async def _handle(data) -> None:
             pass
         _chat_of[session] = str(msg.chat_id)
         _chat_of[f"feishu:{open_id}"] = str(msg.chat_id)
-        # 主动消息要靠这份映射；落盘，重启后仍然找得到
         _save_chat_map()
         _turns.submit((session, str(msg.chat_id)), Turn(
             texts=[text] if text else [],

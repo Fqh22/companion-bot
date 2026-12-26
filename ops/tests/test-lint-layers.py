@@ -126,6 +126,20 @@ def main() -> int:
     check("扩展导入自身子模块 ext_a -> ext_a.sub -> PASS", rc == 0, out[-400:])
     (tmp / "extensions" / "ext_a" / "__init__.py").unlink()
 
+    # 反例 11：子包跨层违规（channel [domain] -> storage [orchestration]）
+    write(core, "storage/bad_orch.py", '"""[orchestration] bad orch"""\n')
+    write(core, "channel/bad_dom.py", '"""[domain] bad dom"""\nfrom app_core.storage import bad_orch\n')
+    rc, out = run(core)
+    check("子包跨层 domain -> orchestration -> FAIL", rc == 1 and "bad_dom.py" in out and "编排层" in out, out[-400:])
+    (core / "channel" / "bad_dom.py").unlink()
+    (core / "storage" / "bad_orch.py").unlink()
+
+    # 反例 12：新文件超过 450 行上限
+    write(core, "too_big.py", '"""[domain] big"""\n' + ("x = 1\n" * 455))
+    rc, out = run(core)
+    check("新文件超过 450 行 -> FAIL", rc == 1 and "too_big.py" in out and "450" in out, out[-400:])
+    (core / "too_big.py").unlink()
+
     # 清掉反例后必须回到 PASS
     rc, out = run(core)
     check("反例清掉后回到 PASS", rc == 0, out[-400:])

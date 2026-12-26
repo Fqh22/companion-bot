@@ -349,6 +349,41 @@ def check_outsourced(core: Path) -> None:
                     WARNS.append(f"{rel}:{i}: import 外包模块 {mod}（见 docs/01-架构与扩展.md）")
 
 
+DEFAULT_MAX_LINES = 450
+FILE_SIZE_BASELINE: dict[str, int] = {
+    "app_core/runtime.py": 881,
+    "plugins/feishu/__init__.py": 665,
+    "app_core/host/extensions.py": 620,
+    "app_core/storage/forget_policy.py": 607,
+    "app_core/storage/history.py": 550,
+    "app_core/channel/runner.py": 544,
+    "extensions/heartbeat_ext/engine.py": 525,
+    "extensions/md_memory/digest.py": 504,
+    "extensions/md_memory/__init__.py": 495,
+    "plugins/chat/__init__.py": 455,
+}
+
+
+def check_file_sizes(core: Path) -> None:
+    """文件行数棘轮：新文件 ≤ 450 行；存量超长文件只许变短不许变长。"""
+    nb = core.parent
+    for sub in ("app_core", "companion_core", "adapters", "plugins", "extensions"):
+        base = nb / sub
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            rel = p.relative_to(nb).as_posix()
+            count = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
+            cap = FILE_SIZE_BASELINE.get(rel, DEFAULT_MAX_LINES)
+            if count > cap:
+                FAILS.append(
+                    f"{rel}: {count} 行超出上限 {cap} 行（新文件限 {DEFAULT_MAX_LINES} 行；存量只许变短）")
+            elif rel in FILE_SIZE_BASELINE and count <= DEFAULT_MAX_LINES:
+                WARNS.append(f"{rel}: 已瘦身至 {count} 行（≤{DEFAULT_MAX_LINES}），可从 FILE_SIZE_BASELINE 移除")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--core", default=None, help="app_core 目录（默认仓库内路径）")
@@ -366,6 +401,7 @@ def main() -> int:
     check_extensions(core)
     check_cycles(mods, core)
     check_outsourced(core)
+    check_file_sizes(core)
     for x in WARNS:
         print("WARN", x)
     if FAILS:

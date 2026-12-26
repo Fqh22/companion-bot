@@ -23,10 +23,10 @@
 
 ## 房间布局
 
-- `nonebot/app_core/` — 极简微内核（对话循环、原始历史、身份与隐私隔离、流式投递、安全防护）
-- `nonebot/extensions/` — 按需装卸的扩展：`core_memory` · `md_memory` · `history_search` · `web_ext` · `draw_ext` · `heartbeat_ext` · `inbox_ext` · `media` · `ops_cmd`（另有 `meme_ext` / `scratchpad` / `mcp_connector` 按需启用）
-- `nonebot/adapters/` & `plugins/` — QQ / 飞书 / 终端 / 可选 `nanobot` 通道适配
-- `ops/` — 原子发布、备份恢复演练与 22 项离线验证（`python ops/verify.py --profile all`）
+- `nonebot/app_core/` — 极简微内核（根部只留 `runtime.py`、`engine.py`、`config.py`、`paths.py`；按职责拆为 `kernel/`、`infra/`、`storage/`、`channel/`、`host/` 五个子包）
+- `nonebot/extensions/` — 9 个现役按需扩展：`core_memory` · `md_memory` · `recall_ext` · `web_ext` · `draw_ext` · `heartbeat_ext` · `inbox_ext` · `media` · `ops_cmd`
+- `nonebot/adapters/` & `plugins/` — QQ / 飞书 / 终端通道适配
+- `ops/` — 原子发布、备份恢复演练与 24 项离线验证（测试集中于 `ops/tests/`，入口 `python ops/verify.py --profile all`）
 
 [架构与扩展](docs/01-架构与扩展.md) · [部署与运维](docs/02-部署与运维.md) · [配置示例](nonebot/config.example.yaml) · [安全说明](SECURITY.md) · [MIT](LICENSE)
 
