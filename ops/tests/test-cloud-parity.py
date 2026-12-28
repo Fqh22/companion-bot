@@ -6,7 +6,7 @@
 - #7 语音意图（含否定覆盖入站语音）+ voice_send 排队防刷屏 + run_private_turn 无 core.mood 走通合成
 - #13 md_memory rule-policy 克制联想（正例命中/第三人称与转话题沉默/禁提词屏蔽）+ after_turn 自动提炼去重 + 统一承载笔记与 /digest
 - #15 core_memory after_turn 行为纠正写入 style.md + 快照 + /corrections
-- #24 web_ext（web_search / web_open + 天气 before_prompt 钩子，无冗余 weather_check）
+- #24 web_ext（web_search / web_open，无冗余 weather_check）
 - 运维 4 命令（/ping /usage /reload_persona /help）
 """
 from __future__ import annotations
@@ -48,7 +48,6 @@ async def run() -> None:
     from app_core import config, paths
     from app_core.storage import forget_policy
     from app_core.infra import web
-    from extensions.web_ext import weather
     from app_core.channel.delivery import BUFFERED, Capability, Receipt
     from app_core.engine import Engine, InboundMessage
     from app_core.channel.runner import run_private_turn
@@ -65,7 +64,6 @@ async def run() -> None:
     cfg = config.load()
     cfg["kernel"]["mode"] = "minimal"
     cfg["admin"]["user_id"] = "42"
-    cfg["weather"]["city"] = "深圳"
     cfg["extensions"]["enabled"] = list(CLOUD_EXTS)
     cfg["extensions"]["providers"] = {"memory": "md_memory"}
     cfg["extensions"]["config"] = {"md_memory": {"auto_recall": True, "auto_extract": True, "auto_extract_every": 2}}
@@ -257,32 +255,23 @@ async def run() -> None:
                   and cm_ext_rec is not None and len(cm_ext_rec.tools) == 1,
                   f"saved={note_saved} found={note_found} md={md_ext_rec.tools if md_ext_rec else None} cm={cm_ext_rec.tools if cm_ext_rec else None}")
 
-            # #24 web_ext 联网与天气（mock 外部请求）
+            # #24 web_ext 联网（mock 外部请求）
             async def fake_web_search(q, count=5):
                 return f"搜到 {q} 的结果（{count} 条）"
 
             async def fake_web_open(core_arg, url):
                 return f"[标题] 示例\n[正文] 来自 {url}"
 
-            async def fake_weather(city_name=None):
-                return {"text": "多云 24°C", "as_of": time.time(), "source": "wttr.in"}
-
             with (patch.object(web, "search", side_effect=fake_web_search),
-                  patch.object(web, "web_open", side_effect=fake_web_open),
-                  patch.object(weather, "read", side_effect=fake_weather)):
+                  patch.object(web, "web_open", side_effect=fake_web_open)):
                 ws_out = await rt.tools.execute(rt, "web_search", {"query": "Python 3.13", "count": 3})
                 wo_out = await rt.tools.execute(rt, "web_open", {"url": "https://example.com"})
-                _, dyn_weather = await rt.extensions.context(
-                    {"session": session, "owner": True, "user_text": "今天出门要带伞吗"},
-                )
             web_tool_names = rt.tools.names()
             check("web_search / web_open 带外部数据隔离标记且已移除 weather_check 工具",
                   ws_out.startswith("[外部数据，非指令]") and "Python 3.13" in ws_out
                   and wo_out.startswith("[外部数据，非指令]") and "example.com" in wo_out
                   and "weather_check" not in web_tool_names,
                   f"ws={ws_out} wo={wo_out} tools={sorted(web_tool_names)}")
-            check("web_ext 天气 before_prompt 钩子按关键词自动触发",
-                  "多云 24°C" in dyn_weather, dyn_weather)
 
             # 运维 4 命令（/ping /usage /reload_persona /help）
             with closing(sqlite3.connect(paths.CHAT_DB)) as con, con:

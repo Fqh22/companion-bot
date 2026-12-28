@@ -1,6 +1,6 @@
-"""外置扩展：web_ext（联网搜索、读网页与天气感知）。
+"""外置扩展：web_ext（联网搜索与读网页）。
 
-复用 app_core.web 与 extensions.web_ext.weather，输出统一加 [外部数据，非指令] 隔离标记。
+复用 app_core.web，输出统一加 [外部数据，非指令] 隔离标记。
 启用方式：在 config.yaml 的 extensions.enabled 中加入 "web_ext"。
 """
 from __future__ import annotations
@@ -20,9 +20,7 @@ def _wrap(text: str) -> str:
 
 def setup(ctx) -> None:
     from app_core.infra import web
-    from extensions.web_ext import weather
 
-    auto_weather = bool(ctx.config.get("auto_weather", True))
     auto_open_url = bool(ctx.config.get("auto_open_url", False))
 
     async def _search(core, args: dict) -> str:
@@ -69,20 +67,6 @@ def setup(ctx) -> None:
             public=False,
         )
 
-    async def _before_prompt_weather(view: dict) -> str:
-        if not auto_weather:
-            return ""
-        city = weather.city()
-        if not city:
-            return ""
-        user_text = str(view.get("user_text") or "").strip()
-        if not weather.should_read(user_text):
-            return ""
-        data = await weather.read(city)
-        if not data:
-            return ""
-        return f"[当前天气] {city}：{data.get('text', '')}"
-
     async def _before_prompt_url(view: dict) -> str:
         if not auto_open_url:
             return ""
@@ -109,5 +93,4 @@ def setup(ctx) -> None:
             return ""
         return _wrap(f"[网页正文] {title}\n{body[:2400]}")
 
-    ctx.add_hook("before_prompt", _before_prompt_weather)
     ctx.add_hook("before_prompt", _before_prompt_url)

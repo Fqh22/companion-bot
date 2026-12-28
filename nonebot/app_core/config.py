@@ -61,10 +61,10 @@ DEFAULTS = {
         "thinking_budget": 0,
         # 可选推理强度（OpenAI 兼容思考模型如 kimi-k3.2-flash 透传 reasoning_effort，如 low/high/max；留空不传）
         "reasoning_effort": "",
-        # 取数并发（S2）：默认全 false = 与改造前完全一致。打开后 search/weather 并发跑，
+        # 取数并发（S2）：默认全 false = 与改造前完全一致。打开后 search 并发跑，
         # 受首字预算与总闸约束。读的是 llm.prepare_parallel（chat_turn.py），
         # 不是 chat 段——此前 yaml 写在 llm 下、代码读 chat 下，两边都以为对方有。
-        "prepare_parallel": {"search": False, "weather": False},
+        "prepare_parallel": {"search": False},
     },
     "provider_routes": {
         "search": {"api": "", "key_ref": "", "model": ""},
@@ -85,10 +85,6 @@ DEFAULTS = {
         "media_settle_seconds": 1.5,
         "media_only_settle_seconds": 4.5,
         "quote_reply": False,
-    },
-    "weather": {
-        "city": "",
-        "cache_minutes": 30,
     },
     "summary": {
         "api": "",

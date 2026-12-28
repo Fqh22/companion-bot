@@ -631,7 +631,7 @@ async def run_checks() -> None:
                 "config": {
                     "core_memory": {"tools_enabled": False},
                     "md_memory": {"tools_enabled": False, "auto_recall": False, "auto_extract": False},
-                    "web_ext": {"tools_enabled": False, "auto_weather": False, "auto_open_url": True},
+                    "web_ext": {"tools_enabled": False, "auto_open_url": True},
                     "media": {"voice_tool": False},
                 },
             },
