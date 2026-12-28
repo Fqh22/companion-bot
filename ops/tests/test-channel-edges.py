@@ -318,7 +318,12 @@ async def test_feishu_plugin_branches(tmp: Path) -> None:
     _install_lark_stub()
     import nonebot
 
-    nonebot.init()
+    prev_cwd = Path.cwd()
+    os.chdir(tmp)
+    try:
+        nonebot.init()
+    finally:
+        os.chdir(prev_cwd)
     feishu = importlib.import_module("plugins.feishu")
 
     sent: list[tuple[str, str, dict]] = []

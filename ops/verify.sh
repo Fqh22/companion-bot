@@ -17,6 +17,7 @@ while [ "$#" -gt 0 ]; do
 done
 PY="$CODE/venv/bin/python"
 [ -x "$PY" ] || { echo "找不到解释器：$PY" >&2; exit 2; }
+cd "$CODE"
 if [ "$(id -u)" = 0 ]; then
     exec sudo -u ubuntu -E "$PY" "$HERE/verify.py" --profile "$MODE" --code "$CODE" "${EXTRA[@]}"
 fi
