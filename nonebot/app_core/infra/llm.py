@@ -58,7 +58,8 @@ class LLM:
                  max_tokens: int, thinking: bool, summary_model: str,
                  summary_max: int, summary_retry: str, summary_thinking: bool,
                  route: ModelRoute | None = None, summary_route: ModelRoute | None = None,
-                 native_search: bool = False, thinking_budget: int = 0):
+                 native_search: bool = False, thinking_budget: int = 0,
+                 reasoning_effort: str = ""):
         self.db = db
         self.route = route or ModelRoute(api)
         self.summary_route = summary_route
@@ -69,6 +70,7 @@ class LLM:
         self.thinking = thinking
         self.native_search = bool(native_search)
         self.thinking_budget = max(0, int(thinking_budget or 0))
+        self.reasoning_effort = str(reasoning_effort or "").strip().lower()
         self.summary_model = summary_model
         self.summary_max = summary_max
         self.summary_retry = summary_retry
@@ -99,11 +101,13 @@ class LLM:
         has_tool_msg = any(m.get("role") == "tool" for m in messages)
         rf = (active.request_fields(messages, thinking=think, model=active_model,
                                     native_search=self.native_search and is_chat and not has_tool_msg,
-                                    thinking_budget=self.thinking_budget if is_chat else 0)
+                                    thinking_budget=self.thinking_budget if is_chat else 0,
+                                    reasoning_effort=(self.reasoning_effort if is_chat else ""))
               if "reasoner" in active_model
               else active.request_fields(messages, thinking=think,
                                          native_search=self.native_search and is_chat and not has_tool_msg,
-                                         thinking_budget=self.thinking_budget if is_chat else 0))
+                                         thinking_budget=self.thinking_budget if is_chat else 0,
+                                         reasoning_effort=(self.reasoning_effort if is_chat else "")))
         payload = {"model": active_model,
                    "temperature": self.temperature if temperature is None else temperature,
                    "max_tokens": max_tokens or self.max_tokens,
@@ -182,11 +186,13 @@ class LLM:
         has_tool_msg = any(m.get("role") == "tool" for m in messages)
         rf = (active.request_fields(messages, thinking=think, stream=True, model=active_model,
                                     native_search=self.native_search and not has_tool_msg,
-                                    thinking_budget=self.thinking_budget)
+                                    thinking_budget=self.thinking_budget,
+                                    reasoning_effort=self.reasoning_effort)
               if "reasoner" in active_model
               else active.request_fields(messages, thinking=think, stream=True,
                                          native_search=self.native_search and not has_tool_msg,
-                                         thinking_budget=self.thinking_budget))
+                                         thinking_budget=self.thinking_budget,
+                                         reasoning_effort=self.reasoning_effort))
         payload = {"model": active_model,
                    "temperature": self.temperature,
                    "max_tokens": max_tokens or self.max_tokens,
@@ -330,4 +336,5 @@ def default_gateway(cfg, db):
                summary_retry=summary.get("retry_model") or summary_model,
                summary_thinking=bool(summary.get("thinking")), route=route, summary_route=summary_route,
                native_search=bool(settings.get("native_search", False)),
-               thinking_budget=int(settings.get("thinking_budget", 0) or 0))
+               thinking_budget=int(settings.get("thinking_budget", 0) or 0),
+               reasoning_effort=str(settings.get("reasoning_effort") or "").strip())

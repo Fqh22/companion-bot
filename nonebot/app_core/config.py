@@ -59,6 +59,8 @@ DEFAULTS = {
         "native_search": False,
         # 可选思考预算（百炼 thinking_budget，仅 thinking=True 且 >0 时透传；0=不限）
         "thinking_budget": 0,
+        # 可选推理强度（OpenAI 兼容思考模型如 kimi-k3.2-flash 透传 reasoning_effort，如 low/high/max；留空不传）
+        "reasoning_effort": "",
         # 取数并发（S2）：默认全 false = 与改造前完全一致。打开后 search/weather 并发跑，
         # 受首字预算与总闸约束。读的是 llm.prepare_parallel（chat_turn.py），
         # 不是 chat 段——此前 yaml 写在 llm 下、代码读 chat 下，两边都以为对方有。

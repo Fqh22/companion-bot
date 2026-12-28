@@ -16,22 +16,33 @@ class ModelRoute:
     key_ref: str = "deepseek"
 
     def request_fields(self, messages: list[dict], *, thinking: bool, stream: bool = False,
-                       model: str = "", native_search: bool = False, thinking_budget: int = 0) -> dict:
+                       model: str = "", native_search: bool = False, thinking_budget: int = 0,
+                       reasoning_effort: str = "") -> dict:
         if self.protocol == "deepseek":
             think = True if "reasoner" in (model or "") else thinking
             fields = {"messages": messages, "thinking": {"type": "enabled" if think else "disabled"}}
             if stream:
                 fields["stream_options"] = {"include_usage": True}
             return fields
-        fields = {"messages": [{k: v for k, v in message.items() if k != "reasoning_content"}
-                              for message in messages]}
-        if "aliyuncs.com" in self.api.lower():
+        api_low = self.api.lower()
+        keep_tool_reasoning = "moonshot.cn" in api_low
+        fields = {
+            "messages": [
+                dict(message) if (keep_tool_reasoning and message.get("tool_calls"))
+                else {k: v for k, v in message.items() if k != "reasoning_content"}
+                for message in messages
+            ]
+        }
+        if "aliyuncs.com" in api_low:
             if not thinking:
                 fields["enable_thinking"] = False
             if native_search:
                 fields["enable_search"] = True
             if thinking and int(thinking_budget or 0) > 0:
                 fields["thinking_budget"] = int(thinking_budget)
+        effort = str(reasoning_effort or "").strip().lower()
+        if thinking and effort:
+            fields["reasoning_effort"] = effort
         return fields
 
 

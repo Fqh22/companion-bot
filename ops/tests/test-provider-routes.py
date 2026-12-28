@@ -42,6 +42,9 @@ async def main() -> int:
             return httpx.Response(200, json={"choices": [{"message": {"content": "1. 百炼联网结果"}}]})
         if request.url.path == "/asr":
             return httpx.Response(200, json={"text": "测试转写"})
+        if request.url.path == "/v1/audio/transcriptions":
+            assert b"FunAudioLLM/SenseVoiceSmall" in request.content
+            return httpx.Response(200, json={"text": "硅基流动转写结果"})
         if request.url.path == "/api/v1/services/aigc/multimodal-generation/generation":
             content = payload["input"]["messages"][0]["content"]
             assert content[0]["type"] == "input_audio"
@@ -248,6 +251,80 @@ async def main() -> int:
               and seen_payloads[2].get("enable_search") is True
               and "enable_search" not in seen_payloads[3],
               str([p.get("enable_search") for p in seen_payloads]))
+
+        sf_asr = {
+            "asr": {
+                "api": "https://sf.invalid/v1/audio/transcriptions",
+                "key_ref": "siliconflow",
+                "model": "FunAudioLLM/SenseVoiceSmall",
+            }
+        }
+        validate_services(sf_asr)
+        with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
+                config, "load", return_value={"provider_routes": sf_asr}), patch.object(
+                httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=transport, **kw)), patch.object(
+                asr, "duration", return_value=1):
+            media = temp_root("provider-sf-asr-") / "fixture.wav"
+            media.write_bytes(b"RIFFdata")
+            check("硅基流动 ASR 走 /audio/transcriptions multipart 并携带 model",
+                  (await asr.transcribe(media))["text"] == "硅基流动转写结果")
+
+        moon_route = ModelRoute(
+            "https://api.moonshot.cn/v1/chat/completions",
+            "openai_compatible",
+            "kimi",
+        )
+        rf_moon_on = moon_route.request_fields(tool_messages, thinking=True, reasoning_effort="low")
+        rf_moon_off = moon_route.request_fields(messages, thinking=False, reasoning_effort="low")
+        rf_moon_empty = moon_route.request_fields(messages, thinking=True, reasoning_effort="")
+        moon_tc_msgs = [
+            {"role": "assistant", "content": "", "reasoning_content": "想查一下",
+             "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "recall", "arguments": "{}"}}]},
+            {"role": "assistant", "content": "普通回复", "reasoning_content": "内部思考"},
+        ]
+        rf_moon_tc = moon_route.request_fields(moon_tc_msgs, thinking=True, reasoning_effort="low")
+        rf_other_tc = other_route.request_fields(moon_tc_msgs, thinking=True, reasoning_effort="low")
+        check("Moonshot 透传 reasoning_effort 并仅对含 tool_calls 消息保留 reasoning_content",
+              rf_moon_on.get("reasoning_effort") == "low"
+              and "reasoning_effort" not in rf_moon_off
+              and "reasoning_effort" not in rf_moon_empty
+              and rf_moon_tc["messages"][0].get("reasoning_content") == "想查一下"
+              and "reasoning_content" not in rf_moon_tc["messages"][1]
+              and "reasoning_content" not in rf_other_tc["messages"][0],
+              f"on={rf_moon_on} tc={rf_moon_tc} other={rf_other_tc}")
+
+        seen_payloads.clear()
+        kimi_llm = llm.LLM(
+            temp_root("provider-kimi-") / "kimi.db",
+            api=moon_route.api,
+            model="kimi-k3.2-flash",
+            temperature=1.0,
+            max_tokens=200,
+            thinking=True,
+            summary_model="Qwen/Qwen3-30B-A3B-Instruct-2507",
+            summary_max=200,
+            summary_retry="Qwen/Qwen3.5-9B",
+            summary_thinking=False,
+            route=moon_route,
+            summary_route=other_route,
+            reasoning_effort="low",
+        )
+        kimi_llm.key_fn = lambda: "fx-kimi"
+        with patch.object(llm.keys, "get", return_value="fx-sf"), patch.object(
+                httpx, "AsyncClient",
+                side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_capture_transport), **kw)):
+            await kimi_llm.complete(messages, purpose="chat")
+            await kimi_llm.summarize(messages)
+        with patch.object(llm.keys, "get", return_value="fx-sf"), patch.object(
+                httpx, "AsyncClient",
+                side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_sse_transport), **kw)):
+            await kimi_llm.stream(messages)
+        check("LLM complete/stream 透传 chat reasoning_effort，summarize 不透传",
+              len(seen_payloads) == 3
+              and seen_payloads[0].get("reasoning_effort") == "low"
+              and "reasoning_effort" not in seen_payloads[1]
+              and seen_payloads[2].get("reasoning_effort") == "low",
+              str([p.get("reasoning_effort") for p in seen_payloads]))
 
         import sqlite3
         from contextlib import closing

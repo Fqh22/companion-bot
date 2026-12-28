@@ -1,4 +1,4 @@
-"""[infra] 语音转写：支持百炼 multimodal-generation（qwen-audio-3.0-asr-flash）与 DeepSeek /v1/tools/asr。"""
+"""[infra] 语音转写：支持 OpenAI 兼容 /audio/transcriptions（如硅基流动 SenseVoiceSmall）、百炼 multimodal-generation 与 DeepSeek /v1/tools/asr。"""
 from __future__ import annotations
 
 import base64
@@ -45,6 +45,19 @@ async def transcribe(wav: Path) -> dict:
         if wav.stat().st_size > MAX_BYTES:
             return {"text": "", "error": "文件太大"}
 
+        def _files():
+            fh = wav.open("rb")
+            return {"file": (wav.name, fh, "audio/wav")}, [fh]
+
+        if "/audio/transcriptions" in route.api:
+            r = await http_client.request(
+                "POST", route.api, headers=route.headers(),
+                data=({"model": route.model} if route.model else None),
+                files_fn=_files, timeout=30.0, retries=2, backoff=1.5,
+            )
+            data = r.json()
+            return {"text": str((data or {}).get("text") or "").strip(), "error": ""}
+
         if "multimodal-generation" in route.api or route.model:
             data_uri = "data:audio/wav;base64," + base64.b64encode(wav.read_bytes()).decode("ascii")
             r = await http_client.request(
@@ -67,10 +80,6 @@ async def transcribe(wav: Path) -> dict:
                 timeout=30.0, retries=2, backoff=1.5,
             )
             return {"text": _extract_dashscope_text(r.json() or {}), "error": ""}
-
-        def _files():
-            fh = wav.open("rb")
-            return {"file": (wav.name, fh, "audio/wav")}, [fh]
 
         r = await http_client.request(
             "POST", route.api, headers=route.headers(),

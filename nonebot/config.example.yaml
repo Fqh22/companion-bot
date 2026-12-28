@@ -78,6 +78,8 @@ llm:
   native_search: false
   # 可选思考预算（百炼 thinking_budget，仅 thinking=true 且 >0 时透传；0=不限）
   thinking_budget: 0
+  # 可选推理强度（如 kimi-k3.2-flash 透传 reasoning_effort: low/high/max；留空不传）
+  reasoning_effort: ""
 
 summary:
   api: ""
