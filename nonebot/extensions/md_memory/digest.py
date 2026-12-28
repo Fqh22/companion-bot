@@ -15,7 +15,7 @@ _MAX_ADD = 3
 _MAX_PRUNE = 2
 _MAX_THREAD = 1
 _MAX_TOTAL = 5
-_MAX_DIALOG_CHARS = 6000
+_MAX_DIALOG_CHARS = 24000
 _MAX_ITEM_CHARS = 260
 _SPLIT_SEL_RE = re.compile(r"[\s,，、;；]+")
 
@@ -171,7 +171,7 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
     if not session or not hasattr(core, "recent_messages_since"):
         return "当前会话不支持生成记忆候选。"
     since_ts = time.time() - eff_days * 86400
-    rows = await core.recent_messages_since(session, since_ts, limit=120)
+    rows = await core.recent_messages_since(session, since_ts, limit=300)
     if len(rows) < 2:
         _clear_pending(data_dir)
         return f"近 {eff_days} 天没有足够的新对话可整理。"

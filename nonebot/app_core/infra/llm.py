@@ -53,6 +53,18 @@ _retryable = http_client.is_retryable
 _err_text = http_client.err_text
 
 
+def _retry_delay(err: Exception, attempt: int) -> float:
+    if _is_429(err):
+        raw = getattr(getattr(err, "response", None), "headers", {}).get("retry-after")
+        if raw is not None:
+            try:
+                return max(1.0, min(25.0, float(str(raw).strip())))
+            except (TypeError, ValueError):
+                pass
+        return min(22.0, 6.0 * (attempt + 1))
+    return 0.8 * (attempt + 1)
+
+
 class LLM:
     def __init__(self, db: Path, *, api: str, model: str, temperature: float,
                  max_tokens: int, thinking: bool, summary_model: str,
@@ -162,8 +174,9 @@ class LLM:
                     log.error("[llm] 不可重试的错误（%s）：%s", payload["model"], _err_text(e))
                     raise
                 if attempt < retries:
-                    log.warning("[llm] 第 %d 次失败，重试：%s", attempt + 1, _err_text(e))
-                    await asyncio.sleep(0.8 * (attempt + 1))
+                    delay = _retry_delay(e, attempt)
+                    log.warning("[llm] 第 %d 次失败，%.1fs 后重试：%s", attempt + 1, delay, _err_text(e))
+                    await asyncio.sleep(delay)
         log.error("[llm] 重试耗尽：%s", _err_text(last_err))
         raise last_err  # type: ignore[misc]
 
@@ -206,64 +219,87 @@ class LLM:
         finish_reason = ""
         usage: dict | None = None
         t0 = time.perf_counter()
+        n429 = 0
 
         key = self._key_for(active)
         client = _http()
-        async with client.stream(
-                "POST", active.api,
-                headers={"Authorization": f"Bearer {key}",
-                         "Content-Type": "application/json"},
-                json=payload) as r:
-            r.raise_for_status()
-            async for line in r.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if not raw:
-                    continue
-                if raw == "[DONE]":
-                    finished = True
-                    continue
-                try:
-                    chunk = json.loads(raw)
-                except Exception:
-                    continue
-                if chunk.get("usage"):
-                    usage = chunk["usage"]
-                choice = (chunk.get("choices") or [{}])[0]
-                if choice.get("finish_reason"):
-                    finish_reason = str(choice["finish_reason"])
-                    finished = True
-                delta = choice.get("delta") or {}
-                if delta.get("reasoning_content"):
-                    reasoning += delta["reasoning_content"]
-                for tc in (delta.get("tool_calls") or []):
-                    try:
-                        idx = int(tc.get("index", 0))
-                    except Exception:
-                        idx = 0
-                    slot = calls.setdefault(idx, {
-                        "id": "", "type": "function",
-                        "function": {"name": "", "arguments": ""}})
-                    if tc.get("id"):
-                        slot["id"] = tc["id"]
-                    fn = tc.get("function") or {}
-                    if fn.get("name"):
-                        slot["function"]["name"] += fn["name"]
-                    if fn.get("arguments"):
-                        slot["function"]["arguments"] += fn["arguments"]
-                if delta.get("content"):
-                    content += delta["content"]
-                    if on_text and not calls:
+        for attempt in range(LLM_RETRIES + 1):
+            emitted_any = False
+            try:
+                async with client.stream(
+                        "POST", active.api,
+                        headers={"Authorization": f"Bearer {key}",
+                                 "Content-Type": "application/json"},
+                        json=payload) as r:
+                    r.raise_for_status()
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        raw = line[5:].strip()
+                        if not raw:
+                            continue
+                        if raw == "[DONE]":
+                            finished = True
+                            continue
                         try:
-                            await on_text(delta["content"])
+                            chunk = json.loads(raw)
                         except Exception:
-                            pass
+                            continue
+                        if chunk.get("usage"):
+                            usage = chunk["usage"]
+                        choice = (chunk.get("choices") or [{}])[0]
+                        if choice.get("finish_reason"):
+                            finish_reason = str(choice["finish_reason"])
+                            finished = True
+                        delta = choice.get("delta") or {}
+                        if delta.get("reasoning_content"):
+                            reasoning += delta["reasoning_content"]
+                        for tc in (delta.get("tool_calls") or []):
+                            emitted_any = True
+                            try:
+                                idx = int(tc.get("index", 0))
+                            except Exception:
+                                idx = 0
+                            slot = calls.setdefault(idx, {
+                                "id": "", "type": "function",
+                                "function": {"name": "", "arguments": ""}})
+                            if tc.get("id"):
+                                slot["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                slot["function"]["name"] += fn["name"]
+                            if fn.get("arguments"):
+                                slot["function"]["arguments"] += fn["arguments"]
+                        if delta.get("content"):
+                            emitted_any = True
+                            content += delta["content"]
+                            if on_text and not calls:
+                                try:
+                                    await on_text(delta["content"])
+                                except Exception:
+                                    pass
+                break
+            except Exception as e:  # noqa: BLE001
+                if not emitted_any and not content and not calls and _retryable(e) and attempt < LLM_RETRIES:
+                    if _is_429(e):
+                        n429 += 1
+                    delay = _retry_delay(e, attempt)
+                    log.warning("[llm] 流式首字前第 %d 次失败，%.1fs 后重试：%s",
+                                attempt + 1, delay, _err_text(e))
+                    content, reasoning = "", ""
+                    calls = {}
+                    finished = False
+                    finish_reason = ""
+                    usage = None
+                    await asyncio.sleep(delay)
+                    continue
+                raise
 
         if usage:
             try:
                 await self.record_usage(active_model, usage,
-                                        int((time.perf_counter() - t0) * 1000), "chat")
+                                        int((time.perf_counter() - t0) * 1000), "chat",
+                                        retry_429=n429)
             except Exception as e:  # noqa: BLE001
                 # 记账失败不该打断回复，但要留痕：否则 /usage 会悄悄少计，排障时找不到原因
                 log.warning("usage 记账失败：%s", e)

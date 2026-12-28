@@ -37,9 +37,11 @@ def setup(ctx) -> None:
                     lines.append(f"[note] {text}")
 
         try:
+            anchor = int((getattr(core, "_history_anchors", None) or {}).get(session, 0) or 0)
             hits = await core.search_history(
                 session, query, limit=limit, context_window=1,
                 roles=("user",), context_roles=("user", "assistant"), min_chars=8,
+                before_id=anchor,
             )
         except Exception:  # noqa: BLE001
             hits = []
@@ -74,7 +76,7 @@ def setup(ctx) -> None:
 
     ctx.add_tool(
         "recall",
-        "Read past notes or the user's earlier messages by keyword. Optional utility; call only when specific past context would genuinely enrich the reply, and never announce tool use.",
+        "Read past notes or the user's earlier messages outside the current conversation window by keyword. Recent days are already in context; call only when older past context would genuinely enrich the reply, and never announce tool use.",
         {
             "type": "object",
             "properties": {

@@ -345,6 +345,33 @@ async def main() -> int:
               and seen_payloads[2].get("reasoning_effort") == "low",
               str([p.get("reasoning_effort") for p in seen_payloads]))
 
+        retry_state = {"calls": 0, "sleeps": []}
+
+        async def _sse_429_transport(request: httpx.Request) -> httpx.Response:
+            retry_state["calls"] += 1
+            if retry_state["calls"] == 1:
+                return httpx.Response(429, headers={"Retry-After": "1"}, text="rate limited")
+            body = (
+                'data: {"choices":[{"delta":{"content":"重试成功"},"finish_reason":"stop"}]}\n\n'
+                'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\n'
+                'data: [DONE]\n\n'
+            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body.encode("utf-8"))
+
+        async def _fake_sleep(secs: float) -> None:
+            retry_state["sleeps"].append(secs)
+
+        with patch.object(llm.keys, "get", return_value="fx-kimi"), patch.object(
+                llm.asyncio, "sleep", side_effect=_fake_sleep), patch.object(
+                httpx, "AsyncClient",
+                side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_sse_429_transport), **kw)):
+            stream_res = await kimi_llm.stream(messages)
+        check("LLM stream 首字前遇 429 按 Retry-After 退避重试并成功",
+              stream_res.get("content") == "重试成功"
+              and retry_state["calls"] == 2
+              and retry_state["sleeps"] == [1.0],
+              f"res={stream_res!r} state={retry_state!r}")
+
         keenable = {
             "search": {"api": "https://api.keenable.ai/v1/search", "key_ref": "keenable"},
             "web_fetch": {"api": "https://api.keenable.ai/v1/fetch", "key_ref": "keenable"},

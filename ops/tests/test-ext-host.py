@@ -696,6 +696,13 @@ async def run_checks() -> None:
                   and "已遗忘暗号" not in rec_out
                   and rec_solo == "No matching past notes or messages.",
                   f"out={rec_out!r} solo={rec_solo!r}")
+            await rt_rec.persist_inbound(rec_sess, "旧锚点消息：枫叶窗边很安静")
+            new_win_id = await rt_rec.persist_inbound(rec_sess, "新滑窗消息：枫叶灯火非常亮")
+            rt_rec._history_anchors = {rec_sess: new_win_id}
+            rec_scoped = await rt_rec.tools.execute(rt_rec, "recall", {"query": "枫叶", "limit": 5})
+            check("recall 跳过当前滑窗锚点及之后的近期消息",
+                  "很安静" in rec_scoped and "非常亮" not in rec_scoped,
+                  f"scoped={rec_scoped!r}")
         finally:
             await rt_rec.shutdown()
             paths.DATA = tmp
