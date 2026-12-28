@@ -91,6 +91,13 @@ def setup(ctx) -> None:
         if not m:
             return ""
         url = m.group(0).rstrip(".,;。，；")
+        if web.web_fetch_configured() and await web._safe_async(url):
+            try:
+                k_title, k_body = await asyncio.wait_for(web.fetch_via_keenable(url, 2400), timeout=12.0)
+                if len(k_body) >= 80:
+                    return _wrap(f"[网页正文] {k_title}\n{k_body[:2400]}")
+            except Exception:  # noqa: BLE001
+                pass
         try:
             html, _final, status = await asyncio.wait_for(web.fetch(url), timeout=12.0)
             if status >= 400 or not html:

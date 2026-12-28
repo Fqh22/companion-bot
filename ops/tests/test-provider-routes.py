@@ -34,6 +34,22 @@ async def main() -> int:
             return httpx.Response(200, text="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n")
         if request.url.path == "/search":
             return httpx.Response(200, json={"results": [{"title": "资料", "url": "https://fixture.invalid/"}]})
+        if request.url.path == "/v1/search":
+            assert payload == {"query": "测试", "max_results": 3}, payload
+            return httpx.Response(200, json={"results": [{
+                "title": "Keenable 结果",
+                "url": "https://keen.invalid/1",
+                "snippet": "外网摘要内容",
+                "published_at": "2026-12-28T00:00:00Z",
+            }]})
+        if request.url.path == "/v1/fetch":
+            assert payload == {"urls": ["https://example.com/doc"], "content": {"max_chars": 4000}}, payload
+            return httpx.Response(200, json={"status": "ok", "results": [{
+                "status": "ok",
+                "title": "示例文档",
+                "url": "https://example.com/doc",
+                "content": "# 示例标题\n\n" + "正文内容" * 30,
+            }]})
         if request.url.path == "/compatible-mode/v1/chat/completions":
             assert payload.get("enable_search") is True
             assert payload.get("search_options") == {"forced_search": True, "search_strategy": "turbo"}
@@ -124,6 +140,7 @@ async def main() -> int:
         check("百炼 TTS 与模型搜索路径及认证头规范化",
               service_route("tts_dashscope").key_ref == "env:DASHSCOPE_API_KEY"
               and service_route("search_model").api == DEEPSEEK_CHAT
+              and service_route("web_fetch").key_ref == "keenable"
               and service_route("tts_breeze").auth == "xi-api-key")
         with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
                 config, "load", return_value={"provider_routes": services}), patch.object(
@@ -325,6 +342,22 @@ async def main() -> int:
               and "reasoning_effort" not in seen_payloads[1]
               and seen_payloads[2].get("reasoning_effort") == "low",
               str([p.get("reasoning_effort") for p in seen_payloads]))
+
+        keenable = {
+            "search": {"api": "https://api.keenable.ai/v1/search", "key_ref": "keenable"},
+            "web_fetch": {"api": "https://api.keenable.ai/v1/fetch", "key_ref": "keenable"},
+        }
+        validate_services(keenable)
+        with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
+                config, "load", return_value={"provider_routes": keenable}), patch.object(
+                httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=transport, **kw)), patch.object(
+                web, "_safe_async", return_value=True):
+            ks_out = await web.search("测试", 3)
+            kf_out = await web.web_open(None, "https://example.com/doc")
+            check("Keenable /v1/search 正确传参并格式化 published_at/snippet",
+                  "Keenable 结果（2026-12-28）" in ks_out and "外网摘要内容" in ks_out, ks_out)
+            check("Keenable /v1/fetch 提取 Markdown 正文",
+                  kf_out.startswith("[标题] 示例文档\n[正文]\n# 示例标题"), kf_out)
 
         import sqlite3
         from contextlib import closing

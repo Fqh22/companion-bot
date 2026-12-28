@@ -103,6 +103,7 @@ class ServiceRoute:
 _SERVICE_DEFAULTS = {
     "search": ("https://api.deepseek.com/v1/tools/search", "deepseek", "bearer"),
     "search_model": ("https://api.deepseek.com/v1/chat/completions", "deepseek", "bearer"),
+    "web_fetch": ("https://api.keenable.ai/v1/fetch", "keenable", "bearer"),
     "asr": ("https://api.deepseek.com/v1/tools/asr", "deepseek", "bearer"),
     "tts_dashscope": ("https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer", "env:DASHSCOPE_API_KEY", "bearer"),
     "tts_deepseek": ("https://api.deepseek.com/v1/tools/tts", "deepseek", "bearer"),

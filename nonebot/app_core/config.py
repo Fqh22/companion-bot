@@ -69,6 +69,7 @@ DEFAULTS = {
     "provider_routes": {
         "search": {"api": "", "key_ref": "", "model": ""},
         "search_model": {"api": "", "key_ref": ""},
+        "web_fetch": {"api": "", "key_ref": ""},
         "asr": {"api": "", "key_ref": "", "model": ""},
         "tts_dashscope": {"api": "", "key_ref": "", "model": ""},
         "tts_deepseek": {"api": "", "key_ref": ""},

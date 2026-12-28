@@ -160,14 +160,22 @@ async def search_via_model(query: str, timeout: float = 30.0) -> str:
 
 
 async def search(query: str, count: int = 5) -> str:
-    """联网搜索：支持 OpenAI 兼容 enable_search（如百炼 qwen3.8-flash）与 /v1/tools/search。"""
+    """联网搜索：支持 Keenable /v1/search、百炼 enable_search 与 DeepSeek /v1/tools/search。"""
     q = (query or "").strip()[:128]
     if not q:
         return "搜索词为空"
     count = max(1, min(int(count or 5), 10))
     try:
         route = service_route("search")
-        if route.api.rstrip("/").endswith("/chat/completions") or route.model:
+        if "keenable.ai" in route.api.lower():
+            r = await http_client.request(
+                "POST", route.api,
+                headers=route.headers({"Content-Type": "application/json"}),
+                json={"query": q, "max_results": count},
+                timeout=25.0, retries=1,
+            )
+            data = r.json() or {}
+        elif route.api.rstrip("/").endswith("/chat/completions") or route.model:
             r = await http_client.request(
                 "POST", route.api,
                 headers=route.headers({"Content-Type": "application/json"}),
@@ -189,13 +197,14 @@ async def search(query: str, count: int = 5) -> str:
             if not text:
                 return f"没搜到「{q}」的结果"
             return "搜索结果：\n" + text[:2500]
-        r = await http_client.request(
-            "POST", route.api,
-            headers=route.headers({"Content-Type": "application/json"}),
-            json={"query": q, "count": count, "need_content": False},
-            timeout=25.0, retries=1,
-        )
-        data = r.json()
+        else:
+            r = await http_client.request(
+                "POST", route.api,
+                headers=route.headers({"Content-Type": "application/json"}),
+                json={"query": q, "count": count, "need_content": False},
+                timeout=25.0, retries=1,
+            )
+            data = r.json()
     except Exception as e:  # noqa: BLE001
         return f"搜索失败（{type(e).__name__}）"
 
@@ -208,10 +217,42 @@ async def search(query: str, count: int = 5) -> str:
         url = it.get("url") or ""
         summary = clean_summary(
             it.get("summary") or it.get("snippet") or "", title)
-        date = (it.get("date") or "")[:10]
+        date = (it.get("date") or it.get("published_at") or "")[:10]
         tail = f"（{date}）" if date else ""
         lines.append(f"{i}. {title}{tail}\n   {summary}\n   {url}")
     return "搜索结果：\n" + "\n\n".join(lines)
+
+
+def web_fetch_configured() -> bool:
+    """仅在配置显式填写 provider_routes.web_fetch 时启用云端抓取。"""
+    from app_core import config
+
+    opt = ((config.load().get("provider_routes") or {}).get("web_fetch") or {})
+    return bool(str(opt.get("api") or "").strip() or str(opt.get("key_ref") or "").strip())
+
+
+async def fetch_via_keenable(url: str, max_chars: int = MAX_CHARS) -> tuple[str, str]:
+    """调用 Keenable POST /v1/fetch 提取干净 Markdown 正文；失败返回 ('', '')。"""
+    try:
+        route = service_route("web_fetch")
+        if not route.key() or "keenable.ai" not in route.api.lower():
+            return "", ""
+        r = await http_client.request(
+            "POST", route.api,
+            headers=route.headers({"Content-Type": "application/json"}),
+            json={"urls": [url], "content": {"max_chars": int(max_chars)}},
+            timeout=25.0, retries=1,
+        )
+        data = r.json() or {}
+        results = data.get("results") or []
+        it = results[0] if results and isinstance(results[0], dict) else {}
+        if it.get("status") != "ok":
+            return "", ""
+        title = sanitize(str(it.get("title") or "")[:100])
+        body = sanitize(str(it.get("content") or "").strip())
+        return title, body
+    except Exception:  # noqa: BLE001
+        return "", ""
 
 
 def _resolve_global_ips(hostname: str, port: int) -> list[str]:
@@ -332,6 +373,10 @@ async def web_open(core, url: str) -> str:
         url = "https://" + url.lstrip("/")
     if not await _safe_async(url):
         return f"这个地址看起来不合法：{url[:80]}"
+    if web_fetch_configured():
+        k_title, k_text = await fetch_via_keenable(url, MAX_CHARS)
+        if len(k_text) >= 80:
+            return f"[标题] {k_title}\n[正文]\n{k_text[:MAX_CHARS]}"
     try:
         html, final, status = await fetch(url)
     except Exception as e:  # noqa: BLE001
