@@ -38,8 +38,8 @@ def setup(ctx) -> None:
 
         try:
             hits = await core.search_history(
-                session, query, limit=limit, context_window=0,
-                roles=("user",), min_chars=8,
+                session, query, limit=limit, context_window=1,
+                roles=("user",), context_roles=("user", "assistant"), min_chars=8,
             )
         except Exception:  # noqa: BLE001
             hits = []
@@ -48,6 +48,11 @@ def setup(ctx) -> None:
             if not body or body in seen:
                 continue
             seen.add(body)
+            raw_snip = str(hit.get("snippet") or "").strip()
+            if raw_snip:
+                entry = " | ".join(ln.strip()[:160] for ln in raw_snip.splitlines() if ln.strip())[:280]
+                lines.append(entry)
+                continue
             ts = hit.get("ts")
             try:
                 stamp = datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d") if ts else ""

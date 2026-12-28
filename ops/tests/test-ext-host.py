@@ -681,18 +681,21 @@ async def run_checks() -> None:
             rec_sess = "private:42"
             await rt_rec.persist_inbound(rec_sess, "昨天想到青岚这个镜头特别有夏天感")
             await rt_rec.record_assistant(rec_sess, "关于青岚的长篇分析回复：第一点结构拆解，第二点叙事节奏。")
+            await rt_rec.record_assistant(rec_sess, "独立助手独有词：不应被单独召回")
             await rt_rec.persist_inbound(rec_sess, "/note 青岚命令测试")
             await rt_rec.persist_inbound(rec_sess, "青岚 已遗忘暗号 这句不该被召回")
             await forget_policy.suppress(rt_rec, "已遗忘暗号")
 
             rec_out = await rt_rec.tools.execute(rt_rec, "recall", {"query": "青岚", "limit": 5})
-            check("recall 返回 md_memory 笔记和 user 原话，排除 assistant / /cmd / 遗忘项",
+            rec_solo = await rt_rec.tools.execute(rt_rec, "recall", {"query": "独立助手独有词", "limit": 5})
+            check("recall 命中 user 原话并附带相邻回答，仍排除纯 assistant 自匹配 / /cmd / 遗忘项",
                   "[note]" in rec_out and "水彩短片灵感" in rec_out
                   and "夏天感" in rec_out
-                  and "长篇分析回复" not in rec_out
+                  and "结构拆解" in rec_out
                   and "/note" not in rec_out
-                  and "已遗忘暗号" not in rec_out,
-                  rec_out)
+                  and "已遗忘暗号" not in rec_out
+                  and rec_solo == "No matching past notes or messages.",
+                  f"out={rec_out!r} solo={rec_solo!r}")
         finally:
             await rt_rec.shutdown()
             paths.DATA = tmp

@@ -155,10 +155,8 @@ class HistoryMixin:
                 for _, r, c, t in reversed(picked)]
 
     async def search_history(self, session: str, query: str, limit: int = 5,
-                             context_window: int = 2,
-                             *,
-                             roles: tuple[str, ...] = ("user", "assistant"),
-                             min_chars: int = 0) -> list[dict]:
+                             context_window: int = 2, *, roles: tuple[str, ...] = ("user", "assistant"),
+                             context_roles: tuple[str, ...] | None = None, min_chars: int = 0) -> list[dict]:
         """按关键词检索本会话历史原话（优先走 L0 FTS5，不足时回落子串扫描），并附带前后上下文。"""
         from app_core.storage import forget_policy, history_fts
 
@@ -166,7 +164,9 @@ class HistoryMixin:
         if not (session and raw_q):
             return []
         allowed_roles = tuple(r for r in roles if r in ("user", "assistant")) or ("user", "assistant")
+        ctx_roles = tuple(r for r in (context_roles or allowed_roles) if r in ("user", "assistant")) or allowed_roles
         role_placeholders = ",".join("?" for _ in allowed_roles)
+        ctx_ph = ",".join("?" for _ in ctx_roles)
         min_len = max(0, int(min_chars or 0))
         terms = [t for t in raw_q.split() if len(t) >= 2] or [raw_q]
         terms = sorted(set(terms), key=lambda x: -len(x))[:6]
@@ -195,9 +195,7 @@ class HistoryMixin:
                     candidates.append((mid, role, content, float(row[3] or 0.0)))
             if len(candidates) < max_hits:
                 cur = await db.execute(
-                    f"SELECT id, role, content, ts FROM messages "
-                    f"WHERE session=? AND role IN ({role_placeholders}) AND ({where}) "
-                    f"ORDER BY id DESC LIMIT ?",
+                    f"SELECT id, role, content, ts FROM messages WHERE session=? AND role IN ({role_placeholders}) AND ({where}) ORDER BY id DESC LIMIT ?",
                     (session, *allowed_roles, *terms, max_hits * 8))
                 for mid, role, content, ts in await cur.fetchall():
                     imid = int(mid)
@@ -209,7 +207,6 @@ class HistoryMixin:
             for rank, (mid, role, content, ts) in enumerate(candidates):
                 if forget_policy.is_suppressed(msg_ids=(int(mid),), text=str(content), db_path=DB):
                     continue
-                # 多词查询时按命中词数排序，同分保留 FTS5 BM25 / 时间新近顺序
                 low = str(content or "").lower()
                 score = sum(1 for t in terms if t in low)
                 hits.append((score, -rank, int(mid), role, str(content or ""), float(ts or 0)))
@@ -220,18 +217,13 @@ class HistoryMixin:
             for _score, mid, _role, _content, _ts in chosen:
                 if win > 0:
                     c_before = await db.execute(
-                        f"SELECT id, role, content, ts FROM messages "
-                        f"WHERE session=? AND id<=? AND role IN ({role_placeholders}) "
-                        f"ORDER BY id DESC LIMIT ?",
-                        (session, mid, *allowed_roles, win + 1))
+                        f"SELECT id, role, content, ts FROM messages WHERE session=? AND id<=? AND role IN ({ctx_ph}) ORDER BY id DESC LIMIT ?",
+                        (session, mid, *ctx_roles, win + 1))
                     before_rows = list(reversed(await c_before.fetchall()))
                     c_after = await db.execute(
-                        f"SELECT id, role, content, ts FROM messages "
-                        f"WHERE session=? AND id>? AND role IN ({role_placeholders}) "
-                        f"ORDER BY id ASC LIMIT ?",
-                        (session, mid, *allowed_roles, win))
-                    after_rows = await c_after.fetchall()
-                    snippet_rows = before_rows + after_rows
+                        f"SELECT id, role, content, ts FROM messages WHERE session=? AND id>? AND role IN ({ctx_ph}) ORDER BY id ASC LIMIT ?",
+                        (session, mid, *ctx_roles, win))
+                    snippet_rows = before_rows + await c_after.fetchall()
                 else:
                     snippet_rows = [(mid, _role, _content, _ts)]
                 lines = []

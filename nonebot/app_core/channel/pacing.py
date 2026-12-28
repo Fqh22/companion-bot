@@ -12,11 +12,11 @@ from __future__ import annotations
 import random
 import re
 
-SLOW_GAP = (1.2, 2.8)      # 普通节奏：段与段之间
-FAST_GAP = (0.4, 1.0)      # 长回答：段数超过 FAST_AFTER 之后
+SLOW_GAP = (0.3, 0.8)      # 普通节奏：段与段之间（压短避免快模型体感拖沓）
+FAST_GAP = (0.15, 0.4)     # 长回答：段数超过 FAST_AFTER 之后
 FAST_AFTER = 8             # 超过这么多段就加速
-FAST_PACE_CAP = 0.8        # 加速时“打字”停顿的上限（秒）
-PACE_MAX = 2.5
+FAST_PACE_CAP = 0.35       # 加速时“打字”停顿的上限（秒）
+PACE_MAX = 0.8
 
 VOICE_CHARS = 300          # 单条语音约 30 秒，与 tts.MAX_CHARS 对齐
 VOICE_MAX_PARTS = 8        # 兜底：再长也别一口气发十几条语音
@@ -83,9 +83,7 @@ def pace_seconds(text: str, hour: int, mood: dict | None = None,
                  fast: bool = False) -> float:
     """发出这一条之前的“打字”停顿。`fast=True` 时压低上限。"""
     m = mood or {}
-    base = 0.35 + min(1.2, len(text or "") * 0.02)
-    if hour >= 23 or hour < 7:
-        base += 0.45
+    base = 0.15 + min(0.45, len(text or "") * 0.008)
     try:
         e = float(m.get("energy", 0.7))
         v = float(m.get("valence", 0.0))

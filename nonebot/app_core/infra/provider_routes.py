@@ -43,6 +43,8 @@ class ModelRoute:
         effort = str(reasoning_effort or "").strip().lower()
         if thinking and effort:
             fields["reasoning_effort"] = effort
+        if stream:
+            fields["stream_options"] = {"include_usage": True}
         return fields
 
 

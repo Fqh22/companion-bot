@@ -88,6 +88,10 @@ async def run() -> None:
             return {"content": "好的呀"}
 
         async def summarize(self, messages, max_tokens=None, **kw):
+            sys_txt = str((messages[0] if messages else {}).get("content") or "")
+            if "行为纠正规则" in sys_txt:
+                corr_calls.append(messages)
+                return '{"keep":true,"rule":"回复直接给结论，不绕弯"}'
             extract_calls.append(messages)
             return json.dumps([
                 {"title": "新工作地点", "content": "准备下个月搬去杭州西湖区工作", "tags": ["plan"]},

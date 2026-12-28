@@ -124,9 +124,11 @@ async def main() -> int:
             alt = client(current, summary)
             await alt.stream(messages, tools)
             api, auth, fields = calls[-1]
-            check("兼容模型走独立端点与凭证，过滤 DeepSeek 专用字段", (api, auth) == (current.api, "Bearer fx-chat")
+            check("兼容模型走独立端点与凭证，过滤 DeepSeek 专用字段并保留流式 usage 选项",
+                  (api, auth) == (current.api, "Bearer fx-chat")
                   and fields["messages"] == [{"role": "assistant", "content": "已查"}]
-                  and not {"thinking", "stream_options"} & fields.keys())
+                  and "thinking" not in fields
+                  and fields.get("stream_options") == {"include_usage": True})
             result = await alt.summarize(messages, json_mode=True)
             check("总结走独立地址和凭证，保留 JSON 输出", json.loads(result) == {"ok": True}
                   and calls[-1][:2] == (summary.api, "Bearer fx-summary")

@@ -236,21 +236,20 @@ class _CoreMemoryStore:
 async def _judge_correction(core, store: _CoreMemoryStore, user_text: str) -> None:
     from app_core.storage import forget_policy
 
-    if not hasattr(core, "complete_raw"):
+    msgs = [
+        {"role": "system", "content": (
+            "判断用户这句话是不是在给出「以后长期生效的沟通/行为纠正规则」。"
+            "一次性要求、情绪吐槽、玩笑都返回 keep=false。"
+            '只输出 JSON：{"keep":true/false,"rule":"一句可执行规则，<=30字"}'
+        )},
+        {"role": "user", "content": user_text[:300]},
+    ]
+    if hasattr(core, "complete_summary"):
+        res = await core.complete_summary(msgs, max_tokens=160)
+    elif hasattr(core, "complete_raw"):
+        res = await core.complete_raw(msgs, max_tokens=160, thinking=False, purpose="correction")
+    else:
         return
-    res = await core.complete_raw(
-        [
-            {"role": "system", "content": (
-                "判断用户这句话是不是在给出「以后长期生效的沟通/行为纠正规则」。"
-                "一次性要求、情绪吐槽、玩笑都返回 keep=false。"
-                '只输出 JSON：{"keep":true/false,"rule":"一句可执行规则，<=30字"}'
-            )},
-            {"role": "user", "content": user_text[:300]},
-        ],
-        max_tokens=160,
-        thinking=False,
-        purpose="correction",
-    )
     raw = res.get("content", "") if isinstance(res, dict) else str(res or "")
     m = re.search(r"\{[\s\S]*\}", raw)
     if not m:
