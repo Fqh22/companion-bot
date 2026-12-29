@@ -104,18 +104,19 @@ def _last_row(path: Path) -> dict | None:
 def record(action: str, *, target: str = "", actor: str = "model",
            status: str = "done", before: str = "", after: str = "",
            request_id: str = "", session: str = "", note: str = "",
-           path: Path | None = None) -> dict:
+           path: Path | None = None, irreversible: bool | None = None) -> dict:
     """追加一条审计记录。`status`: pending / done / approved / denied / expired / failed。"""
     log_path = Path(path) if path else AUDIT_LOG
     with _LOG_LOCK:
         prev = _last_row(log_path)
-        irreversible = action in IRREVERSIBLE
-        if not irreversible:
-            try:
-                from app_core.host import extensions as ext_mod
-                irreversible = action in ext_mod.manager.irreversible_tools()
-            except Exception:  # noqa: BLE001
-                irreversible = False
+        if irreversible is None:
+            irreversible = action in IRREVERSIBLE
+            if not irreversible:
+                try:
+                    from app_core.host import extensions as ext_mod
+                    irreversible = action in ext_mod.manager.irreversible_tools()
+                except Exception:  # noqa: BLE001
+                    irreversible = False
         rec = {
             "ts": time.time(),
             "request_id": request_id or uuid.uuid4().hex[:12],
@@ -290,7 +291,7 @@ def decide(request_id: str, approved: bool, by: str = "",
 
 def finish_execution(request_id: str, status: str, *, before: str = "", after: str = "",
                      note: str = "", pending_path: Path | None = None,
-                     log_path: Path | None = None) -> None:
+                     log_path: Path | None = None, irreversible: bool | None = None) -> None:
     """结束已批准操作的执行期追踪，把确认结果关联回同一 request_id 与发起回合。"""
     rid = str(request_id or "").strip()
     if not rid:
@@ -311,7 +312,8 @@ def finish_execution(request_id: str, status: str, *, before: str = "", after: s
         record(str(item.get("name") or ""), target=target_of(str(item.get("name") or ""), item.get("args") or {}),
                actor=str(item.get("approved_by") or "owner"), status=status,
                before=before, after=after, request_id=rid,
-               session=str(item.get("session") or ""), note=merged_note, path=lp)
+               session=str(item.get("session") or ""), note=merged_note, path=lp,
+               irreversible=irreversible)
 
 
 def recover(pending_path: Path | None = None, log_path: Path | None = None) -> int:

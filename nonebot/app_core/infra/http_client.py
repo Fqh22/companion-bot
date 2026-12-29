@@ -16,6 +16,24 @@ RETRY_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 _client = None
 _client_cls = None
 _client_loop = None
+_closers: list = []
+
+
+def register_closer(fn) -> None:
+    """登记外部共享异步客户端的关闭回调，由 close_all() 统一回收。"""
+    if fn not in _closers:
+        _closers.append(fn)
+
+
+def _retry_wait(resp: httpx.Response | None, backoff: float, attempt: int) -> float:
+    if resp is not None and resp.status_code == 429:
+        raw = resp.headers.get("retry-after")
+        if raw is not None:
+            try:
+                return max(0.0, min(15.0, float(str(raw).strip())))
+            except (TypeError, ValueError):
+                pass
+    return backoff * (attempt + 1)
 
 
 def is_429(err: Exception) -> bool:
@@ -62,6 +80,13 @@ async def close_all() -> None:
             await c.aclose()
         except Exception:  # noqa: BLE001
             pass
+    for fn in list(_closers):
+        try:
+            res = fn()
+            if asyncio.iscoroutine(res):
+                await res
+        except Exception:  # noqa: BLE001
+            pass
 
 
 async def request(
@@ -103,14 +128,15 @@ async def request(
             else:
                 r = await getattr(c, method.lower())(url, **kw)
             if r.status_code in RETRY_STATUS and attempt < retries:
-                await asyncio.sleep(backoff * (attempt + 1))
+                await asyncio.sleep(_retry_wait(r, backoff, attempt))
                 continue
             r.raise_for_status()
             return r
         except Exception as exc:  # noqa: BLE001
             last_err = exc
             if is_retryable(exc) and attempt < retries:
-                await asyncio.sleep(backoff * (attempt + 1))
+                resp = getattr(exc, "response", None) if isinstance(exc, httpx.HTTPStatusError) else None
+                await asyncio.sleep(_retry_wait(resp, backoff, attempt))
                 continue
             raise
         finally:

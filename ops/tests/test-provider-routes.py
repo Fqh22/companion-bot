@@ -400,6 +400,59 @@ async def main() -> int:
         with closing(sqlite3.connect(usage_db)) as con:
             row = con.execute("SELECT cache_hit, cache_miss FROM usage").fetchone()
         check("record_usage 兼容 OpenAI/百炼 cached_tokens 并正确计算 cache_miss", row == (1024, 60), str(row))
+
+    # 回归：keys.py 切换路径/删文件清缓存 + http_client 429 Retry-After + close_all 统一关闭 + tts 实时配置与 route.model 优先
+    kdir = temp_root("keys-cache-")
+    k1, k2 = kdir / "k1.json", kdir / "k2.json"
+    k1.write_text('{"tok":"alpha"}', encoding="utf-8")
+    k2.write_text('{"tok":"beta"}', encoding="utf-8")
+    orig_keys_path = llm.keys.paths.KEYS
+    try:
+        llm.keys.paths.KEYS = k1
+        v1 = llm.keys.get("tok")
+        llm.keys.paths.KEYS = k2
+        v2 = llm.keys.get("tok")
+        k2.unlink()
+        v3 = llm.keys.get("tok")
+        check("keys.py 切换路径与删文件后缓存正确失效", (v1, v2, v3) == ("alpha", "beta", ""), str((v1, v2, v3)))
+    finally:
+        llm.keys.paths.KEYS = orig_keys_path
+
+    hc_state = {"calls": 0, "sleeps": []}
+    def _hc_429(req: httpx.Request) -> httpx.Response:
+        hc_state["calls"] += 1
+        if hc_state["calls"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "0.02"}, text="busy")
+        return httpx.Response(200, json={"ok": True})
+    async def _hc_sleep(s: float) -> None:
+        hc_state["sleeps"].append(s)
+    with patch.object(http_client.asyncio, "sleep", side_effect=_hc_sleep), patch.object(
+            httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_hc_429), **kw)):
+        hr = await http_client.request("GET", "https://hc.invalid/ping", retries=1, backoff=1.0)
+        check("http_client 429 尊重 Retry-After 头", hr.status_code == 200 and hc_state["sleeps"] == [0.02], str(hc_state))
+
+    lc = llm._http()
+    wc = web._http()
+    await http_client.close_all()
+    check("http_client.close_all 统一回收 llm 与 web 共享客户端", lc.is_closed and wc.is_closed, f"llm={lc.is_closed} web={wc.is_closed}")
+
+    tts_models = []
+    def _tts_cap(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("SpeechSynthesizer"):
+            tts_models.append(json.loads(req.content).get("model"))
+            return httpx.Response(200, json={"output": {"audio": {"url": "https://audio.invalid/out.wav"}}})
+        wav = b"RIFF\xbf\xff\xff\x7fWAVEfmt " + (16).to_bytes(4, "little") + b"\x00" * 16 + b"data\xbf\xff\xff\x7f" + (b"\x01\x02" * 1000)
+        return httpx.Response(200, content=wav)
+    dyn_cfg = {
+        "provider_routes": {"tts_dashscope": {"api": "https://b.invalid/api/v1/services/audio/tts/SpeechSynthesizer", "key_ref": "bailian", "model": "route-tts-model"}},
+        "tts": {"provider": "dashscope", "dashscope_model": "cfg-tts-model", "voice": "xiaochen", "breeze_voice": "voc_dyn"},
+    }
+    with patch.object(llm.keys, "get", return_value="fx-b"), patch.object(config, "load", return_value=dyn_cfg), patch.object(
+            httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_tts_cap), **kw)):
+        await tts._pcm_dashscope("你好")
+        check("tts._pcm_dashscope 优先采用 provider_routes.tts_dashscope.model 且 voice_for 实时跟随配置",
+              tts_models == ["route-tts-model"] and tts.voice_for("zhipu") == "xiaochen" and tts.voice_for("breeze") == "voc_dyn",
+              f"models={tts_models} zhipu={tts.voice_for('zhipu')} breeze={tts.voice_for('breeze')}")
     return report()
 
 

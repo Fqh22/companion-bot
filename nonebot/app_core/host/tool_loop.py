@@ -158,7 +158,10 @@ async def run(core, msgs: list[dict], *,
             await on_live_delta(delta)
 
     async def publish(message: dict) -> str:
-        if message.get("tool_calls") or message.get("stream_finished") is False:
+        if message.get("stream_finished") is False:
+            st["stream_dropped"] = True
+            return ""
+        if message.get("tool_calls"):
             return ""
         raw = message.get("content") or ""
         text = self_check.clean_reply(raw, tool_names, show_tool_examples=show_tool_examples)
@@ -179,6 +182,7 @@ async def run(core, msgs: list[dict], *,
             on_live_reset()
         msg = await stream(work, tools_arg, hold_text) if (on_text or on_live_delta) else await complete(work, tools_arg)
         if msg.get("stream_finished") is False:
+            st["stream_dropped"] = True
             return ""
         st["rounds"] += 1
         calls = msg.get("tool_calls") or []

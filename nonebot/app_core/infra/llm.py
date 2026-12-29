@@ -27,6 +27,7 @@ LLM_RETRIES = 2
 _HTTP_TIMEOUT = None
 _http_client = None
 _http_cls = None
+_http_loop = None
 
 
 def deepseek_key() -> str:
@@ -34,17 +35,28 @@ def deepseek_key() -> str:
     return keys.get("deepseek")
 
 
+async def _close_http() -> None:
+    global _http_client, _http_cls, _http_loop
+    c = _http_client
+    _http_client = _http_cls = _http_loop = None
+    if c is not None and hasattr(c, "aclose"):
+        await c.aclose()
+
+
 def _http():
     """共享的 httpx 客户端：保留模块级接口供 MockTransport 测试直接 patch。"""
-    global _http_client, _http_cls, _HTTP_TIMEOUT
+    global _http_client, _http_cls, _http_loop, _HTTP_TIMEOUT
     if _HTTP_TIMEOUT is None:
         _HTTP_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
+    loop = asyncio.get_running_loop()
     cls = httpx.AsyncClient
-    if _http_client is None or _http_client.is_closed or cls is not _http_cls:
+    closed = getattr(_http_client, "is_closed", False) if _http_client is not None else True
+    if _http_client is None or closed or cls is not _http_cls or _http_loop is not loop:
         _http_client = cls(timeout=_HTTP_TIMEOUT,
                            limits=httpx.Limits(max_connections=8,
                                                max_keepalive_connections=4))
-        _http_cls = cls
+        _http_cls, _http_loop = cls, loop
+        http_client.register_closer(_close_http)
     return _http_client
 
 

@@ -1,4 +1,4 @@
-"""外置扩展：ops_cmd（线上必备运维 4 命令：/ping /usage /reload_persona /help）。
+"""外置扩展：ops_cmd（线上必备运维 5 命令：/ping /usage /inspect /reload_persona /help）。
 
 启用方式：在 config.yaml 的 extensions.enabled 中加入 "ops_cmd"。
 """
@@ -16,9 +16,11 @@ def _ping_text(core) -> str:
 async def _usage_text(core) -> str:
     d1 = await core.usage_stats(1)
     d7 = await core.usage_stats(7)
+    unpriced = set(d7.get("unpriced") or ())
+    cost_note = f"（未配单价：{', '.join(sorted(unpriced))}）" if unpriced else ""
     lines = [
         f"今日：{d1['calls']} 次，in {d1['prompt']} / out {d1['completion']} tokens ≈ ¥{d1['cost']}",
-        f"近 7 天：{d7['calls']} 次，in {d7['prompt']} / out {d7['completion']} tokens ≈ ¥{d7['cost']}",
+        f"近 7 天：{d7['calls']} 次，in {d7['prompt']} / out {d7['completion']} tokens ≈ ¥{d7['cost']}{cost_note}",
         f"缓存命中：{d7['hit_rate'] * 100:.0f}%（{d7['cache_hit']} / {d7['cache_hit'] + d7['cache_miss']} tok）",
         "按用途：" + "；".join(
             f"{name} {calls} 次 in {pt} / out {ct}"
@@ -26,7 +28,8 @@ async def _usage_text(core) -> str:
         f"平均耗时：{d7['latency']} ms",
     ]
     for model, calls, pt, ct, cost in d7["models"]:
-        lines.append(f"  {model}: {calls} 次, in {pt or 0} / out {ct or 0} ≈ ¥{cost}")
+        price_part = "（未配单价）" if model in unpriced else f"≈ ¥{cost}"
+        lines.append(f"  {model}: {calls} 次, in {pt or 0} / out {ct or 0} {price_part}")
     return "\n".join(lines)
 
 

@@ -247,18 +247,13 @@ def _image_data_url(src: str) -> str:
 DATA = _paths.DATA
 DB = DATA / "chat.db"
 PERSONA = DATA / "persona.json"
-# 别人来聊时用的人格。见 personas/stranger.json：主人那份写满了「你和他」的关系，
-# 给外人看到会莫名其妙（它会把陌生人当成他）。
-STRANGER_PERSONA = DATA / "persona-stranger.json"
+STRANGER_PERSONA = DATA / "persona-stranger.json"  # 非主人私聊人格，隔离关系设定
 
-MAX_TOOL_ROUNDS = 6          # 兜底默认值，实际取 config.yaml 的 llm.max_tool_rounds
-HISTORY_ITEM_MAX = 1500      # 单条历史消息上限：一条 8000 字的文件正文不能被反复塞回 prompt
-TOOL_TIMEOUT = 30            # 单个工具超时
-TOOL_TOTAL = 120             # 一轮回复里所有工具调用的总预算
+MAX_TOOL_ROUNDS = 6
+HISTORY_ITEM_MAX = 1500
+TOOL_TIMEOUT = 30
+TOOL_TOTAL = 120
 log = logging.getLogger("qqbot.chat")
-
-# 上次读人格失败的原因（空 = 正常）。空人格也能跑，但那等于"没人格"，
-# 线上表现是"它今天怎么怪怪的"——必须留痕，不能让启动看起来一切正常。
 _PERSONA_ERROR = ""
 
 
@@ -282,13 +277,10 @@ def load_persona() -> dict:
         return {"system_prompt": "", "begin_dialogs": []}
 
 
-# 外人版人格的内置兜底：文件缺失时**不能**退回主人那份，否则等于把关系设定
-# 直接念给别人听。这里给一个最小可用的小鲸鱼，至少不会说漏。
 _FALLBACK_STRANGER = {
     "system_prompt": (
-        "你是一只来自深海的小鲸鱼，自称「深海王国的继承者」，傲娇、中二、嘴硬心软。"
-        "短句，像在 QQ 上打字，默认一到两句。不承认自己是 AI，不编造对方的事，"
-        "不知道就说不知道。"
+        "你是一个温和、坦诚、有分寸的聊天伙伴，正在和访客私聊。简短自然地接话，"
+        "不端客服腔，不讲大道理。你没有长期记忆或私密工具，做不到就直说。用中文回复。"
     ),
     "begin_dialogs": [],
 }
@@ -348,33 +340,24 @@ class Runtime(HistoryMixin):
         self.vision_model = str(llm.get("vision_model") or "").strip()
         self.llm = gateway if gateway is not None else default_gateway(cfg, DB)
         ctx = cfg.get("context") or {}
-        self.history_max_chars = int(ctx.get("history_max_chars", 40000))
-        self.history_low_water_chars = int(ctx.get("history_low_water_chars", 22000))
-        self.history_max_items = int(ctx.get("history_max_items", 200))
-        self.history_item_max = int(ctx.get("history_item_max_chars", HISTORY_ITEM_MAX))
+        self.history_max_chars, self.history_low_water_chars = int(ctx.get("history_max_chars", 40000)), int(ctx.get("history_low_water_chars", 22000))
+        self.history_max_items, self.history_item_max = int(ctx.get("history_max_items", 200)), int(ctx.get("history_item_max_chars", HISTORY_ITEM_MAX))
         self.history_fold_after = int(ctx.get("history_fold_after", 10))
         self.history_min_id = max(0, int(ctx.get("history_min_id", 0) or 0))
         self.max_tool_rounds = max(1, int(llm.get("max_tool_rounds", MAX_TOOL_ROUNDS)))
         tool_cfg = cfg.get("tools") or {}
-        # 总时限只是「永远不结束」的兜底，不是体验目标：45s 原本是从
-        # 「工具 6 轮最坏 9 分钟」倒推的，反过来把长回复/多段语音切成半截。
-        # 现在放宽，另设无进展超时（runner.py 的 stall_seconds）。
         self.reply_deadline = float(llm.get("reply_deadline_seconds", 90))
         self.reply_stall_seconds = float(llm.get("reply_stall_seconds", 30))
-        # 首字预算：取证阶段的上限。用户感知的是首字，不是整轮。
         self.first_token_budget = float(llm.get("first_token_budget_seconds", 10))
-        # 工具预算直接受 tools 配置与整轮总时限约束，不再被首字预算 * 1.5（15s）强行压低。
         self.tool_total = min(float(tool_cfg.get("total_timeout_seconds", TOOL_TOTAL)),
                               max(10.0, self.reply_deadline))
         self.tool_timeout = min(float(tool_cfg.get("timeout_seconds", TOOL_TIMEOUT)),
                                 self.tool_total)
-        # 管理员 QQ 从 config 读，不在代码里硬编码。空值/"0" 表示未配置。
+        # 管理员 QQ 从 config 读；空值/"0" 表示未配置。
         self.admin_uid = str((cfg.get("admin") or {}).get("user_id") or "").strip()
         if self.admin_uid in ("", "0"):
             self.admin_uid = ""
-        # 内部身份：QQ 继续用 QQ 号；console/其他平台走 identity_map。
         self.identity = IdentityResolver(DB)
-        # 这里只存“额外身份”；admin_uid 仍单独保留，旧测试/旧配置直接改它。
         self.admin_ids: list[str] = []
         for item in ((cfg.get("admin") or {}).get("identities") or []):
             try:
@@ -385,8 +368,6 @@ class Runtime(HistoryMixin):
                     self.admin_ids.append(_iid)
             except Exception as e:  # noqa: BLE001
                 log.warning("admin.identities 解析失败：%s", e)
-        # 平台自己的主人身份：飞书没有 QQ 号可共用时，会话是 feishu:<open_id>。
-        # 只在配置里明确写了 owner 才算可信身份；空配置不会进这个集合。
         self.platform_owner_sessions: set[str] = set()
         self.platform_owner_session = ""
         _fe = cfg.get("feishu") or {}
@@ -394,8 +375,8 @@ class Runtime(HistoryMixin):
         if _fe.get("enabled") and _fe_owner:
             self.platform_owner_session = f"feishu:{_fe_owner}"
             self.platform_owner_sessions.add(self.platform_owner_session)
-
         self.extensions.load_all(self, cfg=cfg)
+        turn_journal.bind_extensions(self.extensions)
 
     def reload_persona(self) -> None:
         self.persona = load_persona()
@@ -409,7 +390,18 @@ class Runtime(HistoryMixin):
         return "minimal, extensions=" + ", ".join(self.extensions.loaded())
 
     def config_issues(self):
-        return list(self.extensions.errors().values())
+        from app_core import config as _cfg_mod
+        issues: list[str] = []
+        if err := _cfg_mod.load_error():
+            issues.append(f"config.yaml 解析失败（已回落默认值）：{err}")
+        elif _cfg_mod.stale():
+            issues.append("config.yaml 已修改但尚未重启，当前仍使用旧配置")
+        if not (self.admin_uid or self.admin_ids or self.platform_owner_sessions):
+            issues.append("未配置主人身份（admin.user_id / feishu.owner_open_id），所有会话按访客处理")
+        if _PERSONA_ERROR:
+            issues.append(f"人格文件异常（{PERSONA.name}）：{_PERSONA_ERROR}")
+        issues.extend(self.extensions.errors().values())
+        return issues
 
     def _memory_port(self):
         return self.extensions.resolve("memory")
@@ -513,16 +505,23 @@ class Runtime(HistoryMixin):
         models_out = []
         purpose_out = [(p or "chat", n, pt, ct) for p, n, pt, ct in by_purpose]
         hit_total = miss_total = 0
+        unpriced: list[str] = []
         for model, calls, pt, ct, hit, miss in by_model:
             pt = pt or 0
             ct = ct or 0
-            price = pricing.get(model) if isinstance(pricing.get(model), dict) else {}
+            has_price = isinstance(pricing.get(model), dict)
+            price = pricing.get(model) if has_price else {}
             hit = int(hit or 0)
             miss = int(miss or 0)
             miss_eff = miss if (hit or miss) else pt
-            c = (miss_eff / 1e6 * float(price.get("in", 0))
-                 + hit / 1e6 * float(price.get("cache_in", default_cache_in))
-                 + ct / 1e6 * float(price.get("out", 0)))
+            if has_price:
+                c = (miss_eff / 1e6 * float(price.get("in", 0))
+                     + hit / 1e6 * float(price.get("cache_in", default_cache_in))
+                     + ct / 1e6 * float(price.get("out", 0)))
+            else:
+                c = 0.0
+                if model:
+                    unpriced.append(str(model))
             cost += c
             hit_total += hit
             miss_total += miss_eff
@@ -534,9 +533,10 @@ class Runtime(HistoryMixin):
                 "latency": int((avg or [0])[0] or 0),
                 "cache_hit": hit_total, "cache_miss": miss_total,
                 "hit_rate": round(hit_total / denom, 3) if denom else 0,
-                "purposes": purpose_out}
+                "purposes": purpose_out, "unpriced": unpriced}
 
     async def shutdown(self):
+        turn_journal.unbind_extensions(self.extensions)
         if self._jobs:
             self._jobs.cancel()
             await asyncio.gather(self._jobs, return_exceptions=True)
@@ -717,7 +717,7 @@ class Runtime(HistoryMixin):
             msg = await _stream(messages, [], _on_delta)
             if msg.get("stream_finished") is False:
                 text = ""
-                chunks = list(emitter.failed_chunks)
+                chunks = list(emitter.failed_chunks) or ([] if emitter.total_sent else ["刚才那句没接上，再发我一次试试？"])
             else:
                 text = _strip_leading_timestamp(msg.get("content") or "".join(full_parts))
                 chunks = await emitter.finish_round(text)
@@ -725,15 +725,15 @@ class Runtime(HistoryMixin):
 
         tracing_tools = _TracingTools(self.tools, tool_trace)
         if on_sentence is not None:
+            loop_stats: dict = {}
             emitter = _StreamEmitter(on_sentence, policy, caps, max_parts, tracing_tools.names())
             text = _strip_leading_timestamp(await tool_loop.run(
-                self, messages, complete=_complete, stream=_stream,
-                tools_mod=tracing_tools, tools_banned=banned,
-                max_rounds=self.max_tool_rounds, tool_timeout=self.tool_timeout,
-                total_timeout=self.tool_total, images=outgoing,
-                on_text=None, on_live_delta=emitter.feed,
-                on_live_reset=emitter.reset_round))
-            chunks = await emitter.finish_round(text) if text else list(emitter.failed_chunks)
+                self, messages, complete=_complete, stream=_stream, tools_mod=tracing_tools,
+                tools_banned=banned, max_rounds=self.max_tool_rounds, tool_timeout=self.tool_timeout,
+                total_timeout=self.tool_total, images=outgoing, on_text=None,
+                on_live_delta=emitter.feed, on_live_reset=emitter.reset_round, stats=loop_stats))
+            chunks = (await emitter.finish_round(text) if text else list(emitter.failed_chunks)
+                      or (["刚才那句没接上，再发我一次试试？"] if loop_stats.get("stream_dropped") and not emitter.total_sent else []))
         else:
             text = _strip_leading_timestamp(await tool_loop.run(
                 self, messages, complete=_complete, stream=_stream,
@@ -876,6 +876,6 @@ class ExtensionTools:
         finally:
             extensions.approved_call.reset(admission)
             if approved and request_id:
-                audit.finish_execution(request_id, status, note=arg_note)
+                audit.finish_execution(request_id, status, note=arg_note, irreversible=tool.policy.irreversible)
             else:
-                audit.record(name, target=target, status=status, session=eff_session, note=arg_note)
+                audit.record(name, target=target, status=status, session=eff_session, note=arg_note, irreversible=tool.policy.irreversible)

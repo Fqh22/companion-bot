@@ -36,6 +36,15 @@ SYSTEM = (
 
 _client = None
 _client_cls = None
+_client_loop = None
+
+
+async def _close_http() -> None:
+    global _client, _client_cls, _client_loop
+    c = _client
+    _client = _client_cls = _client_loop = None
+    if c is not None and hasattr(c, "aclose"):
+        await c.aclose()
 
 
 class _SafeBackend:
@@ -63,10 +72,11 @@ def _http() -> httpx.AsyncClient:
     「类被替换就重建」是给测试留的口子：测试里 patch 了 httpx.AsyncClient
     之后，缓存必须失效，否则 mock 不生效。
     """
-    global _client, _client_cls
+    global _client, _client_cls, _client_loop
+    loop = asyncio.get_running_loop()
     cls = httpx.AsyncClient
     closed = getattr(_client, "is_closed", False) if _client is not None else True
-    if _client is None or closed or cls is not _client_cls:
+    if _client is None or closed or cls is not _client_cls or _client_loop is not loop:
         # 不自动跟随：_safe 只校验了第一个 URL，自动跳转等于把
         # 「公网页面 302 到 127.0.0.1」的 SSRF 直接放行。重定向在 fetch 里逐跳校验。
         _client = cls(timeout=httpx.Timeout(25.0, connect=10.0),
@@ -78,7 +88,8 @@ def _http() -> httpx.AsyncClient:
             backend = getattr(pool, "_network_backend", None) if pool is not None else None
             if backend is not None and not isinstance(backend, _SafeBackend):
                 pool._network_backend = _SafeBackend(backend)
-        _client_cls = cls
+        _client_cls, _client_loop = cls, loop
+        http_client.register_closer(_close_http)
     return _client
 
 

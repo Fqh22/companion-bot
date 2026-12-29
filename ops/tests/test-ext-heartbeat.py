@@ -305,6 +305,23 @@ async def run_checks() -> None:
               and any("BadLocal" in e for e in fw_errs),
               f"sigs={fw_sigs} errs={fw_errs}")
 
+        # 传入本地 naive datetime 时须按本地时区换算 UTC，不直接贴 UTC 导致偏移
+        local_naive = _dt.datetime(2026, 12, 25, 10, 0)
+        expected_utc = local_naive.astimezone(_dt.timezone.utc)
+        edge_pub = expected_utc - _dt.timedelta(hours=1)
+        edge_rss = (
+            "<?xml version='1.0' encoding='UTF-8'?><rss version='2.0'><channel><title>TZ</title>"
+            f"<item><title>Edge Fresh</title><link>https://blog.example.com/edge</link>"
+            f"<pubDate>{edge_pub.strftime('%a, %d %b %Y %H:%M:%S GMT')}</pubDate></item></channel></rss>"
+        )
+        with _patch.object(_httpx, "AsyncClient", lambda **kw: orig_async_client(
+            transport=_httpx.MockTransport(lambda _req: _httpx.Response(200, text=edge_rss)),
+            **{k: v for k, v in kw.items() if k != "transport"},
+        )):
+            tz_src = FeedWatchSource({"feeds": [{"name": "TZBlog", "url": "https://blog.example.com/tz.xml"}], "max_age_hours": 2}, {})
+            tz_sigs, _ = await tz_src.collect({}, now=local_naive)
+        check("feed_watch 传入 naive 本地时间按本机时区换算 UTC", len(tz_sigs) == 1 and "Edge Fresh" in tz_sigs[0].title, str(tz_sigs))
+
         # recall 与 heartbeat_ext 模型提示词不含“主人”
         rt_p1_cfg = {
             "admin": {"user_id": "10001"},

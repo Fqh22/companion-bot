@@ -24,7 +24,7 @@ from app_core import paths
 log = logging.getLogger("qqbot.keys")
 
 _LOCK = threading.Lock()
-_CACHE: dict[str, object] = {"mtime": None, "data": {}}
+_CACHE: dict[str, object] = {"key": None, "data": {}}
 
 
 def path() -> Path:
@@ -35,11 +35,15 @@ def path() -> Path:
 def _load() -> dict:
     p = paths.KEYS
     try:
-        mtime = p.stat().st_mtime
+        st = p.stat()
     except OSError:
+        with _LOCK:
+            _CACHE["key"] = None
+            _CACHE["data"] = {}
         return {}
+    cache_key = (str(p), st.st_mtime_ns, st.st_size)
     with _LOCK:
-        if _CACHE["mtime"] == mtime:
+        if _CACHE["key"] == cache_key:
             return _CACHE["data"]  # type: ignore[return-value]
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
@@ -48,7 +52,7 @@ def _load() -> dict:
         except Exception as e:  # noqa: BLE001
             log.error("读取 keys.json 失败（%s）：%s", p, e)
             data = {}
-        _CACHE["mtime"] = mtime
+        _CACHE["key"] = cache_key
         _CACHE["data"] = data
         return data
 

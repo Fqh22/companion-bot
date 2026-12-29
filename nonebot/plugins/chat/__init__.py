@@ -5,7 +5,6 @@ import asyncio
 import base64
 import tempfile
 import time
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -205,7 +204,7 @@ async def _run_turn(sid: str, turn: turn_mod.Turn) -> None:
             notify=partial(ch.send_text, sid), on_timeout=on_timeout)
     except Exception as exc:
         logger.warning(f"[chat] reply failed: {exc}")
-        await _send_text(f"出错了：{type(exc).__name__}", tries=1)
+        await _send_text("刚才这边卡了一下，没发出来，再说一遍试试？", tries=1)
 
 
 _turns = InboundTurns(_run_turn,
@@ -400,10 +399,6 @@ async def _handle(event: MessageEvent):
     # 身份判定统一走 core（含 admin.identities 与平台映射）；缺省时不是主人。
     # 以前这里把空 admin 当主人，等于绕过 core 的口径自己开了一道门。
     _owner = core.is_owner(sid)
-
-    # 外人版人格写着「0 点到 8 点不回复」。只对别人生效——主人半夜找它不该被晾着。
-    if not _owner and hasattr(core, "relational") and core.relational.is_quiet_hour(datetime.now().hour):
-        return
     file_segs = [s for s in event.message if getattr(s, "type", "") == "file"]
     video_segs = [s for s in event.message if getattr(s, "type", "") == "video"]
     rec_segs = [s for s in event.message if getattr(s, "type", "") == "record"]
@@ -419,6 +414,8 @@ async def _handle(event: MessageEvent):
         result = await core.extensions.dispatch_text(text, session=sid, is_owner=_owner)
         if result:
             await chat.send(result)
+        elif _owner and text[1:2].isascii() and text[1:2].isalpha() and len(text.split()[0]) <= 24:
+            await chat.send("没认出这个命令，发 /help 看看能用的。")
         return
     if not media and (not text or text.startswith("/")):
         return

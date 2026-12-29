@@ -141,6 +141,28 @@ async def test_inbound_turns() -> None:
         f"calls={sup_calls} meta={follow_part.meta}",
     )
 
+    # 2b) Short text_gap (<= QUICK_GAP) still triggers supersede once handler starts
+    entered_s = asyncio.Event()
+    release_s = asyncio.Event()
+    sup_short: list[str] = []
+    seen_s = 0
+    async def _short_handler(_k: str, _t: Turn) -> None:
+        nonlocal seen_s
+        seen_s += 1
+        if seen_s == 1:
+            entered_s.set()
+            await release_s.wait()
+    turns_short = InboundTurns(
+        _short_handler, text_gap=0.15, media_gap=0.2, media_only_gap=0.2,
+        on_text_supplement=lambda k: (sup_short.append(k) or "rid-s"),
+    )
+    ft_s = turns_short.submit("s2b", Turn(texts=["第一句"], meta={"event_id": "s2b-1"}))
+    await asyncio.wait_for(entered_s.wait(), timeout=2.0)
+    st_s = turns_short.submit("s2b", Turn(texts=["补一句"], meta={"event_id": "s2b-2"}))
+    release_s.set()
+    await asyncio.gather(ft_s, st_s)
+    check("inbound_turns 短 text_gap 仍按 handler 启动时刻触发抢占", sup_short == ["s2b"], str(sup_short))
+
     # 3) Failing image/voice loaders set unavailable flags without raising
     media_received: list[Turn] = []
 
@@ -462,6 +484,44 @@ async def test_feishu_plugin_branches(tmp: Path) -> None:
             file_ok and len(sent) == 1 and "文件没拿到" in sent[0][2]["text"] and not submitted,
             f"file_ok={file_ok} sent={sent} sub={len(submitted)}",
         )
+
+        # 8) 富文本 <a> 保留 href 且不重复拼接 + files._safe_name 边界 + save_image get_image 流式大小限制
+        from adapters.feishu import parse_content as _parse_feishu
+        from app_core.infra import files as _files
+        import httpx as _httpx
+
+        post_res = _parse_feishu("post", json.dumps({
+            "content": [[
+                {"tag": "a", "text": "好文章", "href": "https://example.com/p"},
+                {"tag": "a", "text": "https://example.com/q", "href": "https://example.com/q"},
+            ]]
+        }))
+        check(
+            "feishu post <a> 标签保留 href 且不重复拼接",
+            "好文章 https://example.com/p" in post_res["text"] and post_res["text"].count("https://example.com/q") == 1,
+            repr(post_res["text"]),
+        )
+        check(
+            "files._safe_name 拒绝路径逃逸",
+            _files._safe_name("..") == "file" and _files._safe_name(".") == "file"
+            and "/" not in _files._safe_name("../../evil.txt") and _files._safe_name("../../evil.txt") == "evil.txt",
+            repr((_files._safe_name(".."), _files._safe_name("."), _files._safe_name("../../evil.txt"))),
+        )
+
+        class _BigBot:
+            async def call_api(self, api, **_kw):
+                return {"url": "https://img.invalid/huge.png"} if api == "get_image" else {}
+
+        _orig_ac = _httpx.AsyncClient
+        with (
+            patch.object(_files, "MAX_BYTES", 10),
+            patch.object(_httpx, "AsyncClient", lambda **kw: _orig_ac(
+                transport=_httpx.MockTransport(lambda _r: _httpx.Response(200, content=b"0123456789ABCDEF")),
+                **{k: v for k, v in kw.items() if k != "transport"},
+            )),
+        ):
+            oversized = await _files.save_image(_BigBot(), SimpleNamespace(data={"file": "f1"}))
+        check("files.save_image get_image 回落分支受 MAX_BYTES 限制", oversized is None, str(oversized))
 
 
 async def run_all() -> None:

@@ -36,6 +36,7 @@ class _Batch:
     downloads: list[asyncio.Task[_Download]] = field(default_factory=list)
     transcripts: dict[int, asyncio.Task[_Download]] = field(default_factory=dict)
     image_sources: dict[str, list[asyncio.Task[_Download]]] = field(default_factory=dict)
+    started_at: float = 0.0
 
     async def combine(self) -> Turn:
         result = Turn()
@@ -189,7 +190,7 @@ class InboundTurns(Generic[Key]):
                 and not downloads and not part.file and not batch.downloads
                 and not batch.has_file and not batch.voice
                 and (not reply_to or reply_to == active.reply_to)
-                and 0 <= received - active.last <= self.text_gap):
+                and 0 <= received - (active.started_at or active.last) <= self.text_gap):
             if replaced := self.on_text_supplement(key):
                 part.meta["replaces"] = replaced
         session.changed.set()
@@ -212,6 +213,7 @@ class InboundTurns(Generic[Key]):
                 try:
                     combined = await batch.combine()
                     if batch.has_text and not (batch.voice or batch.downloads or batch.has_file):
+                        batch.started_at = time.monotonic()
                         session.active_text = batch
                     await self.handler(key, combined)
                 except Exception:

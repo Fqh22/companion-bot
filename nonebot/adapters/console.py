@@ -1,13 +1,18 @@
-"""ConsoleChannel：把引擎接到终端，验证「脱离 QQ 也能跑」。
+"""ConsoleChannel：把引擎接到终端，验证「脱离 QQ/飞书也能从零到一跑起来」。
 
-它是 app_core.runner.Channel 的参考实现：只做三件 IO 原语，
-会话循环（typing / 流式 / 45 秒 / 分段节奏）全在 app_core.runner 里。
-新通道照着这个文件写，不需要 NoneBot，也不需要 QQ。
+它是 app_core.channel.runner.Channel 的参考实现：只做 IO 原语，
+会话循环（typing / 流式 / 跟随配置时限 / 分段节奏）全在 app_core.channel.runner 里。
+直接运行：python nonebot/adapters/console.py
 """
 from __future__ import annotations
 
 import asyncio
 import sys
+from pathlib import Path
+
+_NB_DIR = Path(__file__).resolve().parents[1]
+if str(_NB_DIR) not in sys.path:
+    sys.path.insert(0, str(_NB_DIR))
 
 from app_core.host.command_types import CommandContext, default_registry
 from app_core.channel.delivery import Capability
@@ -42,7 +47,6 @@ class ConsoleChannel:
         return False
 
     async def typing(self, session: str, on: bool) -> None:
-        # 终端没有「正在输入」；真实通道在这里实现自己的状态提示
         return None
 
     async def send(self, out: OutboundMessage) -> None:
@@ -52,23 +56,26 @@ class ConsoleChannel:
         for path in out.images:
             await self.send_image("", path)
 
-    async def run(self, engine: Engine, session: str = "private:console") -> None:
+    async def run(self, engine: Engine, session: str | None = None) -> None:
         core = getattr(engine, "core", None)
-        # 三个通道都从 core 读同一组时限；终端以前吃 runner.py 的硬编码默认值，
-        # 改配置时不跟随（批次 1 补了 deadline，这里再补 stall_seconds）。
-        deadline = (float(getattr(core, "reply_deadline", 90))
-                    if core is not None else 90.0)
-        stall = (float(getattr(core, "reply_stall_seconds", 30))
-                 if core is not None else 30.0)
-        runner = TurnRunner(engine, self, caps=self.caps, deadline=deadline,
-                            stall_seconds=stall)
+        if not session:
+            priv = core.private_session() if (core is not None and hasattr(core, "private_session")) else ""
+            session = priv or "private:console"
+        is_owner = bool(core.is_owner(session)) if (core is not None and hasattr(core, "is_owner")) else True
+        deadline = float(getattr(core, "reply_deadline", 90)) if core is not None else 90.0
+        stall = float(getattr(core, "reply_stall_seconds", 30)) if core is not None else 30.0
+        runner = TurnRunner(engine, self, caps=self.caps, deadline=deadline, stall_seconds=stall)
         registry = default_registry(core) if core is not None else None
-        self.out.write("console 模式；/help 看命令，/quit 退出。\n")
+        issues = core.config_issues() if (core is not None and hasattr(core, "config_issues")) else []
+        if issues:
+            for issue in issues:
+                self.out.write(f"⚠️ {issue}\n")
+        self.out.write(f"console 模式（session={session}）；/help 看命令，/quit 退出。\n")
         self.out.flush()
         while True:
             try:
                 line = await asyncio.to_thread(input, "你: ")
-            except EOFError:      # 管道/重定向输入（演练、脚本）读到结尾
+            except (EOFError, KeyboardInterrupt):
                 break
             text = (line or "").strip()
             if text in ("/quit", "/exit", "exit"):
@@ -76,10 +83,31 @@ class ConsoleChannel:
             if not text:
                 continue
             if registry is not None and text.startswith("/"):
-                out = await registry.dispatch(
-                    text, CommandContext(session=session, is_owner=True))
+                out = await registry.dispatch(text, CommandContext(session=session, is_owner=is_owner))
                 if out is not None:
                     self.out.write(out + "\n")
                     self.out.flush()
                     continue
+                if is_owner and text[1:2].isascii() and text[1:2].isalpha() and len(text.split()[0]) <= 24:
+                    self.out.write("没认出这个命令，发 /help 看看能用的。\n")
+                    self.out.flush()
+                    continue
             await runner.run(InboundMessage(session=session, text=text))
+
+
+async def _cli_main() -> None:
+    from companion_core.factory import create_application
+
+    app = create_application()
+    await app.start()
+    try:
+        await ConsoleChannel().run(app.engine)
+    finally:
+        await app.stop()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(_cli_main())
+    except KeyboardInterrupt:
+        pass

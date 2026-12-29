@@ -1,15 +1,9 @@
 """feishu 插件：飞书长连接 → 内核（只和飞书主人私聊）。
 
-为什么用长连接：飞书自建应用可以走 WebSocket 接收事件，不需要公网 IP / 域名 /
-内网穿透；云端只要能出网就行。事件要在 3 秒内处理完，所以这里「立刻返回、
-后台跑一轮」——真正的对话交给 app_core.runner（和 QQ 同一套 45 秒硬线/分段/锁）。
-
-身份：只认 config.feishu.owner_open_id（可用范围设「仅自己」）。主人消息的
-session 用 config.owner_session()，和 QQ 共用一份记忆——换端也记得住。
-发送走 chat_id（p2p 会话 id，比再用 open_id 少一次映射）。
-
-语音：飞书语音消息要求 msg_type=audio + 上传 file_type=opus；TTS 出的是 QQ 的
-silk，所以这里 silk→pcm→opus 转一次。入站语音反过来：下载→ffmpeg 转 wav→ASR。
+长连接走 WebSocket 接收事件（无需公网 IP）；3 秒内 ack、后台跑一轮，
+对话编排交给 app_core.channel.runner（跟随配置时限、分段与会话锁）。
+身份只认 config.feishu.owner_open_id，会话共用 config.owner_session()（QQ/飞书同份记忆）。
+语音走 opus（silk 仅在需要时转码）；入站语音下载后转 wav 走 ASR。
 """
 from __future__ import annotations
 
@@ -84,7 +78,6 @@ def _load_chat_map() -> None:
                 _chat_of.update({str(k): str(v) for k, v in d.items()})
     except Exception as e:  # noqa: BLE001
         logger.debug(f"[feishu] 会话映射读取失败：{e}")
-
 
 def _save_chat_map() -> None:
     try:
@@ -427,6 +420,9 @@ async def _handle_owner_command(raw_cmd: str, session: str, chat_id: str, open_i
     if ext_reply is not None:
         await asyncio.to_thread(_send_message, chat_id, "text", {"text": ext_reply})
         return True
+    if raw_cmd[1:2].isascii() and raw_cmd[1:2].isalpha() and len(raw_cmd.split()[0]) <= 24:
+        await asyncio.to_thread(_send_message, chat_id, "text", {"text": "没认出这个命令，发 /help 看看能用的。"})
+        return True
     return False
 
 
@@ -606,6 +602,10 @@ async def _run_turn(key: tuple[str, str], turn: Turn) -> None:
             notify=notify, on_timeout=on_timeout, store_composed=True)
     except Exception as exc:
         logger.warning(f"[feishu] 处理失败：{exc!r}")
+        try:
+            await notify("刚才这边卡了一下，没发出来，再说一遍试试？")
+        except Exception:
+            logger.debug("[feishu] 兜底提示发送失败", exc_info=True)
 
 
 _turns = InboundTurns(_run_turn,
@@ -656,7 +656,7 @@ async def _start() -> None:
 
 @driver.on_shutdown
 async def _stop() -> None:
-    # 长连接线程是 daemon，进程退出即断；这里只清引用，避免热重载时重复启动
+    # 长连接线程是 daemon，进程退出即断；清理引用避免热重载重复启动
     global _client, _loop
     _loop = None
     _client = None

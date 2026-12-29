@@ -54,7 +54,12 @@ def _post_text(obj: dict) -> tuple[str, list[str]]:
             if tag == "text":
                 texts.append(str(node.get("text") or ""))
             elif tag == "a":
-                texts.append(str(node.get("text") or ""))
+                label = str(node.get("text") or "").strip()
+                href = str(node.get("href") or "").strip()
+                if href and href not in label:
+                    texts.append(f"{label} {href}".strip())
+                elif label:
+                    texts.append(label)
             elif tag == "img":
                 key = str(node.get("image_key") or "")
                 if key:

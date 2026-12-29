@@ -1,7 +1,7 @@
 """开源借鉴插件：core_memory（常驻上下文的自编辑工作内存块）。
 
 借鉴自 Letta（原 MemGPT）的 Core Memory 设计：
-- 用 3 个极简、人类可直接编辑的 Markdown 块（user / focus / style）替代零散的画像、关系小抄与启发式状态机；
+- 用 4 个极简、人类可直接编辑的 Markdown 块（user / focus / style / threads）替代零散的画像、关系小抄与启发式状态机；
 - 每块严格控字数上限，通过 before_prompt 钩子稳定注入上下文；
 - 模型可通过 core_mem_update 显式更新（写操作受 /approve 与 audit.jsonl 约束，并自动留存快照）。
 
@@ -169,15 +169,15 @@ class _CoreMemoryStore:
     def handle_cmd(self, arg: str) -> str:
         arg = arg.strip()
         if not arg or arg == "show":
-            return self.render_all() or "核心内存块目前为空。用法：/coremem set <user|focus|style> <内容>"
+            return self.render_all() or "核心内存块目前为空。用法：/coremem set <user|focus|style|threads> <内容>"
         if arg.startswith("clear "):
             return self.write(arg[6:].strip(), "")
         if arg.startswith("set "):
             blk, _, body = arg[4:].strip().partition(" ")
             if not blk or not body.strip():
-                return "用法：/coremem set <user|focus|style> <内容>"
+                return "用法：/coremem set <user|focus|style|threads> <内容>"
             return self.write(blk, body)
-        return "用法：/coremem [show | set <user|focus|style> <内容> | clear <block>]"
+        return "用法：/coremem [show | set <user|focus|style|threads> <内容> | clear <block>]"
 
     def handle_now_cmd(self, arg: str) -> str:
         arg = arg.strip()
@@ -285,7 +285,7 @@ def setup(ctx) -> None:
     if bool(ctx.config.get("tools_enabled", True)):
         ctx.add_tool(
             "core_mem_update",
-            "更新常驻核心内存块（user / focus / style）。只在对方明确表达长期偏好、当前主线项目或沟通习惯变化时调用，保持精炼。",
+            "更新常驻核心内存块（user / focus / style / threads）。只在对方明确表达长期偏好、当前主线项目、沟通习惯变化或共同线头时调用，保持精炼。",
             {
                 "type": "object",
                 "properties": {

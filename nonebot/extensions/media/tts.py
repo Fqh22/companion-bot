@@ -57,22 +57,27 @@ if PROVIDER not in PROVIDERS:
     PROVIDER = "dashscope"
 
 
+def _tts_cfg() -> dict:
+    return config.load().get("tts") or {}
+
+
 def voice_for(provider: str) -> str:
     """各 provider 用各自的音色配置；兜底那家用默认音色。"""
+    cfg = _tts_cfg()
     if provider == "dashscope":
-        cfg = config.load().get("tts") or {}
         return str(cfg.get("dashscope_voice") or DASHSCOPE_VOICE).strip() or DASHSCOPE_VOICE
     if provider == "breeze":
-        return BREEZE_VOICE
+        return str(cfg.get("breeze_voice", BREEZE_VOICE) or "").strip()
+    v = str(cfg.get("voice", VOICE) or "").strip()
     if provider == "zhipu":
-        return VOICE if VOICE in ZHIPU_VOICES else "tongtong"
-    return VOICE if VOICE in DEEPSEEK_VOICES else "stella"
+        return v if v in ZHIPU_VOICES else "tongtong"
+    return v if v in DEEPSEEK_VOICES else "stella"
 
 
 async def spoken_script(text: str) -> str:
     """书面回复 → 适合朗读的口语；任何失败都退回原文。"""
     t = (text or "").strip()
-    if not t or not REWRITE:
+    if not t or not bool(_tts_cfg().get("script_rewrite", REWRITE)):
         return t
     try:
         rewrite = ((config.load().get("provider_routes") or {}).get("speech_rewrite") or {})
@@ -106,9 +111,10 @@ async def _pcm_zhipu(text: str, retries: int = 2,
     route = service_route("tts_zhipu")
     if not route.key():
         return None
+    speed = float(_tts_cfg().get("speed", SPEED) or 1.0)
     payload = {"model": ZHIPU_MODEL, "input": text, "voice": voice_for("zhipu")}
-    if SPEED != 1.0:
-        payload["speed"] = max(0.5, min(2.0, SPEED))
+    if speed != 1.0:
+        payload["speed"] = max(0.5, min(2.0, speed))
     return await _post_pcm(route, payload, retries)
 
 
@@ -141,8 +147,8 @@ async def _pcm_dashscope(text: str, retries: int = 2,
     route = service_route("tts_dashscope")
     if not route.key():
         return None
-    cfg = config.load().get("tts") or {}
-    model = str(cfg.get("dashscope_model") or DASHSCOPE_MODEL).strip() or DASHSCOPE_MODEL
+    cfg = _tts_cfg()
+    model = str(route.model or cfg.get("dashscope_model") or DASHSCOPE_MODEL).strip() or DASHSCOPE_MODEL
     voice = str(cfg.get("dashscope_voice") or DASHSCOPE_VOICE).strip() or DASHSCOPE_VOICE
     payload = {
         "model": model,
@@ -178,7 +184,7 @@ async def _pcm_dashscope(text: str, retries: int = 2,
 
 
 def _breeze_instructions(mood: dict | None = None) -> str:
-    return BREEZE_INSTRUCTIONS
+    return str(_tts_cfg().get("breeze_instructions", BREEZE_INSTRUCTIONS) or "").strip()
 
 
 async def _breeze_request(text: str, output_format: str, retries: int = 2,
@@ -187,15 +193,18 @@ async def _breeze_request(text: str, output_format: str, retries: int = 2,
     voice = voice_for("breeze")
     if not route.key() or not voice:
         return None
+    cfg = _tts_cfg()
+    guidance = float(cfg.get("breeze_guidance", BREEZE_GUIDANCE) or 1.0)
+    speed = float(cfg.get("breeze_speed", BREEZE_SPEED) or 1.0)
     payload = {"text": text, "model_id": BREEZE_MODEL, "language_code": "zh"}
     instructions = _breeze_instructions(mood)
     if instructions:
         payload["instructions"] = instructions
     settings = {}
-    if BREEZE_GUIDANCE > 1.0:
-        settings["guidance_scale"] = max(1.0, min(10.0, BREEZE_GUIDANCE))
-    if BREEZE_SPEED != 1.0:
-        settings["speed"] = max(0.5, min(2.0, BREEZE_SPEED))
+    if guidance > 1.0:
+        settings["guidance_scale"] = max(1.0, min(10.0, guidance))
+    if speed != 1.0:
+        settings["speed"] = max(0.5, min(2.0, speed))
     if settings:
         payload["voice_settings"] = settings
     try:
@@ -270,16 +279,22 @@ def _clip_text(t: str, limit: int = MAX_CHARS) -> str:
 def _pad_pcm(pcm: bytes, ms: int | None = None,
              fade_ms: int | None = None) -> bytes:
     """给 PCM 结尾补一段静音 + 淡出：避免语音"说完戛然而止"。"""
+    cfg = _tts_cfg()
+    sil = int(cfg.get("tail_silence_ms", TAIL_SILENCE_MS) or TAIL_SILENCE_MS)
+    fade = int(cfg.get("tail_fade_ms", TAIL_FADE_MS) or TAIL_FADE_MS)
     return audio.pad_pcm(
         pcm,
-        TAIL_SILENCE_MS if ms is None else ms,
-        TAIL_FADE_MS if fade_ms is None else fade_ms,
+        sil if ms is None else ms,
+        fade if fade_ms is None else fade_ms,
         rate=PCM_RATE,
     )
 
 
 def _silk_from_pcm(pcm: bytes) -> Path | None:
-    return audio.pcm_to_silk(pcm, rate=PCM_RATE, silence_ms=TAIL_SILENCE_MS, fade_ms=TAIL_FADE_MS)
+    cfg = _tts_cfg()
+    sil = int(cfg.get("tail_silence_ms", TAIL_SILENCE_MS) or TAIL_SILENCE_MS)
+    fade = int(cfg.get("tail_fade_ms", TAIL_FADE_MS) or TAIL_FADE_MS)
+    return audio.pcm_to_silk(pcm, rate=PCM_RATE, silence_ms=sil, fade_ms=fade)
 
 
 def _pcm_to_opus(pcm: bytes) -> Path | None:

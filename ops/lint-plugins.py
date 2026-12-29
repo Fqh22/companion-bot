@@ -166,7 +166,6 @@ CORE_API = {
     "extensions.status_text",
     "proactive_channels.register",
     "proactive_channels.unregister",
-    "relational.is_quiet_hour",
     "tools.execute",
 }
 
@@ -174,7 +173,6 @@ CORE_NAMESPACES = {
     "audit",
     "extensions",
     "proactive_channels",
-    "relational",
     "tools",
 }
 

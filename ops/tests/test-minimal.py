@@ -218,6 +218,93 @@ async def run(root):
             await app.stop()
         print("PASS opt-in media, web, ops_cmd and draw_ext lifecycle")
 
+        # 0->1 自检、未配单价诚实估算与人格样例回归
+        import aiosqlite as _aiosqlite
+        import app_core.runtime as _rt_mod
+        bad_cfg = {"admin": {"user_id": "0"}, "llm": {"api": "https://example.invalid/v1/chat/completions", "model": "unpriced-model"}, "extensions": {"enabled": []}}
+        saved_persona = _rt_mod.PERSONA
+        saved_err = config._load_error
+        _rt_mod.PERSONA = root / "missing-persona.json"
+        config._load_error = "bad yaml"
+        try:
+            diag_app = create_application()
+            diag_app.core.admin_uid = ""
+            diag_app.core.admin_ids = []
+            diag_app.core.platform_owner_sessions = set()
+            diag_app.core.reload_persona()
+            issues = diag_app.core.config_issues()
+            joined = "\n".join(issues)
+            assert "解析失败" in joined and "主人身份" in joined and "人格文件异常" in joined, issues
+            async with _aiosqlite.connect(paths.CHAT_DB) as udb:
+                await udb.execute("CREATE TABLE IF NOT EXISTS usage (ts REAL, model TEXT, prompt_tokens INT, completion_tokens INT, latency_ms INT, purpose TEXT, cache_hit INT, cache_miss INT)")
+                await udb.execute("INSERT INTO usage(ts, model, prompt_tokens, completion_tokens, latency_ms, purpose, cache_hit, cache_miss) VALUES (strftime('%s','now'), 'unpriced-model', 10000, 500, 120, 'chat', 5000, 5000)")
+                await udb.commit()
+            with patch.object(config, "load", return_value=bad_cfg):
+                ust = await diag_app.core.usage_stats(7)
+            assert ust["cost"] == 0.0 and ust["unpriced"] == ["unpriced-model"], ust
+            await diag_app.stop()
+        finally:
+            config._load_error = saved_err
+            _rt_mod.PERSONA = saved_persona
+        stranger_txt = (CODE / "personas" / "stranger.json").read_text(encoding="utf-8")
+        assert all(bad not in stranger_txt for bad in ("meme_send", "web_search", "0–8 点")), stranger_txt
+        persona_ex = json.loads((CODE / "personas" / "persona.example.json").read_text(encoding="utf-8"))
+        assert str(persona_ex.get("system_prompt") or "").strip(), persona_ex
+        # 断流零输出温和兜底 + turn_journal 绑定真实扩展管理器 + audit 不可逆标记
+        from app_core.storage import turn_journal as _tj
+        cfg["extensions"]["enabled"] = ["web_ext", "draw_ext"]
+        cfg["tools"]["require_approval"] = False
+        app_fix = create_application()
+        await app_fix.start()
+        try:
+            assert _tj.can_retry_effect("tool:web_search", "unknown") is True
+            assert _tj.can_retry_effect("tool:draw_image", "unknown") is False
+            async def _drop_stream(messages, tools, on_text, **kw):
+                return {"content": "半截", "stream_finished": False}
+            app_fix.core.llm.stream = _drop_stream
+            drop_out = await app_fix.engine.handle(
+                InboundMessage(session, "断流测试"), on_sentence=lambda _p: asyncio.sleep(0, result="buffered"), defer_history=True
+            )
+            assert drop_out.chunks == ["刚才那句没接上，再发我一次试试？"], drop_out.chunks
+            from app_core.host import audit as _aud
+            await app_fix.core.tools.execute(app_fix.core, "draw_image", {"prompt": ""}, session=session)
+            last_row = _aud.recent(1)[-1]
+            assert last_row.get("action") == "draw_image" and last_row.get("revertible") is False, last_row
+        finally:
+            await app_fix.stop()
+        # FTS5 下推 before_id/roles 防滑窗热词饥饿 + tool_loop 补问轮断流标 stream_dropped
+        from app_core.storage import history_fts as _hfts
+        from app_core.host import tool_loop as _tloop
+        fts_app = create_application()
+        await fts_app.start()
+        try:
+            early_id = await fts_app.core.remember(session, "user", "很久以前聊过海边灯塔与旧相机")
+            # 滑窗内灌入 40 条含同关键词的 assistant 消息，若未下推则 FTS 前 32 条全被过滤
+            for i in range(40):
+                await fts_app.core.remember(session, "assistant", f"最近重复提到海边灯塔第{i}次")
+            async with _aiosqlite.connect(paths.CHAT_DB) as hdb:
+                pushed = await _hfts.search_async(hdb, session, "海边灯塔", limit=5, before_id=early_id + 1, roles=("user",))
+            assert any(r[0] == early_id for r in pushed), pushed
+
+            tl_stats: dict = {}
+            async def _always_tool(msgs, tools, cb=None):
+                if tools:
+                    return {"content": "", "tool_calls": [{"id": "t1", "function": {"name": "ro_ok", "arguments": "{}"}}]}
+                return {"content": "残句", "stream_finished": False}
+            class _RoTools:
+                def all_tools(self): return [{"type": "function", "function": {"name": "ro_ok", "parameters": {}}}]
+                def read_only_names(self): return {"ro_ok"}
+                async def execute(self, *a, **kw): return "ok"
+            res_tl = await _tloop.run(
+                fts_app.core, [{"role": "user", "content": "hi"}], complete=_always_tool, stream=_always_tool,
+                tools_mod=_RoTools(), tools_banned=set(), max_rounds=1, tool_timeout=1.0, total_timeout=3.0,
+                on_live_delta=lambda _d: asyncio.sleep(0), stats=tl_stats,
+            )
+            assert res_tl == "" and tl_stats.get("stream_dropped") is True, (res_tl, tl_stats)
+        finally:
+            await fts_app.stop()
+        print("PASS 0->1 config_issues, unpriced usage, persona samples, stream-drop fallback, FTS pushdown, and instance bindings")
+
     plugins = root / "examples"
     plugins.mkdir()
     for name in ("alpha", "beta"):

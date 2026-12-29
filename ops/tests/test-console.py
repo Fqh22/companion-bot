@@ -55,7 +55,37 @@ async def main():
     check("ConsoleChannel 打印文本", "在" in text, text)
     check("ConsoleChannel 打印图片", "[图片] a.jpg" in text, text)
 
-    # run() 会阻塞在 input()，不在这里测；只测 send() 的边界。
+    # 默认会话与主人判定跟随 core，且 config_issues 会在启动提示中展示
+    class _MetaCore:
+        reply_deadline = 90
+        reply_stall_seconds = 30
+        extensions = None
+        def private_session(self):
+            return "private:local-owner"
+        def is_owner(self, sess):
+            return sess == "private:local-owner"
+        def config_issues(self):
+            return ["未配置人格文件"]
+
+    out_buf = io.StringIO()
+    ch2 = ConsoleChannel(out_buf)
+    fake_eng = FakeEngine()
+    fake_eng.core = _MetaCore()
+    old_stdin = sys.stdin
+    sys.stdin = io.StringIO("")
+    try:
+        import adapters.console as _console_mod
+        orig_reg = _console_mod.default_registry
+        _console_mod.default_registry = lambda _c: None
+        try:
+            await ch2.run(fake_eng)
+        finally:
+            _console_mod.default_registry = orig_reg
+    finally:
+        sys.stdin = old_stdin
+    banner = out_buf.getvalue()
+    check("ConsoleChannel 默认会话跟随 core.private_session", "session=private:local-owner" in banner, banner)
+    check("ConsoleChannel 启动打印 config_issues 提醒", "未配置人格文件" in banner, banner)
 
 
 if __name__ == "__main__":

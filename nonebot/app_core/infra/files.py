@@ -54,8 +54,11 @@ def sanitize(text: str) -> str:
 
 
 def _safe_name(name: str) -> str:
-    name = re.sub(r"[^\w\u4e00-\u9fa5.\-]+", "_", name or "file")
-    return name[-80:]
+    raw = Path(str(name or "file")).name
+    cleaned = re.sub(r"[^\w\u4e00-\u9fa5.\-]+", "_", raw).strip("._")
+    if not cleaned or cleaned in (".", ".."):
+        return "file"
+    return cleaned[-80:]
 
 
 async def save_from_segment(bot, seg) -> tuple[Path | None, str]:
@@ -194,9 +197,14 @@ async def save_image(bot, seg) -> Path | None:
                     u = str(info.get("url") or "")
                     if u:
                         async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
-                            r = await c.get(u)
-                            if r.status_code == 200:
-                                raw = r.content
+                            async with c.stream("GET", u) as r:
+                                if r.status_code == 200:
+                                    buf = bytearray()
+                                    async for chunk in r.aiter_bytes():
+                                        buf.extend(chunk)
+                                        if len(buf) > MAX_BYTES:
+                                            return None
+                                    raw = bytes(buf)
             except Exception:
                 pass
     if not raw:
@@ -275,14 +283,17 @@ def _parse_raw(path: Path) -> tuple[str, str]:
         if ext == ".xlsx":
             import openpyxl
             wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
-            parts = []
-            for ws in wb.worksheets[:5]:
-                parts.append(f"## {ws.title}")
-                for row in ws.iter_rows(max_row=200, values_only=True):
-                    vals = [str(v) for v in row if v is not None]
-                    if vals:
-                        parts.append(" | ".join(vals))
-            return "\n".join(parts)[:MAX_TEXT], ""
+            try:
+                parts = []
+                for ws in wb.worksheets[:5]:
+                    parts.append(f"## {ws.title}")
+                    for row in ws.iter_rows(max_row=200, values_only=True):
+                        vals = [str(v) for v in row if v is not None]
+                        if vals:
+                            parts.append(" | ".join(vals))
+                return "\n".join(parts)[:MAX_TEXT], ""
+            finally:
+                wb.close()
 
         if ext == ".pptx":
             from pptx import Presentation

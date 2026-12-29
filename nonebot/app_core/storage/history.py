@@ -186,7 +186,8 @@ class HistoryMixin:
             return True
 
         async with aiosqlite.connect(DB, timeout=5) as db:
-            fts_rows = await history_fts.search_async(db, session, raw_q, limit=max_hits * 8)
+            fts_rows = await history_fts.search_async(
+                db, session, raw_q, limit=max_hits * 8, before_id=max_id, roles=allowed_roles)
             seen_ids: set[int] = set()
             candidates: list[tuple[int, str, str, float]] = []
             for row in fts_rows:

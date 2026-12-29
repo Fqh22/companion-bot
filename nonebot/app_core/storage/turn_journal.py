@@ -22,6 +22,19 @@ log = logging.getLogger("qqbot.turn_journal")
 
 MediaFetcher = Callable[[dict], Awaitable[dict | None]]
 _MEDIA_FETCHERS: dict[str, MediaFetcher] = {}
+_ACTIVE_EXTENSIONS = None
+
+
+def bind_extensions(manager) -> None:
+    """绑定当前 Runtime 的扩展管理器，供重试判定读取真实工具策略。"""
+    global _ACTIVE_EXTENSIONS
+    _ACTIVE_EXTENSIONS = manager
+
+
+def unbind_extensions(manager) -> None:
+    global _ACTIVE_EXTENSIONS
+    if _ACTIVE_EXTENSIONS is manager:
+        _ACTIVE_EXTENSIONS = None
 
 
 def register_media_fetcher(platform: str, fetcher: MediaFetcher) -> None:
@@ -30,7 +43,7 @@ def register_media_fetcher(platform: str, fetcher: MediaFetcher) -> None:
         _MEDIA_FETCHERS[str(platform).strip().lower()] = fetcher
 
 
-def can_retry_effect(kind: str, status: str) -> bool:
+def can_retry_effect(kind: str, status: str, *, extension_manager=None) -> bool:
     """根据实际回执状态判断外部动作能否自动重试。
 
     - 已确认（delivered / buffered / done / returned）：绝不重跑。
@@ -48,7 +61,8 @@ def can_retry_effect(kind: str, status: str) -> bool:
                 return True
             try:
                 from app_core.host import extensions as ext_mod
-                tool = ext_mod.manager.get_tool(tool_name)
+                mgr = extension_manager or _ACTIVE_EXTENSIONS or ext_mod.manager
+                tool = mgr.get_tool(tool_name)
                 return bool(tool is not None and tool.policy.read_only)
             except Exception:  # noqa: BLE001
                 return False

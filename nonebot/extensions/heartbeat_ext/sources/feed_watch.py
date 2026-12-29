@@ -150,7 +150,7 @@ class FeedWatchSource:
         max_age_hours = max(1, int(self._cfg.get("max_age_hours", 72) or 72))
         per_feed_limit = max(1, min(10, int(self._cfg.get("per_feed_limit", 3) or 3)))
         timeout = float(self._cfg.get("timeout_seconds", 8.0) or 8.0)
-        now_utc = now.astimezone(dt.timezone.utc) if now.tzinfo else now.replace(tzinfo=dt.timezone.utc)
+        now_utc = now.astimezone(dt.timezone.utc)
         cutoff = now_utc - dt.timedelta(hours=max_age_hours)
 
         signals: list[Signal] = []

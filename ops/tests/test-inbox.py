@@ -127,6 +127,11 @@ async def run_checks() -> None:
                   len(escaped) == 1 and escaped[0].parent == assets_dir and md_evil.is_file(),
                   [str(p) for p in escaped])
 
+            import os as _os
+            import time as _time
+            base_ts = _time.time() - 10
+            for idx, p in enumerate((md_ok, md_fail, md_img, md_voice, md_file, md_evil)):
+                _os.utime(p, (base_ts + idx, base_ts + idx))
             cmd_out = await rt.extensions.dispatch_text("/inbox 3", session="private:42", user_id="42", is_owner=True)
             check("/inbox 命令返回最近条目",
                   cmd_out is not None and "最近 3 条收件箱" in cmd_out and md_file.name in cmd_out,

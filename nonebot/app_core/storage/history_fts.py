@@ -181,19 +181,24 @@ def rebuild_sync(db_path: Path) -> int:
         return len(batch)
 
 
-async def search_async(db, session: str, query: str, limit: int = 20) -> list[tuple[int, str, str, float]]:
-    """按 BM25 检索本会话原话；不可用或无有效词元时返回空列表。"""
+async def search_async(db, session: str, query: str, limit: int = 20, *,
+                       before_id: int = 0,
+                       roles: tuple[str, ...] = ("user", "assistant")) -> list[tuple[int, str, str, float]]:
+    """按 BM25 检索本会话原话；支持下推 roles 与 before_id 避免滑窗内热词挤占候选。"""
     match_expr = build_match_query(query)
     if not (session and match_expr):
         return []
+    allowed = tuple(r for r in roles if r in ("user", "assistant")) or ("user", "assistant")
+    role_ph = ",".join("?" for _ in allowed)
+    id_sql, id_args = (" AND m.id < ?", (int(before_id),)) if int(before_id or 0) > 0 else ("", ())
     try:
         cur = await db.execute(
-            "SELECT m.id, m.role, m.content, m.ts "
-            "FROM messages_fts f JOIN messages m ON m.id = f.rowid "
-            "WHERE f.session = ? AND f.role IN ('user', 'assistant') "
-            "AND messages_fts MATCH ? "
-            "ORDER BY bm25(messages_fts), m.id DESC LIMIT ?",
-            (session, match_expr, max(1, int(limit or 20))),
+            f"SELECT m.id, m.role, m.content, m.ts "
+            f"FROM messages_fts f JOIN messages m ON m.id = f.rowid "
+            f"WHERE f.session = ? AND f.role IN ({role_ph}){id_sql} "
+            f"AND messages_fts MATCH ? "
+            f"ORDER BY bm25(messages_fts), m.id DESC LIMIT ?",
+            (session, *allowed, *id_args, match_expr, max(1, int(limit or 20))),
         )
         rows = await cur.fetchall()
         return [(int(r[0]), str(r[1]), str(r[2] or ""), float(r[3] or 0.0)) for r in rows]
