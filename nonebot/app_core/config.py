@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 from pathlib import Path
 
 from app_core import paths as _paths
@@ -151,7 +152,7 @@ _cache: dict | None = None
 _load_error = ""
 # 读到的是哪个版本的文件。进程内是缓存，改文件不重启不会生效——
 # 这件事以前完全不可见，表现是「我明明改了阈值，怎么没变」。
-_loaded_mtime = 0.0
+_loaded_version: tuple[int, int] | None = None
 
 
 def load_error() -> str:
@@ -180,17 +181,78 @@ def owner_session() -> str:
     return ""
 
 
-def stale() -> bool:
-    """config.yaml 比进程里加载的那份新 —— 改了但没重启。
-
-    没加载过就先加载一次：否则 _loaded_mtime 是 0，任何文件都会被判成「过期」。
-    """
+def _file_version() -> tuple[int, int] | None:
     try:
-        if _cache is None:
-            load()
-        return CONFIG_PATH.stat().st_mtime > _loaded_mtime + 0.001
-    except Exception:  # noqa: BLE001
-        return False
+        st = CONFIG_PATH.stat()
+        return st.st_mtime_ns, st.st_size
+    except FileNotFoundError:
+        return None
+
+
+def stale() -> bool:
+    """报告改动、回滚或文件丢失；不热切换正在使用的身份和模型。"""
+    if _cache is None:
+        load()
+    try:
+        return _file_version() != _loaded_version
+    except OSError:
+        return True
+
+
+class ConfigError(ValueError):
+    """只能包含已知字段名和校验要求，不携带配置值。"""
+
+
+def _validate_shape(data: dict, defaults: dict, prefix: str = "") -> None:
+    if not isinstance(data, dict):
+        raise ConfigError(f"{prefix or 'config.yaml 根节点'} 应为键值表")
+    for name, original in defaults.items():
+        if name not in data:
+            continue
+        field = f"{prefix}.{name}" if prefix else name
+        value = data[name]
+        if isinstance(original, dict):
+            _validate_shape(value, original, field)
+        elif isinstance(original, list) and not isinstance(value, list):
+            raise ConfigError(f"{field} 应为列表")
+        elif isinstance(original, bool):
+            if not isinstance(value, bool):
+                raise ConfigError(f"{field} 应为 true 或 false（不要加引号）")
+        elif type(original) in (int, float):
+            try:
+                number = float(value)
+                if isinstance(value, bool) or not math.isfinite(number) or number < 0:
+                    raise ValueError
+                if type(original) is int:
+                    if not number.is_integer():
+                        raise ValueError
+                    int(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ConfigError(f"{field} 的数字格式或范围无效") from None
+        elif isinstance(original, str) and isinstance(value, (list, dict)):
+            raise ConfigError(f"{field} 应为文本")
+
+
+def parse_config(text: str) -> dict:
+    """加载并检查配置结构；YAML 的原始异常可能包含整行密钥，禁止转发。"""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        pos = getattr(exc, "problem_mark", None)
+        where = f"（第 {pos.line + 1} 行，第 {pos.column + 1} 列）" if pos else ""
+        raise ConfigError(f"YAML 格式错误{where}") from None
+    if data is None:
+        data = {}
+    _validate_shape(data, DEFAULTS)
+    cfg = _merge(DEFAULTS, data)
+    for section, name in (("llm", "reply_deadline_seconds"), ("llm", "max_tokens"),
+                          ("tools", "timeout_seconds"), ("tools", "total_timeout_seconds"),
+                          ("context", "history_max_chars"), ("context", "history_max_items")):
+        if float(cfg[section][name]) <= 0:
+            raise ConfigError(f"{section}.{name} 必须大于 0")
+    if not all(isinstance(item, dict) for item in cfg["admin"]["identities"]):
+        raise ConfigError("admin.identities 的每项应包含 platform 和 user_id")
+    return cfg
 
 
 def _merge(base: dict, over: dict) -> dict:
@@ -204,24 +266,17 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def load(force: bool = False) -> dict:
-    global _cache, _load_error, _loaded_mtime
+    global _cache, _load_error, _loaded_version
     if _cache is not None and not force:
         return _cache
-    data = {}
-    # 每次加载都清空错误：文件被删掉/换回来之后，"上次解析失败"不该一直挂着
     _load_error = ""
+    _loaded_version = None
     try:
-        _loaded_mtime = CONFIG_PATH.stat().st_mtime
-    except Exception:  # noqa: BLE001
-        _loaded_mtime = 0.0
-    if CONFIG_PATH.exists():
-        try:
-            data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
-        except Exception as e:  # noqa: BLE001
-            # 缩进写错、tab 混用都会走到这里。**必须喊出来**，
-            # 否则整份配置悄悄变回 DEFAULTS，线上只看得到「它不太对劲」。
-            _load_error = f"{type(e).__name__}: {e}"
-            log.error("[config] %s 解析失败，全部回落默认值：%s", CONFIG_PATH, _load_error)
-            data = {}
-    _cache = _merge(DEFAULTS, data)
+        _loaded_version = _file_version()
+        _cache = (parse_config(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+                  if _loaded_version else copy.deepcopy(DEFAULTS))
+    except Exception as exc:
+        _load_error = str(exc) if isinstance(exc, ConfigError) else type(exc).__name__
+        log.error("[config] %s 解析失败，使用访客默认值：%s", CONFIG_PATH, _load_error)
+        _cache = copy.deepcopy(DEFAULTS)
     return _cache

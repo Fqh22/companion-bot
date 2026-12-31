@@ -1,7 +1,7 @@
 """[infra] 在途轮次标记：发布脚本据此判断能不能停服务。
 
-聊天库里的用户消息要到生成结束后才落库。只看「最后一条 user/assistant
-时间」会把正在生成的这一轮当成已经结束。reply 开始时写一行，结束时删掉。
+用户消息在生成前落库。长回复、语音合成和附件投递期间仍须等待。
+私聊回合开始时写一行，结束时删掉。
 进程崩溃留下的标记用 pid 是否存活判断，避免永远占着部署。
 """
 from __future__ import annotations
@@ -103,7 +103,7 @@ def _inbound_path() -> Path:
 
 
 def note_inbound(session: str) -> None:
-    """入站一到就记活跃。用户消息要等生成结束才落库，主动发送不能只看聊天库。"""
+    """入站一到就记活跃，等待连发合并时也要让主动消息避让。"""
     sid = str(session or "")
     if not sid:
         return

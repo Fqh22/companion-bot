@@ -30,6 +30,7 @@ class TurnTiming:
     status: str = "ok"
     journal: bool = False
     window: str = ""
+    tool_voices: list[str] = field(default_factory=list, repr=False)
 
     def mark(self, phase: str) -> None:
         self.marks.setdefault(phase, time.monotonic())

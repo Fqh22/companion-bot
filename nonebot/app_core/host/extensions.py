@@ -14,12 +14,12 @@ import logging
 import os
 import sys
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from app_core import paths as _paths
-from app_core.host.command_types import CommandContext, CommandSpec
+from app_core.host.command_types import CommandContext, CommandRegistry, CommandSpec, help_text, ping_text
 from app_core.host.tool_policy import ToolPolicy
 
 log = logging.getLogger("qqbot.extensions")
@@ -97,6 +97,7 @@ class ExtensionContext:
         self.name = name
         self.core = core
         self.config = dict(ext_cfg or {})
+        self.tool_config = manager.tool_config
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logging.getLogger(f"qqbot.ext.{name}")
@@ -196,8 +197,6 @@ class ExtensionContext:
 
         async def _wrapped(ctx: CommandContext) -> str:
             res = await self._manager._call(self.name, handler, ctx, timeout=30)
-            if inspect.isawaitable(res):
-                res = await res
             return "" if res is None else str(res)
 
         self._manager._register_command(
@@ -310,6 +309,7 @@ class ExtensionManager:
         self.reset()
         self._core = core
         full_cfg = cfg if cfg is not None else _config.load()
+        self.tool_config = dict(full_cfg.get("tools") or {})
         ext_root = full_cfg.get("extensions") or {}
         enabled = [str(x).strip() for x in (ext_root.get("enabled") or []) if str(x).strip()]
         per_cfg = ext_root.get("config") or {}
@@ -551,7 +551,7 @@ class ExtensionManager:
         args_in = (core, args, images if images is not None else []) if len(params) >= 3 else (
             (core, args) if len(params) == 2 else (args,))
         res = await self._call(item.extension, fn, *args_in, timeout=item.timeout or 30)
-        return "" if res is None else str(res)
+        return res if isinstance(res, str) else ("" if res is None else str(res))
 
     async def run_job(self, job: ExtensionJob, core: Any, send=None) -> Any:
         fn = job.handler
@@ -561,21 +561,21 @@ class ExtensionManager:
         return res
 
     async def dispatch_command(self, text: str, ctx: CommandContext) -> str | None:
-        from dataclasses import replace
-        from app_core.host.command_types import CommandRegistry
-
         hit = CommandRegistry.parse(text)
         if hit is None:
             return None
         name, args = hit
-        if name in ("approve", "deny", "forget", "ext") and getattr(self._core, "minimal", False):
+        spec = self.get_command(name)
+        if name in ("approve", "deny", "audit", "forget", "ext", "ping", "help") and getattr(self._core, "minimal", False):
             if not ctx.is_owner or not self._core.is_owner(ctx.session):
                 return "这条命令只有主人能用。"
-            return await self._core.control(name, args, ctx.session)
-        spec = self.get_command(name)
+            if name not in ("ping", "help"):
+                return await self._core.control(name, args, ctx.session)
+            if spec is None:
+                return ping_text(self._core) if name == "ping" else help_text(self._core)
         if spec is None:
             return None
-        if spec.owner_only and not ctx.is_owner:
+        if spec.owner_only and (not ctx.is_owner or (getattr(self._core, "minimal", False) and not self._core.is_owner(ctx.session))):
             return "这条命令只有主人能用。"
         try:
             return await spec.handler(replace(ctx, args=args))

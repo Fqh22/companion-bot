@@ -1,26 +1,20 @@
 """[orchestration] 网页学习：抓正文、清理、LLM 提炼要点。"""
 from __future__ import annotations
 
-import asyncio
-import ipaddress
 import re
-import socket
 
 from app_core.infra import http_client
 from app_core import paths as _paths
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
-from app_core.infra.provider_routes import service_route
-import httpx
+from app_core.infra.provider_routes import provider_host, service_route
+from app_core.infra.public_http import MAX_REDIRECTS, _http, _safe_async
 
 from app_core.infra.files import sanitize
 
 # 全家桶能力挂在 chat/completions 上（tools 里声明 deepseek_web_search）
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 MAX_CHARS = 4000     # 返回给用户的正文上限
 MAX_BYTES = 5_000_000  # 单个页面下载上限，防止把 3.7G 内存的机器打满
-SAFE_PORTS = {80, 443, 8080, 8443}
 MIN_DIGEST = 800     # 正文超过这个长度才值得让模型提炼
 # 提炼时给模型的原文上限，比 MAX_CHARS 长，让提炼能多看一点上下文
 DIGEST_CHARS = 6000
@@ -32,65 +26,6 @@ SYSTEM = (
     "用中文 Markdown 输出，最多 6 条要点，每条一句话，总长 400 字以内。"
     "如果整篇没有值得长期保留的内容，只输出两个字：无。"
 )
-
-
-_client = None
-_client_cls = None
-_client_loop = None
-
-
-async def _close_http() -> None:
-    global _client, _client_cls, _client_loop
-    c = _client
-    _client = _client_cls = _client_loop = None
-    if c is not None and hasattr(c, "aclose"):
-        await c.aclose()
-
-
-class _SafeBackend:
-    """在 TCP 建连前再次解析并直连已校验的公网 IP，消除 DNS Rebinding TOCTOU。"""
-
-    def __init__(self, inner) -> None:
-        self._inner = inner
-
-    def __getattr__(self, name: str):
-        return getattr(self._inner, name)
-
-    async def connect_tcp(self, host: str, port: int, timeout=None,
-                          local_address=None, socket_options=None):
-        ips = await asyncio.to_thread(_resolve_global_ips, host, int(port))
-        if not ips:
-            raise PermissionError(f"SSRF blocked: {host}")
-        return await self._inner.connect_tcp(
-            ips[0], port, timeout=timeout,
-            local_address=local_address, socket_options=socket_options)
-
-
-def _http() -> httpx.AsyncClient:
-    """共享的抓取客户端：省掉每次 web_open 的 TLS 握手（约 100–200ms）。
-
-    「类被替换就重建」是给测试留的口子：测试里 patch 了 httpx.AsyncClient
-    之后，缓存必须失效，否则 mock 不生效。
-    """
-    global _client, _client_cls, _client_loop
-    loop = asyncio.get_running_loop()
-    cls = httpx.AsyncClient
-    closed = getattr(_client, "is_closed", False) if _client is not None else True
-    if _client is None or closed or cls is not _client_cls or _client_loop is not loop:
-        # 不自动跟随：_safe 只校验了第一个 URL，自动跳转等于把
-        # 「公网页面 302 到 127.0.0.1」的 SSRF 直接放行。重定向在 fetch 里逐跳校验。
-        _client = cls(timeout=httpx.Timeout(25.0, connect=10.0),
-                      follow_redirects=False, headers={"User-Agent": UA},
-                      limits=httpx.Limits(max_connections=4,
-                                          max_keepalive_connections=2))
-        if cls is httpx.AsyncClient:
-            pool = getattr(getattr(_client, "_transport", None), "_pool", None)
-            backend = getattr(pool, "_network_backend", None) if pool is not None else None
-            if backend is not None and not isinstance(backend, _SafeBackend):
-                pool._network_backend = _SafeBackend(backend)
-        _client_cls, _client_loop = cls, loop
-        http_client.register_closer(_close_http)
-    return _client
 
 
 _TAG_RE = re.compile(r"<[^>]{1,80}>")
@@ -178,7 +113,7 @@ async def search(query: str, count: int = 5) -> str:
     count = max(1, min(int(count or 5), 10))
     try:
         route = service_route("search")
-        if "keenable.ai" in route.api.lower():
+        if provider_host(route.api, "keenable.ai"):
             r = await http_client.request(
                 "POST", route.api,
                 headers=route.headers({"Content-Type": "application/json"}),
@@ -246,7 +181,7 @@ async def fetch_via_keenable(url: str, max_chars: int = MAX_CHARS) -> tuple[str,
     """调用 Keenable POST /v1/fetch 提取干净 Markdown 正文；失败返回 ('', '')。"""
     try:
         route = service_route("web_fetch")
-        if not route.key() or "keenable.ai" not in route.api.lower():
+        if not route.key() or not provider_host(route.api, "keenable.ai"):
             return "", ""
         r = await http_client.request(
             "POST", route.api,
@@ -266,63 +201,6 @@ async def fetch_via_keenable(url: str, max_chars: int = MAX_CHARS) -> tuple[str,
         return "", ""
 
 
-def _resolve_global_ips(hostname: str, port: int) -> list[str]:
-    """解析域名并校验全部返回 IP 均为公网地址；任一不合法或异常返回空列表。"""
-    try:
-        infos = socket.getaddrinfo(hostname, port, proto=socket.IPPROTO_TCP)
-    except Exception:
-        return []
-    if not infos:
-        return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for info in infos:
-        addr = str(info[4][0]).split("%")[0]
-        try:
-            ip = ipaddress.ip_address(addr)
-        except ValueError:
-            return []
-        if not ip.is_global:
-            return []
-        if addr not in seen:
-            seen.add(addr)
-            out.append(addr)
-    return out
-
-
-def _safe(url: str) -> bool:
-    """SSRF 防护：只允许公网 http(s)。
-
-    光挡 localhost/127.0.0.1 不够——云主机上的 169.254.169.254 是元数据接口，
-    10./192.168./172.16. 是内网。这里把域名解析出的**所有**地址都检查一遍，
-    顺带挡掉 DNS rebinding（解析到内网就拒绝）。
-    """
-    try:
-        u = urlparse(url)
-        if u.scheme not in ("http", "https") or not u.hostname:
-            return False
-        port = u.port or (443 if u.scheme == "https" else 80)
-        if port not in SAFE_PORTS:
-            return False
-        return bool(_resolve_global_ips(u.hostname, port))
-    except Exception:
-        return False
-
-
-async def _safe_async(url: str) -> bool:
-    """异步 SSRF 校验：把 DNS 解析放到线程池，避免慢 DNS 阻塞事件循环。"""
-    try:
-        u = urlparse(url)
-        if u.scheme not in ("http", "https") or not u.hostname:
-            return False
-        port = u.port or (443 if u.scheme == "https" else 80)
-        if port not in SAFE_PORTS:
-            return False
-        return bool(await asyncio.to_thread(_resolve_global_ips, u.hostname, port))
-    except Exception:
-        return False
-
-
 def extract_text(html: str) -> tuple[str, str]:
     title = ""
     m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
@@ -340,9 +218,6 @@ def extract_text(html: str) -> tuple[str, str]:
     body = re.sub(r"\n\s*\n+", "\n", body)
     # 网页同样可能藏隐形指令，进上下文前先剥掉
     return sanitize(title), sanitize(body.strip())
-
-
-MAX_REDIRECTS = 3
 
 
 async def fetch(url: str) -> tuple[str, str, int]:
@@ -383,7 +258,7 @@ async def web_open(core, url: str) -> str:
     if not re.match(r"^https?://", url, re.I):
         url = "https://" + url.lstrip("/")
     if not await _safe_async(url):
-        return f"这个地址看起来不合法：{url[:80]}"
+        return "这个地址无法安全访问。"
     if web_fetch_configured():
         k_title, k_text = await fetch_via_keenable(url, MAX_CHARS)
         if len(k_text) >= 80:

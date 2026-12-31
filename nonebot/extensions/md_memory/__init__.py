@@ -11,63 +11,25 @@ from __future__ import annotations
 
 import re
 import asyncio
-import sqlite3
-from contextlib import closing
+import logging
+import math
+from itertools import chain
 import uuid
 from datetime import datetime
 from pathlib import Path
 
 import yaml
 
+from extensions.md_memory.index import NoteIndex
+
+log = logging.getLogger("qqbot.md_memory")
+
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
-_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
 def _valid_id(note_id: str) -> str:
     nid = str(note_id or "").strip()
     return nid if _ID_RE.fullmatch(nid) else ""
-
-
-def _cjk_tokenize(text: str) -> str:
-    """让 SQLite FTS5 无需外部 jieba 也能精准检索中文（连续汉字做 2-gram，英文数字原样保留）。"""
-    tokens: list[str] = []
-    for part in _TOKEN_RE.findall(text or ""):
-        if _CJK_RE.match(part):
-            if len(part) == 1:
-                tokens.append(part)
-            else:
-                tokens.extend(part[i:i + 2] for i in range(len(part) - 1))
-                if len(part) <= 8:
-                    tokens.append(part)
-        else:
-            tokens.append(part.lower())
-    return " ".join(tokens)
-
-
-def _build_match_query(query: str) -> str:
-    """词内 AND、词间 OR 的 FTS5 MATCH 表达式；纯单汉字返回空串回退子串扫描。"""
-    raw = (query or "").strip()
-    if not raw:
-        return ""
-    groups: list[str] = []
-    for chunk in raw.split():
-        toks: list[str] = []
-        for part in _TOKEN_RE.findall(chunk):
-            if _CJK_RE.match(part):
-                if len(part) < 2:
-                    continue
-                toks.extend(part[i:i + 2] for i in range(len(part) - 1))
-            elif len(part) >= 2:
-                toks.append(part.lower())
-        seen: list[str] = []
-        for t in toks:
-            if t not in seen:
-                seen.append(t)
-        if seen:
-            expr = " AND ".join('"' + t.replace('"', '""') + '"' for t in seen[:12])
-            groups.append(f"({expr})" if len(seen) > 1 else expr)
-    return " OR ".join(groups[:6])
 
 
 def _is_suppressed(meta: dict, nid: str, body: str) -> bool:
@@ -86,16 +48,36 @@ def _is_suppressed(meta: dict, nid: str, body: str) -> bool:
 
 
 def _parse_md(path: Path) -> tuple[dict, str]:
-    return _decode(path, path.read_text(encoding="utf-8"))
+    if path.is_symlink():
+        raise ValueError("记忆文件不能是链接")
+    return _decode(path, path.read_text(encoding="utf-8-sig"))
 
 
 def _decode(path, raw):
-    if raw.startswith("---\n"):
-        parts = raw.split("\n---\n", 1)
-        if len(parts) == 2:
-            meta = yaml.safe_load(parts[0][4:]) or {}
-            return (meta if isinstance(meta, dict) else {}), parts[1].strip()
-    return {"id": path.stem, "title": path.stem}, raw.strip()
+    raw = raw.removeprefix("\ufeff")
+    if not raw.startswith("---\n"):
+        return {"id": path.stem, "title": path.stem}, raw.strip()
+    front, end, text = raw[4:].partition("\n---\n")
+    if not end:
+        raise ValueError("记忆元数据不完整")
+    try:
+        meta = yaml.safe_load(front)
+    except (yaml.YAMLError, RecursionError):
+        raise ValueError("记忆元数据无法解析") from None
+    if not isinstance(meta, dict) or str(meta.get("id") or path.stem) != path.stem:
+        raise ValueError("记忆编号与文件不一致")
+    meta["id"] = path.stem
+    if isinstance(meta.get("tags"), str):
+        meta["tags"] = [meta["tags"]]
+    for key in ("tags", "related", "source_msg_ids"):
+        if meta.get(key) is not None and not isinstance(meta[key], list):
+            raise ValueError("记忆引用或标签无效")
+    try:
+        if not math.isfinite(float(meta.get("confidence", 1))):
+            raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("记忆置信度无效") from None
+    return meta, text.strip()
 
 
 def _dump_md(meta: dict, body: str) -> str:
@@ -108,93 +90,48 @@ class _Store:
         self.notes_dir = root / "notes"
         self.notes_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = root / "index.sqlite"
-        self._ensure_db()
+        self.invalid = set()
+        self.index = NoteIndex(self.db_path)
 
-    def _conn(self) -> sqlite3.Connection:
-        con = sqlite3.connect(self.db_path, timeout=10)
-        con.execute("PRAGMA journal_mode=WAL")
-        return con
+    def skip_invalid(self, path):
+        if path.name not in self.invalid:
+            log.warning("跳过一份不可读的 Markdown 记忆，原文件已保留")
+        self.invalid.add(path.name)
 
-    def _ensure_db(self) -> None:
-        with closing(self._conn()) as con, con:
-            con.execute(
-                "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5("
-                "note_id UNINDEXED, title, tags, body, valid_from UNINDEXED, invalid_at UNINDEXED)"
-            )
-            con.commit()
+    def _load(self, path):
+        try:
+            note = _parse_md(path)
+        except (ValueError, OSError, RuntimeError):
+            self.skip_invalid(path)
+            return None, ""
+        self.invalid.discard(path.name)
+        return note
+
+    def issues(self):
+        result = [self.index.issue] if self.index.issue else []
+        if self.invalid:
+            result.append(f"有 {len(self.invalid)} 份长期记忆暂不可读，已跳过并保留原文件。")
+        return result
 
     def _note_path(self, note_id: str) -> Path | None:
         nid = _valid_id(note_id)
         if not nid:
             return None
         base = self.notes_dir.resolve()
-        candidate = (self.notes_dir / f"{nid}.md").resolve()
+        candidate = base / f"{nid}.md"
+        if candidate.is_symlink():
+            return None
         if candidate.parent != base:
             return None
         return candidate
 
-    def _upsert_index(self, meta: dict, body: str) -> None:
-        nid = str(meta.get("id") or "")
-        if not nid:
-            return
-        title = str(meta.get("title") or nid)
-        tags = " ".join(str(t) for t in (meta.get("tags") or []))
-        with closing(self._conn()) as con, con:
-            con.execute("DELETE FROM notes_fts WHERE note_id = ?", (nid,))
-            con.execute(
-                "INSERT INTO notes_fts(note_id, title, tags, body, valid_from, invalid_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    nid,
-                    _cjk_tokenize(title),
-                    _cjk_tokenize(tags),
-                    _cjk_tokenize(body),
-                    str(meta.get("valid_from") or ""),
-                    str(meta.get("invalid_at") or ""),
-                ),
-            )
-            con.commit()
-
-    def _rebuild_in_db(self) -> int:
-        count = 0
-        with closing(self._conn()) as con, con:
-            con.execute(
-                "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5("
-                "note_id UNINDEXED, title, tags, body, valid_from UNINDEXED, invalid_at UNINDEXED)"
-            )
-            con.execute("DELETE FROM notes_fts")
-            for p in sorted(self.notes_dir.glob("*.md")):
-                meta, body = _parse_md(p)
-                nid = str(meta.get("id") or p.stem)
-                title = str(meta.get("title") or nid)
-                tags = " ".join(str(t) for t in (meta.get("tags") or []))
-                con.execute(
-                    "INSERT INTO notes_fts(note_id, title, tags, body, valid_from, invalid_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (
-                        nid,
-                        _cjk_tokenize(title),
-                        _cjk_tokenize(tags),
-                        _cjk_tokenize(body),
-                        str(meta.get("valid_from") or ""),
-                        str(meta.get("invalid_at") or ""),
-                    ),
-                )
-                count += 1
-            con.commit()
-        return count
-
-    def rebuild(self) -> int:
-        """事务内重建 FTS5 索引：验证“丢弃索引知识丢失严格为零”。"""
-        try:
-            return self._rebuild_in_db()
-        except sqlite3.DatabaseError:
-            try:
-                self.db_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            self._ensure_db()
-            return self._rebuild_in_db()
+    def rebuild(self, *, repair=False) -> int:
+        def entries():
+            for path in sorted(self.notes_dir.glob("*.md")):
+                meta, body = self._load(path)
+                if meta is not None:
+                    yield meta, body
+        return self.index.rebuild(entries(), repair=repair)
 
     def save(self, title: str, content: str, *, tags: list[str] | None = None,
              supersedes: str = "", related: list[str] | None = None,
@@ -207,12 +144,15 @@ class _Store:
             old_path = self._note_path(sup)
             if old_path is None:
                 raise ValueError(f"非法的旧记忆编号：{sup}")
-            if old_path.exists():
-                old_meta, old_body = _parse_md(old_path)
-                old_meta["id"] = str(old_meta.get("id") or sup)
-                old_meta["invalid_at"] = now_iso
-                old_meta["superseded_by"] = nid
-                old_updated = (old_meta, old_body)
+            if not old_path.is_file():
+                raise ValueError("旧记忆不存在，未执行取代")
+            old_meta, old_body = _parse_md(old_path)
+            if old_meta.get("invalid_at") or _is_suppressed(old_meta, sup, old_body):
+                raise ValueError("旧记忆已归档或禁提，未执行取代")
+            old_meta["id"] = str(old_meta.get("id") or sup)
+            old_meta["invalid_at"] = now_iso
+            old_meta["superseded_by"] = nid
+            old_updated = (old_meta, old_body)
 
         valid_related: list[str] = []
         related_targets: list[tuple[Path, dict, str]] = []
@@ -223,8 +163,8 @@ class _Store:
             rpath = self._note_path(rid)
             if rpath is None or not rpath.exists():
                 continue
-            rmeta, rbody = _parse_md(rpath)
-            if rmeta.get("invalid_at"):
+            rmeta, rbody = self._load(rpath)
+            if not rmeta or rmeta.get("invalid_at") or _is_suppressed(rmeta, rid, rbody):
                 continue
             rmeta["id"] = str(rmeta.get("id") or rid)
             valid_related.append(rid)
@@ -250,7 +190,7 @@ class _Store:
             tmp = old_path.with_suffix("." + uuid.uuid4().hex + ".tmp")
             tmp.write_text(_dump_md(*old_updated), encoding="utf-8")
             tmp.replace(old_path)
-            self._upsert_index(old_updated[0], old_updated[1])
+            self.index.update(old_updated[0], old_updated[1])
         for rpath, rmeta, rbody in related_targets:
             cur_rel = [str(x).strip() for x in (rmeta.get("related") or ()) if str(x).strip()]
             if nid not in cur_rel:
@@ -259,15 +199,15 @@ class _Store:
             rtmp = rpath.with_suffix("." + uuid.uuid4().hex + ".tmp")
             rtmp.write_text(_dump_md(rmeta, rbody), encoding="utf-8")
             rtmp.replace(rpath)
-        self._upsert_index(meta, content)
+        self.index.update(meta, content)
         return meta
 
     def archive(self, note_id: str, *, reason: str = "") -> dict | None:
         p = self._note_path(note_id)
         if p is None or not p.exists():
             return None
-        meta, body = _parse_md(p)
-        if meta.get("invalid_at"):
+        meta, body = self._load(p)
+        if not meta or meta.get("invalid_at") or _is_suppressed(meta, p.stem, body):
             return None
         now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         meta["id"] = str(meta.get("id") or p.stem)
@@ -278,70 +218,39 @@ class _Store:
         tmp = p.with_suffix("." + uuid.uuid4().hex + ".tmp")
         tmp.write_text(_dump_md(meta, body), encoding="utf-8")
         tmp.replace(p)
-        self._upsert_index(meta, body)
+        self.index.update(meta, body)
         return meta
 
     def search(self, query: str, *, limit: int = 5, as_of: str = "") -> list[dict]:
         raw_q = (query or "").strip()
         if not raw_q:
             return []
-        fts_expr = _build_match_query(raw_q)
-        rows = []
-        if fts_expr:
-            with closing(self._conn()) as con, con:
-                rows = con.execute(
-                    "SELECT note_id, valid_from, invalid_at, bm25(notes_fts) AS rank "
-                    "FROM notes_fts WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
-                    (fts_expr, max(1, min(40, limit * 5))),
-                ).fetchall()
-        out: list[dict] = []
-        seen: set[str] = set()
-        for nid, vf, ia, _rank in rows:
-            if as_of:
-                if vf and vf[:10] > as_of:
-                    continue
-                if ia and ia[:10] <= as_of:
-                    continue
-            else:
-                if ia:
-                    continue
-            p = self._note_path(str(nid))
-            if p is None or not p.exists():
+        limit = max(1, min(100, int(limit)))
+        ranked = self.index.ranked(raw_q, limit)
+        paths = (self._note_path(nid) for nid in ranked)
+        terms = raw_q.casefold().split()
+        seen = set()
+        out = []
+        # 索引只提供候选编号。手工修改、归档和遗忘后都按当前 Markdown 再判断。
+        for path in chain(paths, sorted(self.notes_dir.glob("*.md"), reverse=True)):
+            if path is None or path.stem in seen or not path.is_file():
                 continue
-            meta, body = _parse_md(p)
-            if _is_suppressed(meta, str(nid), body):
+            seen.add(path.stem)
+            meta, body = self._load(path)
+            if not meta:
                 continue
-            seen.add(str(nid))
-            out.append({"id": str(nid), "title": meta.get("title", nid),
-                        "valid_from": vf, "body": body[:300]})
+            vf = str(meta.get("valid_from") or "")
+            ia = str(meta.get("invalid_at") or "")
+            if (as_of and vf and vf[:10] > as_of) or (ia and (not as_of or ia[:10] <= as_of)):
+                continue
+            title = str(meta.get("title") or path.stem)
+            tags = " ".join(str(t) for t in (meta.get("tags") or []))
+            hay = f"{title}\n{tags}\n{body}".casefold()
+            if not any(t in hay for t in terms) or _is_suppressed(meta, path.stem, body):
+                continue
+            out.append({"id": path.stem, "title": title, "valid_from": vf, "body": body[:300]})
             if len(out) >= limit:
-                return out
-        if not fts_expr or len(out) < limit:
-            terms = [t.lower() for t in raw_q.split() if t.strip()]
-            for p in sorted(self.notes_dir.glob("*.md"), reverse=True):
-                meta, body = _parse_md(p)
-                nid = str(meta.get("id") or p.stem)
-                if nid in seen:
-                    continue
-                vf = str(meta.get("valid_from") or "")
-                ia = str(meta.get("invalid_at") or "")
-                if as_of:
-                    if vf and vf[:10] > as_of:
-                        continue
-                    if ia and ia[:10] <= as_of:
-                        continue
-                elif ia:
-                    continue
-                title = str(meta.get("title") or nid)
-                tags = " ".join(str(t) for t in (meta.get("tags") or []))
-                hay = f"{title}\n{tags}\n{body}".lower()
-                if terms and not all(t in hay for t in terms):
-                    continue
-                if _is_suppressed(meta, nid, body):
-                    continue
-                out.append({"id": nid, "title": title, "valid_from": vf, "body": body[:300]})
-                if len(out) >= limit:
-                    break
+                break
         return out
 
     def read(self, note_id: str) -> str:
@@ -350,11 +259,13 @@ class _Store:
             return f"非法的记忆编号：{note_id}"
         if not p.exists():
             return f"未找到记忆文件：{note_id}"
-        meta, body = _parse_md(p)
+        meta, body = self._load(p)
+        if not meta:
+            return "该记忆暂时无法读取，原文件已保留。"
         nid = str(meta.get("id") or p.stem)
         if _is_suppressed(meta, nid, body):
             return "该记忆已被遗忘或禁提，不可读取。"
-        raw_text = p.read_text(encoding="utf-8")[:2000]
+        raw_text = _dump_md(meta, body)[:2000]
         rel_ids = meta.get("related") or ()
         links: list[str] = []
         if isinstance(rel_ids, (list, tuple)):
@@ -367,8 +278,8 @@ class _Store:
                 rp = self._note_path(rid)
                 if rp is None or not rp.exists():
                     continue
-                rmeta, rbody = _parse_md(rp)
-                if rmeta.get("invalid_at") or _is_suppressed(rmeta, rid, rbody):
+                rmeta, rbody = self._load(rp)
+                if not rmeta or rmeta.get("invalid_at") or _is_suppressed(rmeta, rid, rbody):
                     continue
                 links.append(f"- [{rid}] {rmeta.get('title', rid)}")
                 if len(links) >= 8:
@@ -378,8 +289,8 @@ class _Store:
         return raw_text
 
     def _load_item(self, path: Path) -> dict | None:
-        meta, body = _parse_md(path)
-        if meta.get("invalid_at"):
+        meta, body = self._load(path)
+        if not meta or meta.get("invalid_at"):
             return None
         nid = str(meta.get("id") or path.stem)
         if _is_suppressed(meta, nid, body):
@@ -426,8 +337,8 @@ class _Store:
     def list_active(self, limit: int = 15) -> list[dict]:
         items: list[dict] = []
         for p in sorted(self.notes_dir.glob("*.md"), reverse=True):
-            meta, body = _parse_md(p)
-            if meta.get("invalid_at"):
+            meta, body = self._load(p)
+            if not meta or meta.get("invalid_at"):
                 continue
             nid = str(meta.get("id") or p.stem)
             if _is_suppressed(meta, nid, body):
@@ -442,6 +353,9 @@ class _Store:
 class MarkdownPort:
     def __init__(self, store, core):
         self.store, self.core = store, core
+
+    def issues(self):
+        return self.store.issues()
 
     async def recall(self, query, types=("fact",), limit=5, qv=None, touch=True, trace=None):
         from app_core.storage.memory_port import MemoryItem
@@ -490,6 +404,6 @@ def setup(ctx) -> None:
     store = _Store(ctx.data_dir)
     if needs_index:
         store.rebuild()
-    ctx.persistent(TextState(ctx.data_dir, ("notes/*.md",), sanitize, store.rebuild))
+    ctx.persistent(TextState(ctx.data_dir, ("notes/*.md",), sanitize, store.rebuild, on_invalid=store.skip_invalid))
     ctx.provide("memory", MarkdownPort(store, ctx.core))
     register_handlers(ctx, store)

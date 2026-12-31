@@ -24,16 +24,17 @@ jobs:
         run: |
           python - <<'PY'
           import subprocess, sys
-          files = subprocess.check_output(["git", "ls-files", "*.ps1"], text=True).split()
+          files = subprocess.check_output(["git", "ls-files", "-z", "*.ps1"]).decode().split("\0")[:-1]
           bad = [f for f in files if open(f, "rb").read(3) != b"\xef\xbb\xbf"]
           print("ps1 脚本:", len(files), "缺 BOM:", bad)
           sys.exit(1 if bad else 0)
           PY
       - name: ops 入口脚本必须有可执行位
         run: |
-          for f in $(git ls-files 'ops/*.sh'); do
+          while IFS= read -r -d '' f; do
             if [ ! -x "$f" ]; then echo "缺可执行位: $f"; exit 1; fi
-          done
+            bash -n "$f"
+          done < <(git ls-files -z 'ops/*.sh')
           echo "ok: $(git ls-files 'ops/*.sh' | wc -l) 个脚本"
 
   test:

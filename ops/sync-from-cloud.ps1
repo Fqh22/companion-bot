@@ -31,6 +31,30 @@ function Write-Log($msg) {
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
 }
 
+function Get-BackupDigest([string]$FilePath) {
+    $reader = [System.IO.File]::OpenRead($FilePath)
+    try {
+        $digest = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return [System.BitConverter]::ToString($digest.ComputeHash($reader)).Replace('-', '').ToLowerInvariant()
+        } finally { $digest.Dispose() }
+    } finally { $reader.Dispose() }
+}
+
+function Test-PlainBackupPath([string]$Candidate) {
+    $part = [System.IO.Path]::GetFullPath($Candidate)
+    while ($part) {
+        if (Test-Path -LiteralPath $part) {
+            $node = Get-Item -Force -LiteralPath $part -ErrorAction Stop
+            if ($node.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+        }
+        $parent = Split-Path $part -Parent
+        if ($parent -eq $part) { break }
+        $part = $parent
+    }
+    return $true
+}
+
 function Import-InboxFromBackup([string]$Tgz) {
     # 从已落地的备份包解出 nonebot-data/inbox/ → <ai>/_drafts/inbox/，只增不覆盖。
     # 云端 inbox_ext 把飞书便签落在 /opt/nonebot/data/inbox/，cloud-backup.sh 每天打进包，
@@ -42,28 +66,42 @@ function Import-InboxFromBackup([string]$Tgz) {
     if (-not $destFull.StartsWith($shared, [StringComparison]::OrdinalIgnoreCase)) {
         Write-Log "inbox 回拉跳过：目的地不在共享工作区内（$destFull）"; return 0
     }
-    if (-not $Tarball -or -not (Test-Path -LiteralPath $Tgz)) {
-        Write-Log "inbox 回拉跳过：备份包不存在（$Tgz）"; return 0
+    if (-not $Tgz -or -not (Test-Path -LiteralPath $Tgz -PathType Leaf)) {
+        Write-Log "inbox 回拉失败：备份包不存在"; return 1
     }
-    $members = @(& tar -tzf $Tgz 2>$null | Where-Object { $_ -like 'nonebot-data/inbox/*' })
+    # Linux 上 tar -C ... . 生成的真实归档带 ./ 前缀。
+    $members = @(& tar -tzf $Tgz 2>$null | Where-Object { $_ -match '^(\./)?nonebot-data/inbox/' })
     if ($LASTEXITCODE -ne 0) { Write-Log "inbox 回拉失败：无法列出备份包内容（$Tgz）"; return 1 }
     if ($members.Count -eq 0) {
         Write-Log "inbox 回拉：备份包内无 nonebot-data/inbox/（尚未部署 inbox_ext 或为空）"; return 0
     }
-    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("inbox-pull-" + [guid]::NewGuid().ToString("N"))
+    if ($members | Where-Object { $_ -match '(^|/)\.\.(/|$)|[\\:]' }) {
+        Write-Log "inbox 回拉失败：归档中存在非法路径"; return 1
+    }
+    $prefix = if ($members[0].StartsWith('./')) { './nonebot-data/inbox' } else { 'nonebot-data/inbox' }
+    $temporary = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\')
+    $stage = Join-Path $temporary ("inbox-pull-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     $added = 0
     try {
-        & tar -xzf $Tgz -C $stage 'nonebot-data/inbox' 2>$null
+        & tar -xzf $Tgz -C $stage $prefix 2>$null
         if ($LASTEXITCODE -ne 0) { throw "tar 解包失败" }
         $src = Join-Path $stage 'nonebot-data\inbox'
-        foreach ($f in Get-ChildItem -LiteralPath $src -Recurse -File) {
+        if (-not (Test-Path -LiteralPath $src -PathType Container) -or
+            -not (Test-PlainBackupPath $src) -or -not (Test-PlainBackupPath $destFull)) {
+            throw "收件箱目录无效或存在链接"
+        }
+        foreach ($f in Get-ChildItem -LiteralPath $src -Recurse -File -ErrorAction Stop) {
             $rel = $f.FullName.Substring($src.Length).TrimStart('\')
-            $dst = Join-Path $destFull $rel
+            $dst = [System.IO.Path]::GetFullPath((Join-Path $destFull $rel))
+            if (-not $dst.StartsWith(($destFull + '\'), [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-PlainBackupPath $f.FullName) -or -not (Test-PlainBackupPath $dst)) {
+                throw "路径超出收件箱或含链接"
+            }
             # 只增不覆盖：本地改过的便签不能被云端版本冲掉
             if (Test-Path -LiteralPath $dst) { continue }
             New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
-            Copy-Item -LiteralPath $f.FullName -Destination $dst
+            [System.IO.File]::Copy($f.FullName, $dst, $false)
             $added++
         }
         Write-Log ("inbox 回拉完成：新增 {0} 个文件 → {1}" -f $added, $destFull)
@@ -71,7 +109,12 @@ function Import-InboxFromBackup([string]$Tgz) {
     } catch {
         Write-Log "inbox 回拉失败（不影响备份）：$($_.Exception.Message)"; return 1
     } finally {
-        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        $resolved = [System.IO.Path]::GetFullPath($stage)
+        if ((Split-Path $resolved -Parent) -eq $temporary -and
+            (Split-Path $resolved -Leaf) -match '^inbox-pull-[a-f0-9]{32}$' -and
+            (Test-PlainBackupPath $resolved)) {
+            Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -96,7 +139,8 @@ $Key      = [string]$cfg.key
 $SshHost  = [string]$cfg.host
 $LocalDir = [string]$cfg.local_dir
 $KeepDays = if ($cfg.keep_days) { [int]$cfg.keep_days } else { 30 }
-if (-not $Key -or -not $SshHost -or -not $LocalDir) {
+if (-not $Key -or $SshHost -notmatch '^(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*$' -or
+    -not $LocalDir -or -not [System.IO.Path]::IsPathRooted($LocalDir) -or $KeepDays -lt 1) {
     Write-Log "配置缺字段（host / key / local_dir）"
     exit 2
 }
@@ -115,7 +159,7 @@ function Test-BackupDirAllowed([string]$Path) {
             return $false
         }
     }
-    return $true
+    return (Test-PlainBackupPath $full)
 }
 
 if (-not (Test-BackupDirAllowed $LocalDir)) {
@@ -125,13 +169,25 @@ if (-not (Test-BackupDirAllowed $LocalDir)) {
 
 New-Item -ItemType Directory -Force -Path $LocalDir | Out-Null
 
-$remote = & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 $SshHost `
+$remote = & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 $SshHost `
     "ls -1t /opt/backup/cloud-*.tgz 2>/dev/null | head -$MaxPull"
 if ($LASTEXITCODE -ne 0) {
     Write-Log "ssh 失败（exit $LASTEXITCODE），跳过"
     exit 1
 }
 
+$remote = @($remote | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+if (-not $remote.Count -or ($remote | Where-Object { $_ -notmatch '^/opt/backup/cloud-\d{8}-\d{6}\.tgz$' })) {
+    Write-Log "备份清单为空或包含意外路径，本次停止"; exit 1
+}
+$hashLines = @(& ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 $SshHost `
+    ("sha256sum -- " + ($remote -join " ")) 2>$null)
+if ($LASTEXITCODE -ne 0) { Write-Log "无法取得云端备份校验值"; exit 1 }
+$hashes = @{}
+foreach ($line in $hashLines) {
+    if ($line -match '^([a-f0-9]{64})\s+(/opt/backup/cloud-\d{8}-\d{6}\.tgz)$') { $hashes[$Matches[2]] = $Matches[1] }
+}
+if ($hashes.Count -ne $remote.Count) { Write-Log "备份清单校验值不全"; exit 1 }
 $pulled = 0
 foreach ($f in @($remote)) {
     $f = "$f".Trim()
@@ -140,27 +196,32 @@ foreach ($f in @($remote)) {
     $dst = Join-Path $LocalDir $name
     if (Test-Path $dst) {
         & tar -tzf $dst > $null 2>&1
-        if ($LASTEXITCODE -eq 0) { continue }
+        if ($LASTEXITCODE -eq 0 -and (Get-BackupDigest $dst) -eq $hashes[$f]) { continue }
         # 上次 scp 中断留下的半包不能因为同名就永远跳过。
         Write-Log "已有文件校验失败，重新拉取：$name"
-        Remove-Item $dst -Force -ErrorAction SilentlyContinue
+        # 新包完整落地前保留原件。
     }
 
     $part = Join-Path $LocalDir (".partial-" + $name)
-    if (Test-Path $part) { Remove-Item $part -Force -ErrorAction SilentlyContinue }
-    & scp -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "${SshHost}:${f}" $part 2>$null
+    if (Test-Path $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
+    & scp -i $Key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "${SshHost}:${f}" $part 2>$null
     if ($LASTEXITCODE -ne 0) {
         Write-Log "scp 失败：$name"
-        Remove-Item $part -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
         continue
     }
     & tar -tzf $part > $null 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    if ($LASTEXITCODE -ne 0 -or (Get-BackupDigest $part) -ne $hashes[$f]) {
         Write-Log "校验失败，删除半个文件：$name"
-        Remove-Item $part -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
         continue
     }
-    Move-Item -Force $part $dst
+    if (-not (Test-PlainBackupPath $part) -or -not (Test-PlainBackupPath $dst)) { exit 1 }
+    if (Test-Path -LiteralPath $dst) {
+        [System.IO.File]::Replace($part, $dst, ($dst + ".damaged-" + [guid]::NewGuid().ToString("N")))
+    } else {
+        Move-Item -LiteralPath $part -Destination $dst -ErrorAction Stop
+    }
     $size = [math]::Round((Get-Item $dst).Length / 1MB, 1)
     Write-Log "已拉取 $name（${size}MB）"
     $pulled++
@@ -179,17 +240,17 @@ if ($newest) {
     $newestLocal = Join-Path $LocalDir (Split-Path $newest -Leaf)
     if (Test-Path $newestLocal) {
         & tar -tzf $newestLocal > $null 2>&1
-        if ($LASTEXITCODE -eq 0) { $stampOk = $true }
+        if ($LASTEXITCODE -eq 0 -and (Get-BackupDigest $newestLocal) -eq $hashes[$newest]) { $stampOk = $true }
     }
 }
 if ($stampOk) {
     if (-not $SkipRetention) {
         Get-ChildItem -LiteralPath $LocalDir -Filter "cloud-*.tgz" -File |
-            Where-Object { $_.Name -match '^cloud-\d{8}-\d{6}\.tgz$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } |
+            Where-Object { $_.Name -match '^cloud-\d{8}-\d{6}\.tgz$' -and $_.FullName -ne $newestLocal -and $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } |
             ForEach-Object { Write-Log "清理过期 $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Force }
     }
     $epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 $SshHost `
+    & ssh -i $Key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 $SshHost `
         "echo $epoch > /opt/nonebot/ops/.local-pull-ts" 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Log "写本地拉取时间戳失败（不影响本次备份）" }
     # 备份和时间戳都落地之后，再顺手把 inbox 解出来。放在最后：它的失败不影响上面任何一步。

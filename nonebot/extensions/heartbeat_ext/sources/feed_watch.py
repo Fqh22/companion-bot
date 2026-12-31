@@ -9,7 +9,7 @@ import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-import httpx
+from app_core.infra.public_http import download_media
 
 from ..base import Signal
 
@@ -49,12 +49,12 @@ def _clean_xml_text(raw: str | None) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def parse_feed_xml(xml_text: str, *, limit: int = 8) -> list[dict[str, str]]:
+def parse_feed_xml(xml_text: str | bytes, *, limit: int = 8) -> list[dict[str, str]]:
     """最小 RSS/Atom 解析器（标准库实现，零额外依赖）。"""
     items: list[dict[str, str]] = []
     try:
         root = ET.fromstring((xml_text or "").strip())
-    except ET.ParseError:
+    except (ET.ParseError, ValueError, LookupError):
         return items
 
     for elem in root.iter():
@@ -156,48 +156,41 @@ class FeedWatchSource:
         signals: list[Signal] = []
         errors: list[str] = []
 
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            async def _fetch_one(fname: str, furl: str) -> None:
-                if not _is_safe_feed_url(furl):
-                    errors.append(f"feed_watch({fname}): 不安全的订阅地址已拒绝")
-                    return
-                try:
-                    resp = await client.get(
-                        furl,
-                        headers={"User-Agent": "companion-bot-heartbeat/1.0"},
+        async def _fetch_one(fname: str, furl: str) -> None:
+            if not _is_safe_feed_url(furl):
+                errors.append(f"feed_watch({fname}): 不安全的订阅地址已拒绝")
+                return
+            try:
+                payload, _ = await download_media(furl, limit=2 * 1024 * 1024, timeout=timeout)
+                entries = await asyncio.to_thread(parse_feed_xml, payload, limit=per_feed_limit * 2)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"feed_watch({fname}): {type(exc).__name__}")
+                return
+            added = 0
+            for ent in entries:
+                pub_raw = ent.get("pub") or ""
+                pub_dt = _parse_pub_dt(pub_raw)
+                if not force and pub_dt is not None and pub_dt < cutoff:
+                    continue
+                title = ent.get("title") or ""
+                link = ent.get("link") or ""
+                summary = ent.get("summary") or ""
+                ts_disp = pub_dt.astimezone(now.tzinfo).strftime("%Y-%m-%d %H:%M") if (pub_dt and now.tzinfo) else (
+                    pub_dt.strftime("%Y-%m-%d %H:%M") if pub_dt else pub_raw[:16]
+                )
+                signals.append(
+                    Signal(
+                        id=f"feed:{fname}:{link or title}",
+                        source="feed_watch",
+                        title=f"[{fname}] {title}",
+                        summary=summary,
+                        ts=ts_disp,
+                        url=link,
+                        urgency="low",
                     )
-                    resp.raise_for_status()
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(f"feed_watch({fname}): {type(exc).__name__}")
-                    return
-
-                entries = parse_feed_xml(resp.text, limit=per_feed_limit * 2)
-                added = 0
-                for ent in entries:
-                    pub_raw = ent.get("pub") or ""
-                    pub_dt = _parse_pub_dt(pub_raw)
-                    if not force and pub_dt is not None and pub_dt < cutoff:
-                        continue
-                    title = ent.get("title") or ""
-                    link = ent.get("link") or ""
-                    summary = ent.get("summary") or ""
-                    ts_disp = pub_dt.astimezone(now.tzinfo).strftime("%Y-%m-%d %H:%M") if (pub_dt and now.tzinfo) else (
-                        pub_dt.strftime("%Y-%m-%d %H:%M") if pub_dt else pub_raw[:16]
-                    )
-                    signals.append(
-                        Signal(
-                            id=f"feed:{fname}:{link or title}",
-                            source="feed_watch",
-                            title=f"[{fname}] {title}",
-                            summary=summary,
-                            ts=ts_disp,
-                            url=link,
-                            urgency="low",
-                        )
-                    )
-                    added += 1
-                    if added >= per_feed_limit:
-                        break
-
-            await asyncio.gather(*[_fetch_one(n, u) for n, u in feeds])
+                )
+                added += 1
+                if added >= per_feed_limit:
+                    break
+        await asyncio.gather(*[_fetch_one(n, u) for n, u in feeds])
         return signals, errors

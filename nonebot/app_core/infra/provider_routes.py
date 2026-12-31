@@ -24,8 +24,7 @@ class ModelRoute:
             if stream:
                 fields["stream_options"] = {"include_usage": True}
             return fields
-        api_low = self.api.lower()
-        keep_tool_reasoning = "moonshot.cn" in api_low
+        keep_tool_reasoning = provider_host(self.api, "moonshot.cn")
         fields = {
             "messages": [
                 dict(message) if (keep_tool_reasoning and message.get("tool_calls"))
@@ -33,7 +32,7 @@ class ModelRoute:
                 for message in messages
             ]
         }
-        if "aliyuncs.com" in api_low:
+        if provider_host(self.api, "aliyuncs.com"):
             if not thinking:
                 fields["enable_thinking"] = False
             if native_search:
@@ -48,12 +47,25 @@ class ModelRoute:
         return fields
 
 
+def provider_host(api: str, domain: str) -> bool:
+    host = urlsplit(api).hostname or ""
+    return host == domain or host.endswith("." + domain)
+
+
+def https_origin(api: str) -> tuple[str, int]:
+    """校验发送认证头的目标，比较时必须同时匹配主机和端口。"""
+    try:
+        url = urlsplit(api)
+        if (url.scheme == "https" and url.hostname and url.username is None and not url.fragment
+                and url.port != 0 and "\\" not in api and all(ord(c) > 32 and ord(c) != 127 for c in api)):
+            return url.hostname, url.port or 443
+    except (ValueError, TypeError):
+        pass
+    raise ValueError("供应商地址须为有效 HTTPS，且不能含用户信息、空白或片段")
+
+
 def _credential_ref(api: str, default_api: str, value: str, default_key: str) -> str:
-    url = urlsplit(api)
-    default = urlsplit(default_api)
-    if not url.hostname or url.scheme != "https" or url.username is not None or url.fragment:
-        raise ValueError("供应商地址须为 HTTPS，且不能含用户信息或片段")
-    same_origin = (url.hostname, url.port or 443) == (default.hostname, default.port or 443)
+    same_origin = https_origin(api) == https_origin(default_api)
     if not same_origin and (not value or value == default_key):
         raise ValueError("替代服务地址须配置单独的 key_ref")
     return value or default_key
@@ -73,7 +85,16 @@ def model_route(options: dict) -> ModelRoute:
 def chat_routes(llm: dict, summary: dict) -> tuple[ModelRoute, ModelRoute | None]:
     # 旧配置里 summary 随 llm.api 走。选择新路由时，未另行配置的总结留在原服务。
     legacy = not (llm.get("protocol") or llm.get("key_ref"))
-    chat = ModelRoute(llm.get("api") or DEEPSEEK_CHAT) if legacy else model_route(llm)
+    if legacy:
+        # 保留旧配置的共享总结路由，但绝不把默认凭证静默交给其他主机。
+        api = str(llm.get("api") or DEEPSEEK_CHAT).strip()
+        try:
+            same_origin = https_origin(api) == https_origin(DEEPSEEK_CHAT)
+        except ValueError:
+            same_origin = False
+        chat = ModelRoute(api, key_ref="deepseek" if same_origin else "")
+    else:
+        chat = model_route(llm)
     if any(summary.get(key) for key in ("api", "protocol", "key_ref")):
         return chat, model_route(summary)
     return chat, None if legacy else ModelRoute(DEEPSEEK_CHAT)

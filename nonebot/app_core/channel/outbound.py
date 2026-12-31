@@ -12,12 +12,15 @@ _draw_later 33/30 行、_deliver_voice_reply 32/31 行、_read_aloud_requested �
 """
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 from typing import Awaitable, Callable
 
 from app_core.channel import pacing
-from app_core.channel.delivery import DELIVERY_UNKNOWN, Receipt, is_buffered, is_delivered
+from app_core.channel.delivery import DELIVERY_UNKNOWN, ConfirmedText, Receipt, is_delivered
+from app_core.channel.message import Part
+from app_core.storage import turn_journal
 
 log = logging.getLogger("qqbot.outbound")
 
@@ -62,16 +65,23 @@ async def speak_later(*, text: str, synth: Synth, send_voice: Sender,
     ok = False
     unknown = False
     for seg in segments:
-        audio = await synth(seg)
-        if not audio:
-            continue
         try:
-            res = await send_voice(str(audio))
+            audio = await synth(seg)
+        except Exception:
+            audio = None
+        if not audio:
+            break
+        try:
+            try:
+                res = await send_voice(str(audio))
+            except Exception:
+                res = DELIVERY_UNKNOWN
             if res is DELIVERY_UNKNOWN:
                 unknown = True
                 break
-            if is_delivered(res):
-                ok = True
+            if not is_delivered(res):
+                break
+            ok = True
         finally:
             try:
                 audio.unlink(missing_ok=True)  # type: ignore[attr-defined]
@@ -82,10 +92,10 @@ async def speak_later(*, text: str, synth: Synth, send_voice: Sender,
         return ok
     if not ok:
         try:
-            await send_text("（语音没发出去，文字顶上）")
-        except Exception:  # noqa: BLE001
+            if is_delivered(await send_text("（语音没发出去，文字顶上）")):
+                await _safe_record(record, "（语音没发出去，我补了一句文字）", "voice_fail")
+        except Exception:
             pass
-        await _safe_record(record, "（语音没发出去，我补了一句文字）", "voice_fail")
     else:
         await _safe_record(record, "（这句话我也用语音说了一遍）", "voice")
     return ok
@@ -132,101 +142,76 @@ async def deliver_voice_reply(*, buffered: list[str], synth: Synth, send_voice: 
     say = "".join(buffered).strip()
     if not say:
         return False
-    segments = list(pacing.split_for_voice(say))
     references: list[tuple[str, str]] = []
-    voiced: list[str] = []
-    failed: list[str] = []
-    # 分段有上限。超出的尾巴不能静默丢掉，也不能因为前面发成功就报整段成功。
     cursor = 0
-    for seg in segments:
-        i = say.find(seg, cursor)
-        if i < 0:
-            break
-        cursor = i + len(seg)
-    remainder = say[cursor:].strip()
     unknown = False
-    accepts_seg = False
     try:
         accepts_seg = len(inspect.signature(send_voice).parameters) >= 2
-    except Exception:  # noqa: BLE001
+    except (TypeError, ValueError):
         accepts_seg = False
-    try:
-        for seg in segments:
+
+    # 一旦某段合成或发送明确失败，余下各段依次改用文字，避免先收到第 3 段再补第 2 段。
+    for seg in pacing.split_for_voice(say):
+        pos = say.find(seg, cursor)
+        if pos < 0:
+            break
+        try:
             audio = await synth(seg)
-            sent = False
-            if audio:
-                try:
-                    result = await (send_voice(str(audio), seg) if accepts_seg else send_voice(str(audio)))
-                    if result is DELIVERY_UNKNOWN:
-                        unknown = True
-                        break
-                    sent = is_delivered(result)
-                    if isinstance(result, Receipt) and result.reference:
-                        references.append((result.reference, seg))
-                finally:
-                    try:
-                        audio.unlink(missing_ok=True)  # type: ignore[attr-defined]
-                    except Exception:  # noqa: BLE001
-                        pass
-            if sent:
-                voiced.append(seg)
-                if on_delivery:
-                    on_delivery()
-            else:
-                failed.append(seg)
-    except Exception as e:  # noqa: BLE001
-        log.warning("%s 语音发送失败，退回文字：%s", tag, e)
-        seen = len(voiced) + len(failed)
-        failed.extend(segments[seen:])
-    if remainder and not unknown:
-        failed.append(remainder)
-
-    text_ok: list[str] = []
-    text_bad: list[str] = []
-
-    async def _send_text_parts(parts: list[str]) -> None:
-        nonlocal unknown
-        for seg in parts:
+        except Exception as exc:
+            log.warning("%s 合成不可用：%s", tag, type(exc).__name__)
+            break
+        if not audio:
+            break
+        try:
+            result = await (send_voice(str(audio), seg) if accepts_seg else send_voice(str(audio)))
+        except Exception:
+            result = DELIVERY_UNKNOWN
+        finally:
             try:
-                result = await send_text(seg)
-                if result is DELIVERY_UNKNOWN:
-                    unknown = True
-                    break
-                if result and not is_buffered(result):
-                    delivered = result.text if isinstance(result, Receipt) and result.text is not None else seg
-                    text_ok.append(delivered)
-                    if on_delivery:
-                        on_delivery()
-                    if isinstance(result, Receipt) and result.reference:
-                        references.append((result.reference, delivered))
-                else:
-                    text_bad.append(seg)
-            except Exception:  # noqa: BLE001
-                text_bad.append(seg)
+                audio.unlink(missing_ok=True)
+            except (OSError, AttributeError):
+                pass
+        if not is_delivered(result):
+            unknown = result is not False
+            break
+        cursor = pos + len(seg)
+        if isinstance(result, Receipt) and result.reference:
+            references.append((result.reference, seg))
+        if on_delivery:
+            on_delivery()
 
-    # 未知送达停在断点：绝不把状态不明的语音段再用文字补发一遍。
-    if unknown:
-        spoken = "".join(voiced)
-        ok = False
-    elif mode == "voice_then_text":
-        await _send_text_parts(list(buffered))
-        if text_ok and not text_bad:
-            spoken = "".join(text_ok).strip()
-            ok = True
-        else:
-            spoken = "".join(text_ok).strip() or "".join(voiced)
-            ok = bool(spoken) and not text_bad and not failed
-    elif not voiced:
-        await _send_text_parts(list(buffered))
-        spoken = "".join(text_ok).strip()
-        ok = bool(spoken) and not text_bad
-    elif failed:
-        await _send_text_parts(list(failed))
-        spoken = "".join(voiced + text_ok)
-        ok = bool(spoken) and not text_bad
-    else:
-        spoken = "".join(voiced)
-        ok = bool(spoken)
+    spoken = say[:cursor]
+    ok = not unknown
+    if not unknown:
+        repeat = mode == "voice_then_text" or not cursor
+        fallback = list(buffered) if repeat else [say[cursor:].lstrip()]
+        text_ok = []
+        for part in fallback:
+            if not part:
+                continue
+            try:
+                receipt = await send_text(part)
+            except Exception:
+                receipt = DELIVERY_UNKNOWN
+            if not is_delivered(receipt):
+                ok = False
+                break
+            delivered = receipt.text if isinstance(receipt, Receipt) and receipt.text is not None else part
+            text_ok.append(delivered)
+            if isinstance(receipt, Receipt) and receipt.reference:
+                references.append((receipt.reference, delivered))
+            if on_delivery:
+                on_delivery()
+            if delivered != part:
+                ok = False
+                break
+        text = "".join(text_ok).strip()
+        if repeat:
+            # 文字补发中断时，保留语音里已确认送达的较长前缀。
+            spoken = max((spoken, text), key=len)
+        elif text:
+            spoken = say if ok else spoken + text
+    ok = ok and bool(spoken)
     if spoken and record_delivery is not None:
         try:
             await record_delivery(spoken, tuple(references))
@@ -236,6 +221,37 @@ async def deliver_voice_reply(*, buffered: list[str], synth: Synth, send_voice: 
         await _safe_record(record, spoken, "voice")
     else:
         log.warning("%s 语音与文字兜底都没发出去，不写历史", tag)
-    log.info("%s voice_reply mode=%s voice=%s text=%s ok=%s",
-             tag, mode, len(voiced), len(text_ok), ok)
+    log.info("%s voice_reply mode=%s delivered_chars=%d ok=%s", tag, mode, len(spoken), ok)
     return ok
+
+
+async def deliver_voice_turn(core, session: str, platform: str, channel,
+                              timing, *, buffered: list[str], mode: str,
+                              rewrite: bool, synthesize, speak, decision_voice: bool) -> None:
+    if buffered and synthesize is not None:
+        channel.defer_text = False
+        await deliver_voice_reply(
+            buffered=buffered,
+            synth=lambda seg: synthesize(seg, mood={}, rewrite=rewrite),
+            send_voice=lambda path, seg="": turn_journal.deliver(
+                timing.rid, "voice", lambda: channel.send_part(session, Part("voice", path)), text=seg),
+            send_text=lambda part: turn_journal.deliver(
+                timing.rid, "text", lambda: channel.send_text(session, part), text=part),
+            record_delivery=lambda part, refs: core.record_delivery(
+                session, part, references=refs, turn_id=timing.rid),
+            mode=mode, tag=f"[{platform}]",
+            on_delivery=lambda: timing.mark("first_sent"))
+    elif buffered:
+        channel.defer_text = False
+        for part in buffered:
+            res = await turn_journal.deliver(
+                timing.rid, "text", lambda p=part: channel.send_text(session, p), text=part)
+            confirmed = ConfirmedText()
+            if confirmed.add(part, res):
+                timing.mark("first_sent")
+                await core.record_delivery(
+                    session, confirmed.parts[0],
+                    references=tuple(confirmed.references), turn_id=timing.rid)
+    elif decision_voice and channel.sent_text:
+        spawn = getattr(core, "spawn_background", asyncio.create_task)
+        spawn(speak("".join(channel.sent_text), rewrite=rewrite))

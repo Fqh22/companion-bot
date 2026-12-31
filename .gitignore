@@ -17,6 +17,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 nonebot/data/
+qqbot-data/
+subject-20*/
+keys.json
+backup/
 config-backups/
 *.log
 *.sqlite

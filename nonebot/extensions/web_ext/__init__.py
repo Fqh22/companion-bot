@@ -19,6 +19,7 @@ def _wrap(text: str) -> str:
 
 
 def setup(ctx) -> None:
+    from app_core.host import audit
     from app_core.infra import web
 
     auto_open_url = bool(ctx.config.get("auto_open_url", False))
@@ -68,9 +69,11 @@ def setup(ctx) -> None:
         )
 
     async def _before_prompt_url(view: dict) -> str:
-        if not auto_open_url:
+        if not auto_open_url or not view.get("owner"):
             return ""
-        user_text = str(view.get("user_text") or "").strip()
+        if audit.write_needs_approval("web_open", {"tools": ctx.tool_config}):
+            return ""
+        user_text = str(view.get("direct_text", view.get("user_text")) or "").strip()
         m = _URL_RE.search(user_text)
         if not m:
             return ""

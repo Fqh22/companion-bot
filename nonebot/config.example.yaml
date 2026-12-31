@@ -1,9 +1,10 @@
 # Companion Bot 运行时配置示例
-# 复制为 nonebot/config.yaml 后按需修改；改完重启生效（/ping 会提醒配置未重启或解析错误）。
+# 先用 python nonebot/adapters/console.py --init 补齐缺失文件。配置改动需重启。
 
 admin:
-  # 管理员 QQ / 终端主人标识。留空或 "0" 时所有会话按访客处理（无私有记忆、无写工具、不发主动消息）。
+  # QQ 主人填号码字符串，本地终端可填 "local"。未配置任何可信身份则按访客处理。
   user_id: "0"
+  identities: []
 
 tts:
   # 语音合成 provider：dashscope | breeze | zhipu | deepseek；失败按顺序回退。
@@ -62,7 +63,7 @@ llm:
   reasoning_effort: ""
 
 summary:
-  # 记忆草稿（/digest）与主动心跳裁判等轻量后台任务使用，建议关闭思考以控稳控费。
+  # 草稿和主动提醒使用此路由。使用兼容聊天接口时，请单独配置总结服务和凭证。
   api: ""
   protocol: ""
   key_ref: ""
@@ -99,10 +100,10 @@ extensions:
   providers: {}
   timeout_seconds: 3.0
   # 留空即可体验极简纯底座（对话 + 历史落库 + 恢复）；按需填入扩展名启用。
-  # 推荐组合：["core_memory", "md_memory", "recall_ext", "media", "web_ext", "draw_ext", "heartbeat_ext", "inbox_ext", "ops_cmd"]
+  # 可从 ["core_memory", "md_memory", "recall_ext", "ops_cmd"] 开始。外部服务按需另开。
   enabled: []
   # 各扩展私有配置，键名为扩展名：
-  # - md_memory: auto_recall / auto_extract 默认 false；可配 weekly_digest 每周推待确认草稿（不自动落盘）
+  # - md_memory: auto_recall / auto_extract 默认 false；可配 weekly_digest 每周推待确认草稿（先暂存草稿，确认后写正式笔记）
   # - core_memory: 可设 tools_enabled: false / auto_correction: false
   # - web_ext: 可设 tools_enabled: false + auto_open_url: true
   # - media: 可设 voice_tool: false
@@ -139,13 +140,22 @@ image:
   max_side: 1600
   quality: 90
 
-# /usage 费用估算单价（元 / 百万 token）；未登记的模型会如实显示「未配单价」。
+# /usage 示例单价（元 / 百万 token），请按自己的计费方案调整。未登记模型显示「未配单价」。
 pricing:
   deepseek-flash:
     in: 2.0
     out: 8.0
-    cache_in: 0.5
+    cache_in: 0.04
   deepseek-chat:
     in: 2.0
     out: 8.0
-    cache_in: 0.5
+    cache_in: 0.04
+  cache_in: 0.04
+  deepseek-reasoner:
+    in: 2.0
+    out: 8.0
+    cache_in: 0.04
+  deepseek-v4-pro:
+    in: 9.0
+    out: 27.0
+    cache_in: 0.30

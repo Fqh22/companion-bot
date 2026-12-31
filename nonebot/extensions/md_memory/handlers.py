@@ -37,10 +37,11 @@ def _search_memories(store: Any, args: dict) -> str:
 
 
 def _save_memory(store: Any, args: dict) -> str:
+    from app_core.host.tool_policy import ToolResult
     title = str((args or {}).get("title") or "").strip()
     content = str((args or {}).get("content") or "").strip()
     if not title or not content:
-        return "title 和 content 不能为空。"
+        return ToolResult("title 和 content 不能为空。", status="failed")
     tags = (args or {}).get("tags") or []
     supersedes = str((args or {}).get("supersedes") or "").strip()
     related = (args or {}).get("related") or []
@@ -63,11 +64,11 @@ def _save_memory(store: Any, args: dict) -> str:
             source_msg_ids=src_ids,
         )
     except ValueError as e:
-        return str(e)
+        return ToolResult(str(e), status="failed")
     extra = f"（已取代旧记忆 {supersedes}）" if supersedes else ""
     if meta.get("related"):
         extra += f"（关联 {len(meta['related'])} 条）"
-    return f"已保存 Markdown 记忆 [{meta['id']}] {meta['title']}{extra}"
+    return ToolResult(f"已保存 Markdown 记忆 [{meta['id']}] {meta['title']}{extra}", target=meta["id"])
 
 
 async def _run_auto_recall(ctx: Any, store: Any, view: dict) -> str:
@@ -142,13 +143,16 @@ async def _extract_memories(ctx: Any, store: Any, session: str) -> None:
     rows = await ctx.core.history(session, max_items=12, max_chars=2400)
     if len(rows) < 2:
         return
+    from extensions.md_memory.drafts import sources
+    user_ids = {int(r["id"]) for r in rows if r.get("role") == "user" and r.get("id")}
     dialog = "\n".join(
-        f"{'他' if r.get('role') == 'user' else '我'}：{str(r.get('content') or '')[:300]}"
+        f"#{r.get('id', 0)} {'他' if r.get('role') == 'user' else '我'}：{str(r.get('content') or '')[:300]}"
         for r in rows
     )
     system = (
         "你负责从最近对话里提炼 0-2 条真正值得长期记住的新事实、重要决定、偏好或明确计划。"
         "跳过寒暄、一次性闲聊、模糊猜测以及无关第三方的事；不确定就不记。"
+        "每一项用 source_msg_ids 列出直接依据的用户消息编号（# 后整数）。"
         '只输出 JSON 数组：[{"title":"<=16字标题","content":"1-2句事实","tags":["标签"]}]，没有值得记的就输出 []。'
     )
     raw = await ctx.core.complete_summary(
@@ -169,12 +173,15 @@ async def _extract_memories(ctx: Any, store: Any, session: str) -> None:
         content = str(item.get("content") or "").strip()[:400]
         if not title or not content:
             continue
-        if forget_policy.is_suppressed(text=f"{title}\n{content}"):
+        mids = sources(item, user_ids)
+        if forget_policy.is_suppressed(text=f"{title}\n{content}", msg_ids=mids):
             continue
         if _is_dup(title, content, existing):
             continue
         tags = item.get("tags") if isinstance(item.get("tags"), list) else []
-        meta = await asyncio.to_thread(store.save, title, content, tags=tags)
+        meta = await asyncio.to_thread(store.save, title, content, tags=tags, source_msg_ids=mids)
+        from app_core.host import audit
+        audit.record("md_mem_save", target=meta["id"], actor="system", status="done", session=session)
         existing.append({"id": meta["id"], "title": title, "body": content})
 
 
@@ -228,8 +235,11 @@ def register_handlers(ctx: Any, store: Any) -> None:
                 return "Markdown 记忆库目前为空。"
             return "\n".join(f"[{it['id']}] {it['title']} ({it['valid_from']})" for it in items)
         if arg == "rebuild":
-            n = store.rebuild()
-            return f"FTS5 索引重建完成，共索引 {n} 份 Markdown 文件。"
+            n = await asyncio.to_thread(store.rebuild, repair=True)
+            issues = store.issues()
+            if store.index.issue:
+                return "\n".join(issues)
+            return "\n".join([f"FTS5 索引重建完成，共索引 {n} 份 Markdown 文件。", *issues])
         if arg.startswith("search "):
             return _search_memories(store, {"query": arg[7:].strip()})
         if arg.startswith("asof "):
@@ -252,7 +262,7 @@ def register_handlers(ctx: Any, store: Any) -> None:
         sub = parts[0].lower()
         rest = parts[1].strip() if len(parts) > 1 else ""
         if sub == "show":
-            return _digest.show(ctx.data_dir)
+            return _digest.show(ctx.data_dir, cctx.session)
         if sub == "drop":
             return _digest.drop(ctx.data_dir)
         if sub == "keep":
@@ -314,7 +324,12 @@ def register_handlers(ctx: Any, store: Any) -> None:
         if cnt % auto_extract_every != 0:
             return
         if hasattr(ctx.core, "spawn_background"):
+            from app_core.host import audit
+            if audit.write_needs_approval("md_mem_save", {"tools": ctx.tool_config}):
+                return
             ctx.core.spawn_background(_extract_memories(ctx, store, session))
 
+    from extensions.md_memory.drafts import redact
+    ctx.add_hook("forgotten", lambda _view: redact(ctx.data_dir))
     ctx.add_hook("before_prompt", _before_prompt)
     ctx.add_hook("after_turn", _after_turn)

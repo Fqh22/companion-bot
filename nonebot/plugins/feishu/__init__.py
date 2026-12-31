@@ -12,7 +12,6 @@ import time
 import json
 import tempfile
 import threading
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -29,7 +28,8 @@ from lark_oapi.api.im.v1 import (
 from nonebot import get_driver, logger
 
 from app_core import config, paths
-from app_core.infra.files import parse, remember_pending
+from app_core.infra.files import attachment_path, parse, remember_pending
+from app_core.channel import commands
 from app_core.channel.inbound_turns import InboundTurns
 from app_core.channel.turn import Turn
 from app_core.channel.delivery import BUFFERED, Capability, DeliveryResult, Receipt
@@ -64,7 +64,6 @@ _loop: asyncio.AbstractEventLoop | None = None
 # 有界去重：超过 500 条只淘汰最旧的，不再 clear() 连刚收到的 ID 一起清掉。
 _seen = BoundedSeen(500)
 _chat_of: dict[str, str] = {}
-_SAVE = paths.DATA / "files"
 # 主动消息要用 chat_id，但 `_chat_of` 以前只在内存里（重启就丢）。
 # 落一份 open_id → chat_id，主人先跟 bot 说过话才能主动发。
 _CHAT_MAP = paths.DATA / "feishu-chats.json"
@@ -134,9 +133,10 @@ def _send_message(chat_id: str, msg_type: str, content: dict) -> bool | str:
            .request_body(body)
            .build())
     resp = _client.im.v1.message.create(req)
-    if getattr(resp, "code", 0) != 0:
-        logger.warning(f"[feishu] 发送失败 type={msg_type} code={getattr(resp, 'code', '?')} "
-                       f"msg={getattr(resp, 'msg', '?')}")
+    if getattr(resp, "code", None) is None:
+        raise RuntimeError("飞书未返回可确认的发送结果")
+    if resp.code != 0:
+        logger.warning(f"[feishu] 发送失败 type={msg_type} code={getattr(resp, 'code', '?')}")
         return False
     return str(getattr(getattr(resp, "data", None), "message_id", "") or "") or True
 
@@ -150,8 +150,7 @@ def _upload_image(path: Path) -> str:
         req = CreateImageRequest.builder().request_body(body).build()
         resp = _client.im.v1.image.create(req)
     if getattr(resp, "code", 0) != 0 or not getattr(resp, "data", None):
-        logger.warning(f"[feishu] 图片上传失败 code={getattr(resp, 'code', '?')} "
-                       f"msg={getattr(resp, 'msg', '?')}")
+        logger.warning(f"[feishu] 图片上传失败 code={getattr(resp, 'code', '?')}")
         return ""
     return str(resp.data.image_key or "")
 
@@ -168,7 +167,7 @@ def _upload_file(path: Path, file_type: str, name: str, duration: int = 0) -> st
         resp = _client.im.v1.file.create(req)
     if getattr(resp, "code", 0) != 0 or not getattr(resp, "data", None):
         logger.warning(f"[feishu] 文件上传失败 type={file_type} "
-                       f"code={getattr(resp, 'code', '?')} msg={getattr(resp, 'msg', '?')}")
+                       f"code={getattr(resp, 'code', '?')}")
         return ""
     return str(resp.data.file_key or "")
 
@@ -180,10 +179,13 @@ def _download_resource(message_id: str, file_key: str, kind: str) -> bytes:
            .type(kind)
            .build())
     resp = _client.im.v1.message_resource.get(req)
+    if getattr(resp, "code", 0) != 0:
+        return b""
     data = getattr(resp, "file", None)
+    limit = 20 * 1024 * 1024
     if hasattr(data, "read"):
-        data = data.read()
-    return bytes(data or b"")
+        data = data.read(limit + 1)
+    return bytes(data) if data and len(data) <= limit else b""
 
 
 def _save_image(message_id: str, image_key: str) -> Path | None:
@@ -197,8 +199,7 @@ def _save_image(message_id: str, image_key: str) -> Path | None:
         ext = ".gif"
     elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         ext = ".webp"
-    _SAVE.mkdir(parents=True, exist_ok=True)
-    out = _SAVE / f"feishu-{message_id[-12:]}-{image_key[-8:]}{ext}"
+    out = attachment_path("image" + ext, "feishu")
     out.write_bytes(data)
     return out
 
@@ -221,9 +222,7 @@ def _save_file(message_id: str, file_key: str, file_name: str = "file") -> Path 
     data = _download_resource(message_id, file_key, "file")
     if not data or len(data) > 20 * 1024 * 1024:
         return None
-    safe_name = Path(str(file_name or "file")).name.replace("..", "_").strip() or "file"
-    _SAVE.mkdir(parents=True, exist_ok=True)
-    out = _SAVE / f"feishu-{message_id[-12:]}-{safe_name}"
+    out = attachment_path(file_name, "feishu")
     out.write_bytes(data)
     return out
 
@@ -282,21 +281,22 @@ class FeishuChannel:
         self.sent_text.append(sent)
         return Receipt("feishu", ok if isinstance(ok, str) else "", sent)
 
-    async def send_image(self, session: str, path: str) -> bool:
+    async def send_image(self, session: str, path: str) -> DeliveryResult:
         p = Path(path)
         if not p.exists():
-            logger.warning(f"[feishu] 图片不存在：{p}")
+            logger.warning("[feishu] 图片不存在")
             return False
         key = await asyncio.to_thread(_upload_image, p)
         if not key:
             return False
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             _send_message, self.chat_id, "image", {"image_key": key})
+        return Receipt("feishu", result if isinstance(result, str) else "") if result else False
 
     async def send_voice(self, session: str, path: str) -> bool | Receipt:
         p = Path(path)
         if not p.exists():
-            logger.warning(f"[feishu] 语音不存在：{p}")
+            logger.warning("[feishu] 语音不存在")
             return False
         own = False
         if p.suffix.lower() == ".opus":
@@ -365,58 +365,10 @@ async def _load_voice(message_id: str, file_key: str) -> str:
 
 
 async def _handle_owner_command(raw_cmd: str, session: str, chat_id: str, open_id: str) -> bool:
-    if raw_cmd == "/approve" or raw_cmd.startswith("/approve "):
-        rid = raw_cmd[len("/approve"):].strip().split()[0] if raw_cmd[len("/approve"):].strip() else ""
-        if not rid:
-            reply_txt = "用法：/approve <id>（/audit 看最近的记录）"
-        else:
-            item = core.audit.decide(rid, True, by="owner")
-            if not item:
-                reply_txt = "没有这个待授权请求（可能已过期或已处理）。"
-            else:
-                out_images: list[str] = []
-                out = await core.tools.execute(
-                    core, str(item["name"]), dict(item.get("args") or {}),
-                    images=out_images, approved=True,
-                    request_id=rid, session=str(item.get("session") or session),
-                )
-                ch = FeishuChannel(session=session, chat_id=chat_id)
-                for img in out_images:
-                    p = Path(img)
-                    if p.exists():
-                        await ch.send_image(session, str(p))
-                reply_txt = f"已批准并执行：{item['name']}\n{out[:200]}"
-        await asyncio.to_thread(_send_message, chat_id, "text", {"text": reply_txt})
-        return True
-    if raw_cmd == "/audit":
-        rows = core.audit.recent(8)
-        if not rows:
-            reply_txt = "还没有审计记录。写类工具执行后会记一条。"
-        else:
-            ok, errors = core.audit.verify_chain(rows)
-            lines = [f"最近 {len(rows)} 条副作用："]
-            for r in rows:
-                try:
-                    ts = datetime.fromtimestamp(float(r.get("ts") or 0)).strftime("%m-%d %H:%M")
-                except Exception:  # noqa: BLE001
-                    ts = "—"
-                flag = "可回滚" if r.get("revertible") else "不可回滚"
-                lines.append(
-                    f"{ts} {str(r.get('status')):8} {r.get('action', '')} "
-                    f"{str(r.get('target') or '')[:24]} [{flag}] {r.get('actor', '')}"
-                )
-            lines.append("哈希链：" + ("完整" if ok else "异常 " + "; ".join(errors)[:80]))
-            pend = core.audit.pending_ids()
-            if pend:
-                lines.append("待授权：" + ", ".join(pend[:5]) + "（/approve <id>）")
-            reply_txt = "\n".join(lines)
-        await asyncio.to_thread(_send_message, chat_id, "text", {"text": reply_txt})
-        return True
-    ext_reply = (
-        core.extensions.status_text() if raw_cmd == "/ext"
-        else await core.extensions.dispatch_text(
-            raw_cmd, session=session, user_id=str(open_id), is_owner=True)
-    )
+    ext_reply = await commands.dispatch(
+        core, raw_cmd, session=session, user_id=str(open_id),
+        channel=FeishuChannel(session=session, chat_id=chat_id),
+        speak=partial(_speak_later, session, chat_id))
     if ext_reply is not None:
         await asyncio.to_thread(_send_message, chat_id, "text", {"text": ext_reply})
         return True
@@ -439,15 +391,21 @@ async def _try_capture_inbox(msg, session: str, open_id: str, mid: str, text: st
     _chat_of[session] = str(msg.chat_id)
     _chat_of[f"feishu:{open_id}"] = str(msg.chat_id)
     _save_chat_map()
-    image_paths = [p for p in [await fn() for fn in loaders] if p]
-    voice_text = await voice_loader() if voice_loader else ""
-    _, summary = await inbox.capture(
-        text=text, image_paths=image_paths, voice_text=voice_text,
-        file_path=str(saved_file_path) if saved_file_path else "",
-        file_name=file_name if file_payload else "",
-        file_body=file_payload[1] if file_payload else "",
-        message_id=mid,
-    )
+    try:
+        image_paths = [p for p in [await fn() for fn in loaders] if p]
+        voice_text = await voice_loader() if voice_loader else ""
+        if len(image_paths) != len(loaders) or (voice_loader and not voice_text):
+            raise ValueError("missing attachment")
+        _, summary = await inbox.capture(
+            text=text, image_paths=image_paths, voice_text=voice_text,
+            file_path=str(saved_file_path) if saved_file_path else "",
+            file_name=file_name if file_payload else "",
+            file_body=file_payload[1] if file_payload else "",
+            message_id=mid,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[feishu] 收件箱保存失败：{type(exc).__name__}")
+        summary = "这条没能存入收件箱，可能是附件没拿到或语音没听清。可以重新发一次。"
     await asyncio.to_thread(_send_message, msg.chat_id, "text", {"text": summary})
     return True
 
@@ -457,7 +415,6 @@ async def _load_feishu_file(chat_id: str, mid: str, file_key: str, file_name: st
     if not fpath or not fpath.is_file():
         await asyncio.to_thread(_send_message, chat_id, "text", {"text": "文件没拿到，可能太大了（上限 20MB）或者格式不支持"})
         return None, None
-    remember_pending(fpath, file_name)
     try:
         body, note = await asyncio.wait_for(asyncio.to_thread(parse, fpath), timeout=60)
     except asyncio.TimeoutError:
@@ -466,7 +423,8 @@ async def _load_feishu_file(chat_id: str, mid: str, file_key: str, file_name: st
     if not body.strip():
         await asyncio.to_thread(_send_message, chat_id, "text", {"text": f"读不了这个文件：{note or '内容为空'}"})
         return None, None
-    logger.info(f"[feishu] file {file_name} -> {len(body)} chars ({note})")
+    remember_pending(fpath, file_name)
+    logger.info(f"[feishu] 文件解析完成，{len(body)} 字")
     return fpath, (file_name, body, note)
 
 
@@ -482,7 +440,7 @@ async def _handle(data) -> None:
             return
         open_id = str(getattr(sender.sender_id, "open_id", "") or "")
         if not OWNER or open_id != OWNER:
-            logger.info(f"[feishu] 非主人消息忽略 open_id={open_id[:10]}")
+            logger.info("[feishu] 忽略非主人消息")
             return
         mid = str(msg.message_id or "")
         if mid and not _seen.add(mid):
@@ -545,10 +503,11 @@ async def _handle(data) -> None:
             texts=[text] if text else [],
             file=file_payload,
             meta={"received_at": received, "event_id": mid, "user_id": open_id,
-                  "reply_to": getattr(msg, "parent_id", None)}), image_loaders=loaders,
+                  "reply_to": getattr(msg, "parent_id", None),
+                  "saved_file": str(saved_file_path or "")}), image_loaders=loaders,
                       voice_loader=voice_loader)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[feishu] 接收失败：{e!r}")
+        logger.warning(f"[feishu] 接收失败：{type(e).__name__}")
 
 
 async def _recover_feishu_media(spec: dict) -> dict | None:
@@ -601,9 +560,9 @@ async def _run_turn(key: tuple[str, str], turn: Turn) -> None:
             draw=partial(_draw_later, session, chat_id),
             notify=notify, on_timeout=on_timeout, store_composed=True)
     except Exception as exc:
-        logger.warning(f"[feishu] 处理失败：{exc!r}")
+        logger.warning(f"[feishu] 处理失败：{type(exc).__name__}")
         try:
-            await notify("刚才这边卡了一下，没发出来，再说一遍试试？")
+            await notify("这次没能完整回复。涉及写入的话，请先用 /audit 核实结果。")
         except Exception:
             logger.debug("[feishu] 兜底提示发送失败", exc_info=True)
 
@@ -651,7 +610,7 @@ async def _start() -> None:
     ws = lark.ws.Client(app_id, app_secret, event_handler=handler,
                         log_level=lark.LogLevel.INFO)
     threading.Thread(target=ws.start, name="feishu-ws", daemon=True).start()
-    logger.info(f"[feishu] 长连接启动（owner={OWNER[:8]}…）")
+    logger.info("[feishu] 长连接启动")
 
 
 @driver.on_shutdown

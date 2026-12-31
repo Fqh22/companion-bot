@@ -64,8 +64,9 @@ def data() -> dict:
 def get(name: str, default: str = "") -> str:
     if isinstance(name, str) and name.startswith("env:"):
         env_name = name[4:].strip()
-        return str(os.environ.get(env_name) or default) if env_name else default
-    return str(_load().get(name) or default)
+        return (os.environ.get(env_name, "").strip() or default) if env_name else default
+    value = _load().get(name)
+    return value.strip() if isinstance(value, str) and value.strip() else default
 
 
 def section(name: str) -> dict:

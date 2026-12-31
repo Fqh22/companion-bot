@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import re
+import ipaddress
+from pathlib import Path
 import subprocess
 import sys
 
@@ -30,55 +32,74 @@ RULES = [
 SKIP_SUFFIX = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".ico", ".woff", ".woff2")
 
 
-RESERVED = ("127.", "0.", "10.", "192.168.", "169.254.",
-            "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.30.", "172.31.")
-
-
 def is_reserved(ip: str) -> bool:
-    """内网/回环/链路本地地址不是泄露，测试用例里经常出现。"""
-    return ip.startswith(RESERVED)
-
-
-def mask(text: str) -> str:
-    if len(text) <= 10:
-        return text[:2] + "***"
-    return text[:6] + "***" + text[-2:]
+    try:
+        addr = ipaddress.ip_address(ip)
+        return addr.is_loopback or addr.is_link_local or addr.is_unspecified or any(
+            addr in ipaddress.ip_network(net) for net in ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12"))
+    except ValueError:
+        return False
 
 
 def files_from_git(staged: bool) -> list[str]:
-    cmd = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"] if staged \
-        else ["git", "ls-files"]
-    # Windows 上 git 输出是 UTF-8，不显式指定会按 GBK 解码而炸掉
-    out = subprocess.run(cmd, capture_output=True, text=True, check=False,
-                         encoding="utf-8", errors="replace").stdout or ""
-    return [x for x in out.splitlines() if x and not x.endswith(SKIP_SUFFIX)]
+    cmd = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"] if staged \
+        else ["git", "ls-files", "-z"]
+    raw = subprocess.check_output(cmd).decode("utf-8")
+    return [x for x in raw.split("\0") if x and not x.lower().endswith(SKIP_SUFFIX)]
 
 
-def check(paths: list[str]) -> int:
+def check_file(path, data):
     bad = 0
+    for no, line in enumerate(data.decode("utf-8", errors="ignore").splitlines(), 1):
+        for name, rx, why in RULES:
+            if any(name != "public-ip" or not is_reserved(m.group()) for m in rx.finditer(line)):
+                bad += 1
+                print(f"{path}:{no}  [{name}] {why}")
+    return bad
+
+
+def check(paths, ref=""):
+    if not ref:
+        return sum(check_file(p, Path(p).read_bytes()) for p in paths)
+    # 扫描暂存区或发布提交本身，不能用工作区里另一份内容代替。
+    cmd = ["git", "ls-files", "--stage", "-z"] if ref == ":" else ["git", "ls-tree", "-rz", ref]
+    records = subprocess.check_output(cmd).decode("utf-8").split("\0")
+    blobs = {}
+    for record in filter(None, records):
+        info, path = record.split("\t", 1)
+        mode, key, stage = info.split()
+        if ref != ":":
+            if key != "blob":
+                continue
+            key = stage
+        if not path.lower().endswith(SKIP_SUFFIX):
+            blobs[path] = key
+    if ref != ":":
+        paths.extend(blobs)
+    keys = [blobs[path] for path in paths]
+    data = subprocess.check_output(["git", "cat-file", "--batch"], input="".join(k + "\n" for k in keys).encode())
+    pos = bad = 0
     for path in paths:
-        try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                for no, line in enumerate(f, 1):
-                    for name, rx, why in RULES:
-                        m = rx.search(line)
-                        if m:
-                            # 占位符不算（文档里就是这么写的）
-                            if name == "public-ip" and (
-                                    "<SERVER_IP>" in line or is_reserved(m.group(0))):
-                                continue
-                            bad += 1
-                            print(f"{path}:{no}  [{name}] {why}：{mask(m.group(0))}")
-        except (OSError, UnicodeError):
-            continue
+        end = data.index(b"\n", pos)
+        size = int(data[pos:end].split()[2])
+        pos = end + 1
+        bad += check_file(path, data[pos:pos + size])
+        pos += size + 1
     return bad
 
 
 def main() -> int:
     args = sys.argv[1:]
     staged = "--staged" in args
-    paths = [a for a in args if not a.startswith("--")] or files_from_git(staged)
-    bad = check(paths)
+    ref = next((arg.partition("=")[2] for arg in args if arg.startswith("--ref=")), "")
+    if ref and not re.fullmatch(r"[0-9a-f]{7,40}", ref):
+        return 2
+    try:
+        paths = [] if ref else ([a for a in args if not a.startswith("--")] or files_from_git(staged))
+        bad = check(paths, ":" if staged else ref)
+    except (OSError, subprocess.CalledProcessError, KeyError, IndexError, ValueError):
+        print("无法完整读取扫描输入。")
+        return 2
     if bad:
         print(f"\n发现 {bad} 处可疑内容，先处理再提交。")
         return 1

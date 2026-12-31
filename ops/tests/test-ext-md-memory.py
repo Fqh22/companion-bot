@@ -101,14 +101,15 @@ async def run_checks() -> None:
             finally:
                 rt_mod.ACTIVE_SESSION.reset(s_tok)
             check("md_memory 在 approval_exempt 中时自动写入", "部署主机" in s1 and "/approve" not in s1, s1)
+            old_id = s1.split("[", 1)[1].split("]", 1)[0]
             rows_audit = audit.recent(10)
             ok_chain, errs = audit.verify_chain(rows_audit)
             md_rows = [r for r in rows_audit if r.get("action") == "md_mem_save"]
             check("md_memory 写入记入 audit 哈希链且含 session/target",
                   ok_chain and not errs
-                  and any(r.get("session") == "private:1" and r.get("target") == "部署主机" for r in md_rows),
+                  and any(r.get("session") == "private:1" and r.get("target") == old_id for r in md_rows)
+                  and "部署主机" not in str(md_rows) and "线上跑在" not in str(md_rows),
                   str(rows_audit))
-            old_id = s1.split("[", 1)[1].split("]", 1)[0]
             h1 = await ext_tools.execute(object(), "md_mem_search", {"query": "云服务器"})
             check("md_memory 中文 FTS5 检索命中", "2C4G" in h1, h1)
 
@@ -203,9 +204,14 @@ async def run_checks() -> None:
             # 3) 二次遗忘拦截：生成后执行 /forget mute 再 keep all
             digest_replies[:] = [json.dumps({"candidates": [
                 {"title": "待禁提测试", "content": "这条包含晚间禁提暗号内容。", "tags": [], "supersedes": ""},
+                {"title": "第二条", "content": "另一个独立话题。", "tags": [], "supersedes": ""},
             ]}, ensure_ascii=False)]
             await rt_d.extensions.dispatch_text("/digest 7", session=d_sess, is_owner=True)
             await forget_policy.suppress(rt_d, "晚间禁提暗号")
+            filtered = await rt_d.extensions.dispatch_text("/digest show", session=d_sess, is_owner=True)
+            check("草稿禁提后不泄露标题或正文，保留后续编号",
+                  "待禁提测试" not in filtered and "晚间禁提暗号" not in filtered
+                  and "1. 已按遗忘规则隐藏" in filtered and "2. [新增] 第二条" in filtered, filtered)
             blocked_keep = await rt_d.extensions.dispatch_text("/digest keep all", session=d_sess, is_owner=True)
             check("/digest keep 二次校验拦截遗忘候选",
                   "拦截" in (blocked_keep or "")
@@ -383,6 +389,18 @@ async def run_checks() -> None:
                   and len(list((wd_dir / "notes").glob("*.md"))) == 0
                   and cnt_before == cnt_after,
                   f"res={r_sent} sent={wd_sent} cnt={cnt_before}->{cnt_after}")
+            wd_replies[:] = [json.dumps({"candidates": [
+                {"kind": "add", "title": "暂时没回执", "content": "未知结果测试", "tags": []}
+            ]}, ensure_ascii=False)]
+            async def _unknown(text):
+                raise TimeoutError
+            _wd_pc.register("qq", _unknown)
+            unknown = await _wd_digest.run_weekly_draft(
+                rt_wd, md_mod2._Store(wd_dir), wd_dir, now=_dt2.datetime(2026, 12, 27, 21, 0),
+                weekday=6, channel="qq", fallback_channel="feishu",
+                core_port=rt_wd.extensions.resolve("core_memory"))
+            check("周报回执不明不向另一通道重复发送",
+                  unknown["status"] == "unknown" and len(wd_sent) == 1, unknown)
         finally:
             _wd_pc.unregister("feishu")
             _wd_pc.unregister("qq")

@@ -102,10 +102,20 @@ class LLM:
         # 可替换，测试里不必真读 /opt 下的 keys.json
         self.key_fn = lambda: keys.get(self.route.key_ref)
 
+    def credential_issue(self) -> str:
+        """仅检查本地主凭证是否可读，不调用模型、不打印凭证值。"""
+        if not self.route.key_ref:
+            return "自定义模型地址必须显式配置 llm.key_ref。"
+        if not self.key_fn().strip():
+            return "主模型凭证未配置，请检查 llm.key_ref 对应的环境变量或 keys.json。"
+        return ""
+
     def _key_for(self, route: ModelRoute) -> str:
+        if not route.key_ref:
+            raise RuntimeError("自定义模型地址必须显式配置 key_ref")
         key = self.key_fn() if route.key_ref == self.route.key_ref else keys.get(route.key_ref)
         if not key:
-            raise RuntimeError(f"模型凭证 {route.key_ref} 未配置")
+            raise RuntimeError("模型凭证未配置，请检查对应的 key_ref")
         return key
 
     # ---------- 非流式 ----------
@@ -158,13 +168,18 @@ class LLM:
                                             retry_429=n429)
                 except Exception:
                     pass
-                ch = (data.get("choices") or [{}])[0]
-                msg = ch.get("message") or {}
+                choices = data.get("choices")
+                if data.get("error") or not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                    return {"content": "", "stream_finished": False}
+                ch = choices[0]
+                msg = ch.get("message")
+                if not isinstance(msg, dict) or not isinstance(msg.get("content") or "", str):
+                    return {"content": "", "stream_finished": False}
                 content = (msg.get("content") or "").strip()
                 # finish_reason=length 就是被 max_tokens 截断。两种情形都要处理：
                 #   a) 思考吃光预算，content 为空（会变成兜底「在」）
                 #   b) 正文说到一半被切断（更隐蔽，用户看到半句话）
-                if ch.get("finish_reason") == "length" and attempt == 0 and int(payload["max_tokens"]) < 16384:
+                if ch.get("finish_reason") == "length" and attempt == 0 and attempt < retries and int(payload["max_tokens"]) < 16384:
                     log.warning("输出被 max_tokens=%s 截断，加倍重试（已有正文 %d 字，tools=%d）",
                                 payload["max_tokens"], len(content),
                                 len(msg.get("tool_calls") or []))
@@ -172,9 +187,12 @@ class LLM:
                     continue
                 fr = ch.get("finish_reason")
                 if fr == "length":
-                    log.warning("二次仍被截断，接受残缺输出（%d 字）", len(content))
+                    log.warning("输出截断，不执行未完成的工具调用（%d 字）", len(content))
+                    if msg.get("tool_calls"):
+                        return {"content": "", "stream_finished": False}
                 elif fr not in (None, "stop", "tool_calls"):
-                    log.warning("finish_reason=%s，输出可能被过滤（%d 字）", fr, len(content))
+                    log.warning("finish_reason=%s，忽略未确认的输出（%d 字）", fr, len(content))
+                    return {"content": "", "stream_finished": False}
                 return msg
             except Exception as e:  # noqa: BLE001
                 last_err = e
@@ -200,7 +218,7 @@ class LLM:
                      route: ModelRoute | None = None) -> dict:
         """流式调用。边收边把文本增量交给 on_text，结束时返回完整 message。
 
-        流式不重试：已经吐出去的文字收不回来。首字之前的失败由上层回退非流式处理。
+        只在首段内容和工具调用均未产生时重试可恢复的传输异常。
 
         thinking=None 用默认；False 给闲聊轮——思考模式先规划结构再写，
         天然产出「总—分—总」，还会让 temperature 失效。
@@ -232,6 +250,7 @@ class LLM:
         usage: dict | None = None
         t0 = time.perf_counter()
         n429 = 0
+        damaged = False
 
         key = self._key_for(active)
         client = _http()
@@ -252,32 +271,46 @@ class LLM:
                             continue
                         if raw == "[DONE]":
                             finished = True
-                            continue
+                            break
                         try:
                             chunk = json.loads(raw)
-                        except Exception:
+                        except ValueError:
+                            damaged = True
+                            continue
+                        if not isinstance(chunk, dict) or chunk.get("error"):
+                            damaged = True
                             continue
                         if chunk.get("usage"):
                             usage = chunk["usage"]
-                        choice = (chunk.get("choices") or [{}])[0]
+                        choices = chunk.get("choices") or [{}]
+                        if not isinstance(choices, list) or not isinstance(choices[0], dict):
+                            damaged = True
+                            continue
+                        choice = choices[0]
                         if choice.get("finish_reason"):
                             finish_reason = str(choice["finish_reason"])
                             finished = True
                         delta = choice.get("delta") or {}
+                        if (not isinstance(delta, dict) or not isinstance(delta.get("tool_calls") or [], list)
+                                or not all(isinstance(delta.get(k) or "", str) for k in ("reasoning_content", "content"))):
+                            damaged = True
+                            continue
                         if delta.get("reasoning_content"):
                             reasoning += delta["reasoning_content"]
                         for tc in (delta.get("tool_calls") or []):
                             emitted_any = True
-                            try:
-                                idx = int(tc.get("index", 0))
-                            except Exception:
-                                idx = 0
+                            fn = tc.get("function") if isinstance(tc, dict) else None
+                            if (not isinstance(fn, dict) or type(tc.get("index", 0)) is not int
+                                    or tc.get("index", 0) < 0 or not isinstance(tc.get("id") or "", str)
+                                    or not all(isinstance(fn.get(k) or "", str) for k in ("name", "arguments"))):
+                                damaged = True
+                                continue
+                            idx = tc.get("index", 0)
                             slot = calls.setdefault(idx, {
                                 "id": "", "type": "function",
                                 "function": {"name": "", "arguments": ""}})
                             if tc.get("id"):
                                 slot["id"] = tc["id"]
-                            fn = tc.get("function") or {}
                             if fn.get("name"):
                                 slot["function"]["name"] += fn["name"]
                             if fn.get("arguments"):
@@ -286,10 +319,7 @@ class LLM:
                             emitted_any = True
                             content += delta["content"]
                             if on_text and not calls:
-                                try:
-                                    await on_text(delta["content"])
-                                except Exception:
-                                    pass
+                                await on_text(delta["content"])
                 break
             except Exception as e:  # noqa: BLE001
                 if not emitted_any and not content and not calls and _retryable(e) and attempt < LLM_RETRIES:
@@ -303,8 +333,12 @@ class LLM:
                     finished = False
                     finish_reason = ""
                     usage = None
+                    damaged = False
                     await asyncio.sleep(delay)
                     continue
+                if (emitted_any or finished) and isinstance(e, httpx.TransportError):
+                    log.warning("流式传输中途断开：%s", type(e).__name__)
+                    break
                 raise
 
         if usage:
@@ -316,10 +350,12 @@ class LLM:
                 # 记账失败不该打断回复，但要留痕：否则 /usage 会悄悄少计，排障时找不到原因
                 log.warning("usage 记账失败：%s", e)
 
-        msg = {"content": content, "stream_finished": finished}
+        # [DONE] 只表示流关闭，长度截断、过滤和损坏的分片都不能授权工具执行。
+        complete = finished and not damaged and finish_reason in {"", "stop", "tool_calls"}
+        msg = {"content": content, "stream_finished": complete}
         if reasoning:
             msg["reasoning_content"] = reasoning
-        if calls:
+        if calls and complete:
             msg["tool_calls"] = [calls[i] for i in sorted(calls)]
         # 诊断：流没正常收尾时要能从日志看出来（用户在 QQ 里只会看到半句话）
         if not finished:

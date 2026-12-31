@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import shutil
@@ -80,6 +81,7 @@ class InboxHandler:
                  inbox_dir: str = "inbox", max_excerpt_chars: int = 2400) -> None:
         self.mode = str(mode or "auto").strip().lower()
         self.fetch_url = bool(fetch_url)
+        self._capture_lock = asyncio.Lock()
         self.dir_name = str(inbox_dir or "inbox")
         self.max_excerpt_chars = max(200, int(max_excerpt_chars or 2400))
 
@@ -110,7 +112,7 @@ class InboxHandler:
     def _copy_asset(self, src_path: str, stem: str, *, preferred_name: str = "") -> str:
         src = Path(src_path)
         if not src.is_file():
-            return ""
+            raise FileNotFoundError("收件箱附件未保存")
         assets_dir = self.inbox_dir / "assets"
         assets_dir.mkdir(parents=True, exist_ok=True)
         safe = _safe_filename(preferred_name or src.name, fallback=src.name or "asset")
@@ -134,7 +136,17 @@ class InboxHandler:
         except Exception:  # noqa: BLE001
             return "", ""
 
-    async def capture(
+    async def capture(self, *, message_id: str = "", **content) -> tuple[Path, str]:
+        mid = str(message_id or "").strip()
+        suffix = hashlib.sha256(mid.encode()).hexdigest()[:20] if mid else uuid.uuid4().hex[:12]
+        async with self._capture_lock:
+            if mid:
+                existing = next(self.inbox_dir.glob(f"*-{suffix}.md"), None)
+                if existing and existing.is_file():
+                    return existing, f"已在收件箱：{existing.name}"
+            return await self._capture(message_id=mid, suffix=suffix, **content)
+
+    async def _capture(
         self,
         *,
         text: str = "",
@@ -143,11 +155,14 @@ class InboxHandler:
         file_path: str = "",
         file_name: str = "",
         file_body: str = "",
-        message_id: str = "",
+        message_id: str,
+        suffix: str,
     ) -> tuple[Path, str]:
         raw_text = str(text or "").strip()
         imgs = [p for p in (image_paths or []) if p]
         vtxt = str(voice_text or "").strip()
+        if not (raw_text or imgs or vtxt or file_path or file_body):
+            raise ValueError("收件箱内容为空")
         url_match = _URL_RE.search(raw_text)
         url = url_match.group(0).rstrip(".,;。，；") if url_match else ""
 
@@ -163,17 +178,17 @@ class InboxHandler:
             kind = "note"
 
         now = datetime.now()
-        stem = f"{now.strftime('%Y%m%d-%H%M%S')}-{kind}-{uuid.uuid4().hex[:6]}"
+        stem = f"{now.strftime('%Y%m%d-%H%M%S')}-{kind}-{suffix}"
         self.inbox_dir.mkdir(parents=True, exist_ok=True)
         md_path = self.inbox_dir / f"{stem}.md"
 
         assets: list[str] = []
         if file_path:
-            rel = self._copy_asset(file_path, stem, preferred_name=file_name)
+            rel = await asyncio.to_thread(self._copy_asset, file_path, stem, preferred_name=file_name)
             if rel:
                 assets.append(rel)
         for img in imgs:
-            rel = self._copy_asset(img, stem)
+            rel = await asyncio.to_thread(self._copy_asset, img, stem)
             if rel:
                 assets.append(rel)
 
@@ -231,7 +246,12 @@ class InboxHandler:
             links = "\n".join(f"- [{Path(a).name}]({a})" for a in assets)
             sections.append("## 附件\n\n" + links)
 
-        md_path.write_text("\n\n".join(sections).strip() + "\n", encoding="utf-8")
+        tmp = md_path.with_suffix(".tmp-" + uuid.uuid4().hex)
+        try:
+            tmp.write_text("\n\n".join(sections).strip() + "\n", encoding="utf-8")
+            tmp.replace(md_path)
+        finally:
+            tmp.unlink(missing_ok=True)
         label = _KIND_LABELS.get(kind, kind)
         detail = f"{label} · {title[:40]}" if title else label
         return md_path, f"已收入箱：{md_path.name}（{detail}）"
@@ -246,9 +266,14 @@ class InboxHandler:
 
 
 def setup(ctx) -> None:
+    from app_core.host import audit
+    try:
+        auto_fetch = not audit.write_needs_approval("web_open", {"tools": ctx.tool_config})
+    except audit.ApprovalPolicyError:
+        auto_fetch = False
     handler = InboxHandler(
         mode=str(ctx.config.get("mode", "auto") or "auto"),
-        fetch_url=bool(ctx.config.get("fetch_url", True)),
+        fetch_url=auto_fetch and bool(ctx.config.get("fetch_url", True)),
         inbox_dir=str(ctx.config.get("dir", "inbox") or "inbox"),
         max_excerpt_chars=int(ctx.config.get("max_excerpt_chars", 2400) or 2400),
     )

@@ -235,6 +235,56 @@ async def run_checks() -> None:
                       and r_cap["decision"] == "SKIPPED" and r_cap["reason"] == "daily_cap",
                       f"live={r_live} cap={r_cap} sent={sent_hb}")
 
+                # 模型判断期间的暂停、聊天和遗忘优先于主动发送。
+                e = hb_engine_mod.HeartbeatEngine(fake_hb_core, eng.ext_cfg, hb_dir / "race", extensions.log)
+                now = _dt.datetime(2026, 12, 22, 17, 30)
+                async def pause_in_judge(*a, **kw):
+                    e.set_paused(True)
+                    return "提醒"
+                with _patch.object(fake_hb_core, "complete", pause_in_judge):
+                    r = await e.tick(now=now)
+                check("裁判期间暂停生效，旧轮次不覆盖暂停或吞掉信号",
+                      r["reason"] == "paused" and e.store.load()["paused"]
+                      and not e.store.load()["seen"] and len(sent_hb) == 1, r)
+                e.set_paused(False)
+                async def inbound_in_judge(*a, **kw):
+                    history_rows.append({"role": "user", "ts": now.timestamp()})
+                    return "提醒"
+                with _patch.object(fake_hb_core, "complete", inbound_in_judge):
+                    r = await e.tick(now=now)
+                history_rows.clear()
+                check("裁判期间开始聊天不插话", r["reason"] == "recent_chat" and len(sent_hb) == 1, r)
+                with _patch.object(hb_engine_mod.inflight, "busy", return_value=True):
+                    r = await e.tick(now=now)
+                check("长语音正在投递不插话", r["reason"] == "recent_chat", r)
+                with _patch.object(hb_engine_mod, "is_suppressed", side_effect=lambda text: "套餐" in text):
+                    before = len(judge_calls)
+                    r = await e.tick(now=now)
+                check("禁提信号不进入裁判上下文", r["decision"] == "NO_SIGNAL" and len(judge_calls) == before, r)
+                with _patch.object(hb_engine_mod, "is_suppressed", side_effect=lambda text: "喊你" in text):
+                    r = await e.tick(now=now)
+                check("生成的禁提内容不投递", r["reason"] == "suppressed" and len(sent_hb) == 1, r)
+                with _patch.object(_pc, "send", side_effect=TimeoutError):
+                    r = await e.tick(now=now)
+                    again = await e.tick(now=now)
+                check("投递结果不明保留配额、不写成功历史、不重发",
+                      r["decision"] == "UNKNOWN" and again["reason"] == "daily_cap"
+                      and len(recorded_hb) == 1, r)
+                e.store.state_path.write_text("{bad-json", encoding="utf-8")
+                r = await e.tick(now=now)
+                check("状态损坏暂停且保留原文件", r["reason"] == "invalid_state"
+                      and e.store.state_path.read_text(encoding="utf-8") == "{bad-json", r)
+                e.set_paused(False)
+                with _patch.object(fake_hb_core, "record_assistant", side_effect=OSError):
+                    r = await e.tick(now=now)
+                    again = await e.tick(now=now)
+                check("手动恢复时留存损坏原件，已投递但历史写失败也不重复推送",
+                      list(e.store.data_dir.glob("state.damaged-*.json")) and r["decision"] == "SENT"
+                      and r["errors"] and again["reason"] == "daily_cap" and len(sent_hb) == 2, r)
+                with _patch.object(fake_hb_core, "is_owner", return_value=False):
+                    r = await e.tick(now=now)
+                check("无可信身份时停用主动发送", r["reason"] == "no_owner", r)
+
                 # /heartbeat 命令链路（status / pause / resume / run）
                 c_status = await extensions.manager.dispatch_text(
                     "/heartbeat status", session="feishu:ou_test", user_id="ou_test", is_owner=True
@@ -288,7 +338,8 @@ async def run_checks() -> None:
         def _feed_handler(req):
             return _httpx.Response(200, text=sample_rss)
         orig_async_client = _httpx.AsyncClient
-        with _patch.object(_httpx, "AsyncClient", lambda **kw: orig_async_client(
+        with _patch("app_core.infra.public_http._resolve_global_ips", return_value=["fixture"]), \
+                _patch.object(_httpx, "AsyncClient", lambda **kw: orig_async_client(
             transport=_httpx.MockTransport(_feed_handler), **{k: v for k, v in kw.items() if k != "transport"}
         )):
             fw_src = FeedWatchSource({
@@ -314,7 +365,8 @@ async def run_checks() -> None:
             f"<item><title>Edge Fresh</title><link>https://blog.example.com/edge</link>"
             f"<pubDate>{edge_pub.strftime('%a, %d %b %Y %H:%M:%S GMT')}</pubDate></item></channel></rss>"
         )
-        with _patch.object(_httpx, "AsyncClient", lambda **kw: orig_async_client(
+        with _patch("app_core.infra.public_http._resolve_global_ips", return_value=["fixture"]), \
+                _patch.object(_httpx, "AsyncClient", lambda **kw: orig_async_client(
             transport=_httpx.MockTransport(lambda _req: _httpx.Response(200, text=edge_rss)),
             **{k: v for k, v in kw.items() if k != "transport"},
         )):

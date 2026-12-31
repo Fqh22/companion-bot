@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from app_core.infra import audio, http_client
+from app_core.infra.public_http import download_media
 from app_core import config
 from app_core import paths as _paths
 from app_core.infra.provider_routes import model_route, service_route
@@ -170,11 +171,7 @@ async def _pcm_dashscope(text: str, retries: int = 2,
         url = str(audio_info.get("url") or "").strip()
         raw = b""
         if url:
-            dl = await http_client.request(
-                "GET", url, timeout=40.0,
-                retries=max(0, retries - 1), backoff=1.5,
-            )
-            raw = dl.content
+            raw, _ = await download_media(url, limit=16 * 1024 * 1024, timeout=40.0)
         elif audio_info.get("data"):
             raw = base64.b64decode(audio_info["data"])
         pcm = _wav_to_pcm(raw)

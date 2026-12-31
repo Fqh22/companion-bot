@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from typing import Awaitable, Callable
 
-from app_core.channel.delivery import Receipt as Receipt
+from app_core.channel.delivery import DELIVERY_UNKNOWN, DeliveryResult, Receipt as Receipt
 
 
-Sender = Callable[[str], Awaitable[bool | Receipt]]
+Sender = Callable[[str], Awaitable[DeliveryResult]]
 _SENDERS: dict[str, Sender] = {}
 
 
@@ -31,12 +31,12 @@ def available() -> list[str]:
     return sorted(_SENDERS)
 
 
-async def send(text: str, channel: str) -> bool | Receipt:
-    """发到指定通道；没注册 / 抛异常都返回 False，由调用方决定回退。"""
+async def send(text: str, channel: str) -> DeliveryResult:
+    """未注册才明确拒收。发送时中断视为结果未知，不能再往另一通道补发。"""
     fn = _SENDERS.get(str(channel or "").strip().lower())
     if fn is None:
         return False
     try:
         return await fn(text)
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception:
+        return DELIVERY_UNKNOWN

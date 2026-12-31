@@ -51,9 +51,9 @@ def is_retryable(err: Exception) -> bool:
 
 def err_text(err: Exception) -> str:
     if isinstance(err, httpx.HTTPStatusError):
-        body = (err.response.text or "")[:200].replace("\n", " ")
-        return f"HTTP {err.response.status_code}: {body}"
-    return f"{type(err).__name__}: {err}"
+        # 流式错误响应可能尚未读取，服务商的错误正文也可能回显请求内容。
+        return f"HTTP {err.response.status_code}"
+    return type(err).__name__
 
 
 def client(*, timeout: float = 60.0) -> httpx.AsyncClient:

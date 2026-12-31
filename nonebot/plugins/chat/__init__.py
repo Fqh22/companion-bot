@@ -8,8 +8,6 @@ import time
 from functools import partial
 from pathlib import Path
 
-import httpx
-
 from nonebot import get_bots, get_driver, logger, on_message
 from nonebot.adapters.onebot.v11.exception import ActionFailed
 from nonebot.adapters.onebot.v11 import (
@@ -20,11 +18,11 @@ from nonebot.adapters.onebot.v11 import (
 )
 
 from app_core import config
-from app_core.channel import turn as turn_mod
-from app_core.channel.inbound_turns import ImageLoad, InboundTurns, VoiceLoad
+from app_core.channel import commands, turn as turn_mod
+from app_core.channel.inbound_turns import ImageLoad, InboundTurns, VoiceLoad, reject_file
 from app_core.channel.delivery import BUFFERED, DELIVERY_UNKNOWN, Capability, DeliveryResult, Receipt
 from app_core.channel.runner import request_supersede, run_private_turn, send_delivery, voice_reply_mode
-from app_core.infra.files import MAX_IMAGES, parse, remember_pending, save_from_segment, save_image
+from app_core.infra.files import MAX_IMAGES, download_media, parse, remember_pending, save_from_segment, save_image
 from adapters.qq import to_inbound
 from companion_core import shared_application
 
@@ -137,28 +135,31 @@ class QQChannel:
         ok = await _send_text(text, tries=1, reply_id=reply_id)
         if ok:
             self.sent_text.append(text)
+        elif reply_id:
+            self.reply_to = None
         return ok
 
-    async def send_image(self, session: str, path: str) -> bool:
+    async def send_image(self, session: str, path: str) -> DeliveryResult:
         try:
             p = Path(path)
             if not p.exists():
-                logger.warning(f"[chat] 表情包文件不存在：{p}")
+                logger.warning("[chat] 图片文件不存在")
                 return False
             # 传 bytes → 适配器编码成 base64；传 Path 会变成 file:// 宿主机路径，
             # 而 OneBot 跑在容器里看不到宿主机目录（实测 ENOENT，表情包一张都发不出去）。
             data = await asyncio.to_thread(_image_payload, p)
             await chat.send(MessageSegment.image(data))
             return True
-        except Exception as e:  # noqa: BLE001
-            logger.warning(f"[chat] 表情包发送失败：{type(e).__name__}: {e}")
+        except (ActionFailed, OSError):
             return False
+        except Exception:
+            return DELIVERY_UNKNOWN
 
-    async def send_voice(self, session: str, path: str) -> bool | Receipt:
+    async def send_voice(self, session: str, path: str) -> DeliveryResult:
         try:
             p = Path(path)
             if not p.exists():
-                logger.warning(f"[chat] 语音文件不存在：{p}")
+                logger.warning("[chat] 语音文件不存在")
                 return False
             # image(bytes) 会自动转 base64，但 record 不一定——实测直接把
             # bytes 传进去 QQ 播不了。这里显式编成 base64:// 前缀。
@@ -167,9 +168,10 @@ class QQChannel:
             response = await chat.send(MessageSegment.record(f"base64://{b64}"))
             mid = response.get("message_id") if isinstance(response, dict) else None
             return Receipt("qq", str(mid or ""))
-        except Exception as e:  # noqa: BLE001
-            logger.warning(f"[chat] 语音发送失败：{type(e).__name__}: {e}")
+        except ActionFailed:
             return False
+        except Exception:
+            return DELIVERY_UNKNOWN
 
     async def send_progress(self, session: str, text: str) -> bool:
         return bool(await _send_text(text))
@@ -203,8 +205,8 @@ async def _run_turn(sid: str, turn: turn_mod.Turn) -> None:
             speak=partial(_speak_later, sid), draw=partial(_draw_later, sid),
             notify=partial(ch.send_text, sid), on_timeout=on_timeout)
     except Exception as exc:
-        logger.warning(f"[chat] reply failed: {exc}")
-        await _send_text("刚才这边卡了一下，没发出来，再说一遍试试？", tries=1)
+        logger.warning(f"[chat] reply failed: {type(exc).__name__}")
+        await _send_text("这次没能完整回复。涉及写入的话，请先用 /audit 核实结果。", tries=1)
 
 
 _turns = InboundTurns(_run_turn,
@@ -267,45 +269,41 @@ async def _send_text(part: str, tries: int = 2, reply_id: str | None = None) -> 
             response = await chat.send(msg)
             mid = response.get("message_id") if isinstance(response, dict) else None
             return Receipt("qq", str(mid or ""), part)
-        except ActionFailed as e:
-            logger.warning(f"[chat] 平台拒绝发送（{attempt}/{tries}）：{e}")
+        except ActionFailed:
+            msg = part
+            logger.warning(f"[chat] 平台拒绝发送（{attempt}/{tries}）")
             if attempt < tries:
                 await asyncio.sleep(0.5 * attempt)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[chat] 发送结果未知：{type(e).__name__}: {e}")
+            logger.warning(f"[chat] 发送结果未知：{type(e).__name__}")
             return DELIVERY_UNKNOWN
     return False
 
 
 async def _collect_file(sid: str, seg: MessageSegment, caption: str = "",
                         owner: bool = False, meta: dict | None = None) -> None:
-    """下载并解析文件，塞进这一轮的队列（不直接回话）。
+    """下载并解析文件；拒收也要结束暂存，不能在重启时作为新来信恢复。"""
+    meta = dict(meta or {})
 
-    caption 是同一条消息里他自己打的字（「帮我看看这份简历」），
-    和文件正文一起进这一轮——少了它，模型的提问上下文就断了。
-    """
-    name = str((getattr(seg, "data", None) or {}).get("file") or "文件")
+    async def reject(reason, path=None):
+        await reject_file(core, sid, f"qq:{meta.get('user_id')}", meta.get("event_id"), caption, path)
+        await chat.finish(reason)
+
     bot = _bot()
     if bot is None:
-        await chat.finish("机器人没连上，稍后再试")
-        return
+        return await reject("机器人没连上，稍后再试")
     path, name = await save_from_segment(bot, seg)
     if path is None:
-        await chat.finish("文件没拿到，可能太大了或者格式不支持")
-        return
-    # 只有主人发的文件才登记成「下一条指令可以带上」。
-    if owner:
-        remember_pending(path, name)
-    # 解析放到线程里并限时：pdf/xlsx 遇到畸形文件能把进程卡死
+        return await reject("文件没拿到，可能太大了或者格式不支持")
     try:
         body, note = await asyncio.wait_for(asyncio.to_thread(parse, path), timeout=60)
     except asyncio.TimeoutError:
-        await chat.finish("文件解析超时了，换个小点的或者直接发文本吧")
-        return
+        return await reject("文件解析超时了，换个小点的或者直接发文本吧", path)
     if not body.strip():
-        await chat.finish(f"读不了这个文件：{note or '内容为空'}")
-        return
-    logger.info(f"[chat] file {name} -> {len(body)} chars ({note})")
+        return await reject(f"读不了这个文件：{note or '内容为空'}", path)
+    if owner:
+        remember_pending(path, name)
+    meta["saved_file"] = str(path)
     _add(sid, text=caption.strip() or None, file=(name, body, note), meta=meta)
 
 
@@ -316,14 +314,10 @@ async def _load_voice(segment) -> str:
         return ""
     tmp = wav = None
     try:
-        async with httpx.AsyncClient(
-                timeout=10, follow_redirects=True,
-                headers={"User-Agent": "Mozilla/5.0 (Linux; Android 13) QQ/9.0"}) as client:
-            response = await client.get(url)
-        response.raise_for_status()
+        data, _ = await download_media(url, limit=16 * 1024 * 1024, timeout=10)
         with tempfile.NamedTemporaryFile(prefix="voice-", delete=False) as stream:
             tmp = Path(stream.name)
-            stream.write(response.content)
+            stream.write(data)
         wav = await asyncio.to_thread(asr.to_wav, tmp)
         if not wav:
             return ""
@@ -371,14 +365,12 @@ core.register_media_fetcher("qq", _recover_qq_media)
 @chat.handle()
 async def _handle(event: MessageEvent):
     received = time.monotonic()
-    # 群消息交给 plugins/group（另一条链路：无记忆、无情绪、限流、静默失败）。
-    # 两条链路共用一个 handler 迟早出事——私聊那套会往私有记忆里写群友的话。
+    # 群消息不进入私聊记忆。
     if not isinstance(event, PrivateMessageEvent):
         return
 
     sid = _session_key(event)
     text = event.get_plaintext().strip()
-    _is_group = isinstance(event, GroupMessageEvent)
     _reply = getattr(event, "reply", None)
     _quoted = ""
     if _reply is not None:
@@ -390,8 +382,7 @@ async def _handle(event: MessageEvent):
     meta = {
         "received_at": received,
         "user_id": str(event.user_id),
-        "chat_id": str(event.group_id) if _is_group else None,
-        "is_group": _is_group,
+        "is_group": False,
         "event_id": str(getattr(event, "message_id", "") or ""),
         "reply_to": str(getattr(_reply, "message_id", "") or "") or None,
         "quote_text": (_quoted or "").strip()[:200] or None,
@@ -411,7 +402,8 @@ async def _handle(event: MessageEvent):
         await chat.send("当前未启用语音媒体扩展，请发送文字或图片。")
         return
     if not media and text.startswith("/") and getattr(core, "minimal", False):
-        result = await core.extensions.dispatch_text(text, session=sid, is_owner=_owner)
+        result = await commands.dispatch(core, text, session=sid, channel=QQChannel(),
+                                         speak=partial(_speak_later, sid))
         if result:
             await chat.send(result)
         elif _owner and text[1:2].isascii() and text[1:2].isalpha() and len(text.split()[0]) <= 24:

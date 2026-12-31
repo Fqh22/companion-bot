@@ -38,31 +38,17 @@ def split_for_voice(text: str, limit: int = VOICE_CHARS,
         return []
     if len(t) <= limit:
         return [t]
-    parts: list[str] = []
-    buf = ""
-    for sentence in _SENT_END.split(t):
-        s = sentence.strip()
-        if not s:
-            continue
-        # 超长单句：只能硬切，但切完仍按段发，不丢内容
-        while len(s) > limit and len(parts) < max_parts:
-            if buf:
-                parts.append(buf)
-                buf = ""
-            parts.append(s[:limit])
-            s = s[limit:]
-        if len(parts) >= max_parts:
-            break
-        if not s:
-            continue
-        if buf and len(buf) + len(s) > limit:
-            parts.append(buf)
-            buf = s
-        else:
-            buf += s
-    if buf and len(parts) < max_parts:
-        parts.append(buf)
-    return [p for p in parts[:max_parts] if p.strip()]
+    if limit < 1 or max_parts < 1:
+        return []
+    # 每段都是原文中的连续子串，保留句间空白，便于可靠定位未发送的尾段。
+    parts = []
+    while t and len(parts) < max_parts:
+        end = min(limit, len(t))
+        if end < len(t):
+            end = max((m.start() for m in _SENT_END.finditer(t, 0, end)), default=end)
+        parts.append(t[:end].strip())
+        t = t[end:].lstrip()
+    return parts
 
 
 def gap_seconds(sent: int, total: int | None = None) -> float:

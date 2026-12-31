@@ -36,7 +36,10 @@ def flatten(d: dict, prefix: str = "") -> set[str]:
 def main() -> int:
     defaults = flatten(config.DEFAULTS)
     yaml_path = CODE / "config.example.yaml"
-    yaml_keys = flatten(yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {})
+    text = yaml_path.read_text(encoding="utf-8")
+    sample = yaml.safe_load(text)
+    config.parse_config(text)
+    yaml_keys = flatten(sample)
     missing_default = sorted(yaml_keys - defaults)
     missing_yaml = sorted(defaults - yaml_keys)
 
@@ -45,6 +48,13 @@ def main() -> int:
         fails.append(f"config.example.yaml 有 {k}，DEFAULTS 里没有——默认值未声明该键")
     for k in missing_yaml:
         warns.append(f"DEFAULTS 有 {k}，example.yaml 没写")
+
+    for path in sorted(defaults & yaml_keys):
+        want, got = config.DEFAULTS, sample
+        for part in path.split("."):
+            want, got = want[part], got[part]
+        if got != want:
+            fails.append(f"config.example.yaml 的 {path} 与 DEFAULTS 值不一致")
 
     for w in warns:
         print("WARN", w)

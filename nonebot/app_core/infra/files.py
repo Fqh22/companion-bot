@@ -1,14 +1,19 @@
 """[infra] 文件解析：把常见格式读成文本。"""
 from __future__ import annotations
 
+import asyncio
 import base64
+import codecs
 import json
 import re
 import time
 import uuid
+import zipfile
+from itertools import islice
 from pathlib import Path
 
 from app_core import paths as _paths
+from app_core.infra.public_http import download_media
 
 SAVE_DIR = _paths.DATA / "files"
 # 「刚收到的文件」登记处：给未来的任务/外部入口预留。
@@ -58,56 +63,56 @@ def _safe_name(name: str) -> str:
     cleaned = re.sub(r"[^\w\u4e00-\u9fa5.\-]+", "_", raw).strip("._")
     if not cleaned or cleaned in (".", ".."):
         return "file"
-    return cleaned[-80:]
+    return cleaned[-54:]
+
+
+def attachment_path(name: str, prefix: str = "file") -> Path:
+    """不同人发来的同名附件不共享路径。保留后缀用于识别文件类型。"""
+    SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    return SAVE_DIR / f"{prefix}-{uuid.uuid4().hex[:16]}-{_safe_name(name)}"
+
+
+def _local_file(raw: str) -> bytes:
+    if raw.startswith("base64://"):
+        encoded = raw[len("base64://"):]
+        if len(encoded) > ((MAX_BYTES + 2) // 3) * 4:
+            return b""
+        data = base64.b64decode(encoded, validate=True)
+        return data if len(data) <= MAX_BYTES else b""
+    src = Path(raw)
+    if not src.is_file() or src.stat().st_size > MAX_BYTES:
+        return b""
+    with src.open("rb") as fp:
+        data = fp.read(MAX_BYTES + 1)
+    return data if len(data) <= MAX_BYTES else b""
 
 
 async def save_from_segment(bot, seg) -> tuple[Path | None, str]:
-    """把 OneBot 的 file 段落到本地，返回 (路径, 文件名)。"""
+    """OneBot 文件优先使用网关返回的本地副本，也支持公开下载地址。"""
     data = getattr(seg, "data", None) or {}
-    name = str(data.get("file") or data.get("name") or "file")
+    name = _safe_name(data.get("name") or data.get("file") or "file")
     file_id = str(data.get("file_id") or data.get("file") or name)
-    SAVE_DIR.mkdir(parents=True, exist_ok=True)
-    target = SAVE_DIR / _safe_name(name)
-
-    raw = ""
-    url = ""
     try:
-        info = await bot.call_api("get_file", file_id=file_id)
-        if isinstance(info, dict):
-            raw = str(info.get("file") or "")
-            url = str(info.get("url") or "")
+        result = await bot.call_api("get_file", file_id=file_id)
+        info = result if isinstance(result, dict) else {}
+    except Exception:
+        info = {}
+    content = b""
+    if raw := info.get("file"):
+        try:
+            content = await asyncio.to_thread(_local_file, str(raw))
+        except (OSError, ValueError):
+            pass
+    url = str(info.get("url") or data.get("url") or "")
+    try:
+        if not content and url:
+            content, _ = await download_media(url, limit=MAX_BYTES, timeout=60)
+        if content:
+            target = attachment_path(name)
+            await asyncio.to_thread(target.write_bytes, content)
+            return target, name
     except Exception:
         pass
-
-    if raw.startswith("base64://"):
-        try:
-            target.write_bytes(base64.b64decode(raw[len("base64://"):]))
-            return target, name
-        except Exception:
-            pass
-    if raw and Path(raw).exists():
-        try:
-            target.write_bytes(Path(raw).read_bytes())
-            return target, name
-        except Exception:
-            pass
-
-    url = url or str(data.get("url") or "")
-    if url:
-        try:
-            import httpx
-            async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
-                async with c.stream("GET", url) as r:
-                    if r.status_code == 200:
-                        buf = bytearray()
-                        async for chunk in r.aiter_bytes():
-                            buf.extend(chunk)
-                            if len(buf) > MAX_BYTES:
-                                return None, name
-                        target.write_bytes(bytes(buf))
-                        return target, name
-        except Exception:
-            pass
     return None, name
 
 
@@ -142,6 +147,8 @@ def _shrink(raw: bytes) -> bytes | None:
         return None
     try:
         img = Image.open(BytesIO(raw))
+        if img.width * img.height > 32_000_000:
+            return None
         img.load()
         img = ImageOps.exif_transpose(img)      # 手机照片常带旋转信息，不纠正会歪着看
     except Exception:
@@ -170,46 +177,24 @@ def _shrink(raw: bytes) -> bytes | None:
 
 async def save_image(bot, seg) -> Path | None:
     """把 OneBot 的 image 段下载并压缩，返回本地路径。"""
-    import httpx
-
     data = getattr(seg, "data", None) or {}
     raw = b""
     url = str(data.get("url") or "")
     if url:
         try:
-            async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
-                async with c.stream("GET", url) as r:
-                    if r.status_code == 200:
-                        buf = bytearray()
-                        async for chunk in r.aiter_bytes():
-                            buf.extend(chunk)
-                            if len(buf) > MAX_BYTES:
-                                return None
-                        raw = bytes(buf)
+            raw, _ = await download_media(url, limit=MAX_BYTES, timeout=30)
         except Exception:
-            raw = b""
-    if not raw:
-        file_id = str(data.get("file") or "")
-        if file_id:
-            try:
-                info = await bot.call_api("get_image", file=file_id)
-                if isinstance(info, dict):
-                    u = str(info.get("url") or "")
-                    if u:
-                        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
-                            async with c.stream("GET", u) as r:
-                                if r.status_code == 200:
-                                    buf = bytearray()
-                                    async for chunk in r.aiter_bytes():
-                                        buf.extend(chunk)
-                                        if len(buf) > MAX_BYTES:
-                                            return None
-                                    raw = bytes(buf)
-            except Exception:
-                pass
+            pass
+    if not raw and bot and data.get("file"):
+        try:
+            info = await bot.call_api("get_image", file=str(data["file"]))
+            if isinstance(info, dict) and info.get("url"):
+                raw, _ = await download_media(str(info["url"]), limit=MAX_BYTES, timeout=30)
+        except Exception:
+            pass
     if not raw:
         return None
-    small = _shrink(raw)
+    small = await asyncio.to_thread(_shrink, raw)
     if not small:
         return None
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -240,11 +225,19 @@ def _parse_raw(path: Path) -> tuple[str, str]:
     """按扩展名解析。返回值未经消毒，调用方走 parse() 就行。"""
     ext = path.suffix.lower()
     try:
+        if ext in (".docx", ".pptx", ".xlsx"):
+            with zipfile.ZipFile(path) as archive:
+                if sum(item.file_size for item in archive.infolist()) > 150 * 1024 * 1024:
+                    return "", "解压后过大，请拆分后再发"
         if ext in TEXT_EXT:
-            raw = path.read_bytes()[:300_000]
-            for enc in ("utf-8", "gb18030"):
+            with path.open("rb") as fp:
+                raw = fp.read(300_000)
+            if b"\x00" in raw:
+                return "", "检测到二进制内容，请另存为 UTF-8 文本"
+            for enc in ("utf-8-sig", "gb18030"):
                 try:
-                    return raw.decode(enc)[:MAX_TEXT], ""
+                    decoded = codecs.getincrementaldecoder(enc)().decode(raw, final=len(raw) < 300_000)
+                    return decoded[:MAX_TEXT], ""
                 except Exception:
                     continue
             # latin-1 永远能解码成功，所以必须校验可读性：
@@ -263,8 +256,10 @@ def _parse_raw(path: Path) -> tuple[str, str]:
             from pypdf import PdfReader
             reader = PdfReader(str(path))
             parts = []
-            for page in reader.pages[:30]:
+            for page in islice(reader.pages, 30):
                 parts.append(page.extract_text() or "")
+                if sum(map(len, parts)) >= MAX_TEXT:
+                    break
             return "\n".join(parts)[:MAX_TEXT], f"{len(reader.pages)} 页"
 
         if ext in (".docx", ".doc"):
@@ -299,7 +294,7 @@ def _parse_raw(path: Path) -> tuple[str, str]:
             from pptx import Presentation
             prs = Presentation(str(path))
             parts = []
-            for i, slide in enumerate(prs.slides[:30]):
+            for i, slide in enumerate(islice(prs.slides, 30)):
                 texts = [sh.text.strip() for sh in slide.shapes
                          if hasattr(sh, "text") and sh.text and sh.text.strip()]
                 if texts:
@@ -331,7 +326,9 @@ def pending(ttl: float = PENDING_TTL) -> dict | None:
         info = json.loads(PENDING_JSON.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return None
-    if not info.get("path") or time.time() - float(info.get("ts") or 0) > ttl:
+    if not isinstance(info, dict) or not isinstance(info.get("ts"), (int, float)):
+        return None
+    if not isinstance(info.get("path"), str) or not info["path"] or time.time() - info["ts"] > ttl:
         return None
     return info
 

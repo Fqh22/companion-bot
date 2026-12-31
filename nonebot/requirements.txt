@@ -27,6 +27,8 @@ nonebot-adapter-onebot==2.4.6
 nonebot2==2.5.0
 openpyxl==3.1.5
 packaging==26.3
+# 云端 QQ 语音编解码。Windows 可另装 pilk，缺少时回退文字。
+pilk==0.2.4; sys_platform == "linux"
 pillow==13.0.0
 propcache==0.5.4
 protobuf==7.36.2

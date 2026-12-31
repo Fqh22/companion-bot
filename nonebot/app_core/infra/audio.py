@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import array
+from contextlib import suppress
 import os
 import subprocess
 import tempfile
@@ -29,15 +30,14 @@ def duration_ms(path: Path) -> int:
 
 def silk_to_wav(src: Path, dst: Path) -> bool:
     """QQ silk 转 16k 单声道 wav。"""
+    pcm = dst.with_suffix(".pcm")
     try:
         import wave
 
         import pilk
 
-        pcm = dst.with_suffix(".pcm")
         pilk.decode(str(src), str(pcm), pcm_rate=16000)
         data = pcm.read_bytes()
-        pcm.unlink(missing_ok=True)
         if len(data) < 1600:
             return False
         with wave.open(str(dst), "wb") as w:
@@ -46,8 +46,11 @@ def silk_to_wav(src: Path, dst: Path) -> bool:
             w.setframerate(16000)
             w.writeframes(data)
         return dst.exists() and dst.stat().st_size > 1024
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
+    finally:
+        with suppress(OSError):
+            pcm.unlink(missing_ok=True)
 
 
 def to_wav(src: Path) -> Path | None:
@@ -62,10 +65,10 @@ def to_wav(src: Path) -> Path | None:
             capture_output=True, timeout=120)
         if r.returncode == 0 and dst.exists() and dst.stat().st_size > 1024:
             return dst
-        if silk_to_wav(src, dst):
-            return dst
-    except Exception:  # noqa: BLE001
+    except (OSError, subprocess.SubprocessError):
         pass
+    if silk_to_wav(src, dst):
+        return dst
     try:
         dst.unlink(missing_ok=True)
     except Exception:  # noqa: BLE001
@@ -92,65 +95,78 @@ def pad_pcm(pcm: bytes, ms: int = 300, fade_ms: int = 30,
         return pcm + b"\x00\x00" * int(rate * ms / 1000)
 
 
+def _temporary(suffix: str) -> Path:
+    fd, name = tempfile.mkstemp(prefix="tts-", suffix=suffix)
+    os.close(fd)
+    return Path(name)
+
+
+def _discard(*paths: Path | None) -> None:
+    for path in paths:
+        if path:
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
+
+
 def pcm_to_silk(pcm: bytes, *, rate: int = PCM_RATE,
                 silence_ms: int = 300, fade_ms: int = 30) -> Path | None:
+    raw = out = None
     try:
         import pilk
 
-        out_fd, out_name = tempfile.mkstemp(prefix="tts-", suffix=".silk")
-        raw_fd, raw_name = tempfile.mkstemp(prefix="tts-", suffix=".pcm")
-        os.close(out_fd)
-        out, raw = Path(out_name), Path(raw_name)
-        with os.fdopen(raw_fd, "wb") as fh:
-            fh.write(pad_pcm(pcm, silence_ms, fade_ms, rate=rate))
+        raw = _temporary(".pcm")
+        raw.write_bytes(pad_pcm(pcm, silence_ms, fade_ms, rate=rate))
+        out = _temporary(".silk")
         pilk.encode(str(raw), str(out), pcm_rate=rate, tencent=True)
-        raw.unlink(missing_ok=True)
-        return out if out.exists() and out.stat().st_size > 0 else None
-    except Exception:  # noqa: BLE001
-        return None
+        if out.stat().st_size:
+            return out
+    except Exception:
+        pass
+    finally:
+        _discard(raw)
+    _discard(out)
+    return None
+
+
+def _to_opus(src: Path, rate: int, bitrate: str) -> Path | None:
+    out = _temporary(".opus")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", str(rate),
+             "-ac", "1", "-i", str(src), "-c:a", "libopus", "-b:a", bitrate,
+             "-ar", "48000", str(out)], capture_output=True, check=True, timeout=90)
+        if out.stat().st_size:
+            return out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _discard(out)
+    return None
 
 
 def pcm_to_opus(pcm: bytes, *, rate: int = PCM_RATE) -> Path | None:
+    src = None
     try:
-        fd, pcm_name = tempfile.mkstemp(prefix="tts-", suffix=".pcm")
-        os.close(fd)
-        src = Path(pcm_name)
+        src = _temporary(".pcm")
         src.write_bytes(pcm)
-        fd2, out_name = tempfile.mkstemp(prefix="tts-", suffix=".opus")
-        os.close(fd2)
-        out = Path(out_name)
-        subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-f", "s16le",
-             "-ar", str(rate), "-ac", "1", "-i", str(src),
-             "-c:a", "libopus", "-b:a", "64k", "-ar", "48000", str(out)],
-            check=True, timeout=90)
-        src.unlink(missing_ok=True)
-        return out if out.exists() and out.stat().st_size > 0 else None
-    except Exception:  # noqa: BLE001
+        return _to_opus(src, rate, "64k")
+    except OSError:
         return None
+    finally:
+        _discard(src)
 
 
 def silk_to_opus(silk: Path) -> tuple[Path, int] | None:
-    """QQ silk -> 飞书 opus；返回 (路径, 时长毫秒)。"""
+    """QQ silk 转飞书 opus；返回 (路径, 时长毫秒)。"""
+    src = None
     try:
         import pilk
 
-        fd, pcm_name = tempfile.mkstemp(prefix="feishu-", suffix=".pcm")
-        os.close(fd)
-        pcm_path = Path(pcm_name)
-        pilk.decode(str(silk), str(pcm_path), pcm_rate=PCM_RATE)
-        fd2, opus_name = tempfile.mkstemp(prefix="feishu-", suffix=".opus")
-        os.close(fd2)
-        opus_path = Path(opus_name)
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", str(PCM_RATE),
-             "-ac", "1", "-i", str(pcm_path), "-c:a", "libopus", "-b:a", "24k",
-             str(opus_path)], capture_output=True, timeout=60)
-        pcm_bytes = pcm_path.stat().st_size if pcm_path.exists() else 0
-        pcm_path.unlink(missing_ok=True)
-        if r.returncode != 0 or not opus_path.exists() or opus_path.stat().st_size <= 0:
-            opus_path.unlink(missing_ok=True)
-            return None
-        return opus_path, max(200, int(pcm_bytes / 2 / PCM_RATE * 1000))
-    except Exception:  # noqa: BLE001
+        src = _temporary(".pcm")
+        pilk.decode(str(silk), str(src), pcm_rate=PCM_RATE)
+        duration = max(200, int(src.stat().st_size / 2 / PCM_RATE * 1000))
+        opus = _to_opus(src, PCM_RATE, "24k")
+        return (opus, duration) if opus else None
+    except Exception:
         return None
+    finally:
+        _discard(src)

@@ -32,6 +32,7 @@ class InboundMessage:
 
     image_sources: dict[str, list[str]] = field(default_factory=dict)
     event_ids: tuple[str, ...] = ()
+    direct_text: str | None = None
 
     @property
     def window(self) -> str:
@@ -101,9 +102,13 @@ class Engine:
             kwargs["caps"] = caps
         if delivery_policy is not None:
             kwargs["delivery_policy"] = delivery_policy
+        if msg.direct_text is not None or msg.voice or msg.files or msg.audio:
+            kwargs["direct_text"] = msg.direct_text or ""
         if msg.image_sources:
             kwargs["image_sources"] = {f"{msg.platform}:{event_id}": paths
                                        for event_id, paths in msg.image_sources.items() if paths}
+        if msg.files and msg.event_ids:
+            kwargs["file_sources"] = {f"file:{msg.platform}:{msg.event_ids[0]}": msg.files}
         if msg.external_chat_id or msg.external_user_id:
             kwargs["window"] = msg.window
             if msg.event_ids:

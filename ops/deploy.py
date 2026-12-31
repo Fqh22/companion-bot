@@ -22,16 +22,16 @@ def git(*args: str) -> bytes:
 
 def publish(options) -> None:
     ssh = ["ssh", "-i", options.key, "-o", "ProxyCommand=none",
-           "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=15",
+           "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
            "-o", "ServerAliveInterval=20", options.host]
 
     def remote(command: str, *, capture: bool = False, data: bytes | None = None):
         return subprocess.run([*ssh, command], input=data, capture_output=capture, check=True)
 
-    subprocess.run([sys.executable, str(ROOT / "ops/scan-secrets.py")], cwd=ROOT, check=True)
     sha = git("rev-parse", "--short", "HEAD").decode().strip()
     if not re.fullmatch("[0-9a-f]+", sha):
         raise ValueError("无法识别当前 Git 提交")
+    subprocess.run([sys.executable, str(ROOT / "ops/scan-secrets.py"), f"--ref={sha}"], cwd=ROOT, check=True)
     if git("status", "--porcelain"):
         print(f"WARN 有未提交改动，发布内容来自 HEAD（{sha}）", flush=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -44,24 +44,28 @@ def publish(options) -> None:
         f'else old=$(cat {CURRENT}/.deployed_sha 2>/dev/null); '
         'printf "legacy-%s" "${old:-unknown}"; fi',
         capture=True).stdout.decode().strip()
-    if not re.fullmatch(r"[0-9a-zA-Z._-]+", previous):
-        previous = "legacy-unknown"
+    if not re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z._-]+", previous):
+        raise ValueError("线上版本标识异常，停止发布")
     rollback = f"sudo -n bash {switch} rollback {quote(previous)}"
     snapshot = f"/opt/backup/code-{ts}.tgz"
 
     print(f"01 保存旧版本快照 {snapshot}", flush=True)
     remote(f"sudo -n mkdir -p /opt/backup && sudo -n tar czf {snapshot} "
-           f"-C {CURRENT} --ignore-failed-read app_core plugins adapters companion_core extensions "
-           "personas ops bot.py config.example.yaml requirements.txt README.md .env.example .deployed_sha")
+           f"-C {CURRENT} --exclude=__pycache__ --exclude='*.log*' --exclude='*.state' "
+           "--exclude=ops.env --exclude=alerts.jsonl --exclude=.local-pull-ts "
+           "app_core plugins adapters companion_core extensions personas ops bot.py config.example.yaml "
+           f"requirements.txt .env.example .deployed_sha && sudo -n tar tzf {snapshot} >/dev/null")
     print(f"02 构建候选版本 {release}", flush=True)
     remote(f"sudo -n mkdir {release} && sudo -n mkdir {release}/ops")
     for tree, dest in (("nonebot", release), ("ops", f"{release}/ops")):
-        remote(f"sudo -n tar -x -C {dest}", data=git("archive", f"HEAD:{tree}"))
+        remote(f"sudo -n tar -x -C {dest}", data=git("archive", f"{sha}:{tree}"))
     remote(f"sudo -n chmod +x {release}/ops/*.sh && sudo -n chown -R ubuntu:ubuntu {release}"
            f" && sudo -n bash {switch} prepare {release}")
     for marker, value in ((".deployed_sha", sha), (".release_id", release_id)):
         remote(f"printf '%s\\n' {value} | sudo -n tee {release}/{marker} >/dev/null")
 
+    preflight = f"sudo -n -u ubuntu {release}/venv/bin/python -B {release}/ops/check-runtime.py --root /opt --cloud"
+    remote(preflight)
     if not options.skip_verify:
         print("03 验证候选版本", flush=True)
         try:
@@ -73,12 +77,16 @@ def publish(options) -> None:
         print(f"候选已准备好，生产服务继续运行旧版本。{release}")
         return
 
-    print(f"04 切换到 {release_id}", flush=True)
+    print("04 停服前备份并验证数据", flush=True)
+    remote(f"sudo -n bash {release}/ops/cloud-backup.sh --no-rotate")
+    print(f"05 切换到 {release_id}", flush=True)
     try:
-        remote(f"sudo -n bash {switch} activate {release} {release_id}")
-        remote(f"cat {CURRENT}/.deployed_sha && systemctl is-active nonebot")
+        remote(f"sudo -n bash {switch} activate {release} {release_id} {quote(previous)}")
+        remote(f'test "$(cat {CURRENT}/.deployed_sha)" = {sha} && '
+               f'test "$(cat {CURRENT}/.release_id)" = {release_id} && systemctl is-active nonebot')
+        remote(preflight.replace(release, CURRENT))
         if not options.no_post_verify:
-            print("05 验证已发布版本", flush=True)
+            print("06 验证已发布版本", flush=True)
             remote(f"sudo -n {CURRENT}/ops/verify.sh")
     except subprocess.CalledProcessError:
         print(f"检查当前版本。云端回滚命令为 {rollback}", file=sys.stderr)

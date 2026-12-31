@@ -6,11 +6,12 @@ from uuid import uuid4
 class TextState:
     """Export managed text only. Import into an empty store, never overwrite local changes."""
 
-    def __init__(self, root, patterns, sanitize, refresh=None):
+    def __init__(self, root, patterns, sanitize, refresh=None, *, on_invalid=None):
         self.root = root.resolve()
         self.patterns = patterns
         self.sanitize = sanitize
         self.refresh = refresh
+        self.on_invalid = on_invalid
 
     def _path(self, name):
         part = Path(name)
@@ -23,11 +24,18 @@ class TextState:
             raise ValueError("state links are not supported")
         return path
 
-    def _files(self):
+    def _files(self, *, reconcile=False):
         for pattern in self.patterns:
             for path in sorted(self.root.glob(pattern)):
                 name = path.relative_to(self.root).as_posix()
-                yield name, self._path(name).read_text(encoding="utf-8")
+                try:
+                    raw = self._path(name).read_text(encoding="utf-8")
+                except (OSError, ValueError) as exc:
+                    if not reconcile or self.on_invalid is None:
+                        raise ValueError("invalid state file") from exc
+                    self.on_invalid(path)
+                    continue
+                yield name, raw
 
     def export(self):
         return {"version": 1, "files": {name: clean for name, raw in self._files()
@@ -54,8 +62,14 @@ class TextState:
 
     def reconcile(self):
         changed = False
-        for name, raw in self._files():
-            clean = self.sanitize(name, raw)
+        for name, raw in self._files(reconcile=True):
+            try:
+                clean = self.sanitize(name, raw)
+            except ValueError:
+                if self.on_invalid is None:
+                    raise
+                self.on_invalid(self.root / name)
+                continue
             if clean == raw:
                 continue
             path = self._path(name)

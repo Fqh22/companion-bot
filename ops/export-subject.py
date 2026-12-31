@@ -1,32 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""主体导出：把「它是谁」打成一份可读、可 diff、可版本化的文件集。
+"""导出实例级私人快照。只读源文件和数据库，校验时不访问源数据。
 
-为什么：定义 01 §3 的 B 要求人格、记忆、关系状态能完整带走，且明确指出
-「SQLite 里的记忆不算可携带」。仓库原来有 `export-memory.py`（只导两张表）
-和 `export-persona.py`（只导人格），分散、无清单、无自校验，也不含画像 /
-关系 / 纠正 / 跟进——换引擎时仍然不知道「还缺什么」。
-
-本脚本把主体合成一个目录，并附 `manifest.json`（每份文件的 sha256 / 字节数
-/ 条目数，以及每个源的状态）。所有 JSON 排序缩进、JSONL 每行一个稳定 dict、
-统一 LF，放进 git 后 `git diff` 能直接看出「人格哪句改了、哪条记忆被取代了」。
-
-**区分三种情况**（这是 2026-11-22 修的点）：
-- `missing`：文件本来就没有（允许，显式记进清单）；
-- `empty`：文件在、结构可读、就是 0 条（允许，记 0）；
-- `failed`：文件在但读不了/损坏 → **导出失败**，清单里带 errors，
-  `--verify` 也不会通过。以前损坏的 SQLite 被折叠成空数据，导出一份
-  「校验通过的空快照」，等于把事故伪装成成功。
-
-**刻意不导出**：
-- `keys.json` / `config.yaml`：凭证与部署配置不是主体，导出反而危险；
-- 聊天历史：体量大且含隐私，主体是「人格 + 记忆 + 关系状态」，不是流水。
-
-用法（云端）：
-    /opt/nonebot/venv/bin/python ops/export-subject.py
-    /opt/nonebot/venv/bin/python ops/export-subject.py --verify <导出的目录>
-
-不写生产库：SQLite 一律 `mode=ro`，缺文件记为 `missing` 而不是报错退出。
+导出人格、核心记忆、长期笔记、遗忘清单和可用的旧版资料。
+不含聊天流水、部署配置和密钥。禁提仍保留底层资料，删除按来源和文本过滤。
 """
 from __future__ import annotations
 
@@ -34,10 +11,16 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+
+BASE = Path(__file__).resolve().parents[1]
+CODE = BASE / "nonebot" if (BASE / "nonebot" / "app_core").is_dir() else BASE
+DEFAULT_ROOT = BASE if CODE != BASE else Path("/opt")
+sys.path.insert(0, str(CODE))
 
 FORMAT_VERSION = 1
 MEMORY_TABLES = ("documents", "memory_atoms")
@@ -46,7 +29,7 @@ REQUIRED_PARTS = ("README.md", "persona.json", "memory.jsonl", "profile.json",
 
 README = """# companion 主体快照 · format_version {version}
 
-这是「它是谁」的完整可携带副本，可直接放进 git 做版本管理。
+这是整个实例的私人资料，包含旧版数据和禁提词。请限制访问，不要提交 Git 或对外分享。
 改人格请改运行时的 `data/persona.json`，本目录是**单向快照**，不回写。
 
 | 文件 | 内容 |
@@ -57,12 +40,14 @@ README = """# companion 主体快照 · format_version {version}
 | `relations.md` | 关系小抄（长期关系状态） |
 | `corrections.md` | 他纠正过的事 |
 | `followups.json` | 还没跟进的话头；`source_ts` 是「他什么时候说的」，与入库时间分开 |
+| `extensions.json` | 存在时包含核心记忆和 Markdown 笔记，含归档 |
+| `forgotten.json` | 遗忘记录，迁移时先与最新记录合并 |
 | `manifest.json` | 每份文件的 sha256 / 字节数 / 条目数，源状态与导出错误 |
 
 **没导出的**：`keys.json` / `config.yaml`（凭证与部署配置）、聊天历史（体量与隐私）。
 
 校验：`python ops/export-subject.py --verify <本目录>`
-换引擎时按 `memory.jsonl` 的列名映射即可，不依赖本项目的 SQLite 结构。
+旧版记忆表可能为空。恢复服务请另用完整备份，并保留最新的遗忘清单。
 """
 
 
@@ -91,12 +76,13 @@ def _line(obj) -> bytes:
 
 def default_sources() -> dict[str, Path]:
     """生产路径；测试时用 `collect()` 注入临时目录。"""
-    root = Path(os.environ.get("QQBOT_ROOT") or "/opt")
+    root = Path(os.environ.get("QQBOT_ROOT") or DEFAULT_ROOT)
     data = root / "nonebot" / "data"
     qdata = root / "qqbot-data"
     learn = qdata / "workspace" / "learn"
     return {
         "extensions": data / "extensions",
+        "ledger": qdata / "forgotten.jsonl",
         "persona": data / "persona.json",
         "mem_db": qdata / "livingmemory.db",
         "chat_db": data / "chat.db",
@@ -114,7 +100,7 @@ def _read_table(path: Path, table: str) -> tuple[list[dict], str]:
     if not path.exists():
         return [], "missing"
     try:
-        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        c = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         try:
             cur = c.execute("select * from %s" % table)
             cols = [d[0] for d in cur.description]
@@ -161,6 +147,44 @@ def _combine(states: list[str]) -> str:
     return "missing"
 
 
+def _ledger(sources, records):
+    """合并 DB 和恢复时保留的独立清单。损坏时不导出未过滤的资料。"""
+    merged = {}
+    rows = list(records)
+    path = sources.get("ledger")
+    if path and path.exists():
+        rows.extend(json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip())
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("id") or row.get("tier") not in ("mute", "raw", "derived"):
+            raise ValueError("invalid ledger entry")
+        hashes = row.get("hashes", row.get("term_hash")) or []
+        ids = row.get("msg_ids") or []
+        if isinstance(hashes, str):
+            hashes = [hashes]
+        if not isinstance(hashes, list) or not isinstance(ids, list):
+            raise ValueError("invalid ledger sources")
+        entry = dict(id=str(row["id"]), tier=row["tier"], doc_id=str(row.get("doc_id") or ""),
+                     hashes=[str(x) for x in hashes], msg_ids=[int(x) for x in ids],
+                     created_at=float(row.get("created_at") or 0),
+                     mute_term=str(row.get("mute_term") or "") if row["tier"] == "mute" else "")
+        if entry["id"] in merged and merged[entry["id"]] != entry:
+            raise ValueError("conflicting ledger entries")
+        merged[entry["id"]] = entry
+    return list(merged.values())
+
+
+def _snapshot_text(name, path, suppressed):
+    raw = path.read_text(encoding="utf-8-sig")
+    if name == "core_memory":
+        return "".join(line for line in raw.splitlines(keepends=True) if not suppressed(text=line))
+    from extensions.md_memory import _decode
+    meta, body = _decode(path, raw)
+    if suppressed(doc_id=str(meta.get("legacy_doc_id") or meta["id"]), msg_ids=meta.get("source_msg_ids"),
+                  text=f"{meta.get('title', '')}\n{body}".strip()):
+        return ""
+    return raw
+
+
 def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[str, bytes], dict]:
     """纯读，返回 `(parts, report)`；路径全部可注入，便于往返测试。
 
@@ -171,6 +195,29 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
     counts: dict[str, int] = {}
     source_state: dict[str, str] = {}
     errors: list[str] = []
+
+    from functools import partial
+    from app_core.storage.forget_match import matches_records
+    try:
+        forgotten, st_fg = _read_table(sources["chat_db"], "forgotten_records")
+        forgotten = _ledger(sources, forgotten)
+    except (ValueError, OSError, TypeError, OverflowError, RuntimeError) as exc:
+        return {}, {"counts": {}, "sources": {"chat_db": "failed"},
+                    "errors": [f"遗忘记录不可读，停止导出（{type(exc).__name__}）"]}
+    suppressed = partial(matches_records, forgotten, purge_only=True)
+    try:
+        follows, st = _read_table(sources["chat_db"], "followups")
+        source_state["chat_db"] = _combine([st, st_fg])
+        follows = [row for row in follows if not suppressed(
+            text=json.dumps(row, ensure_ascii=False), msg_ids=[row.get("source_msg_id")])]
+    except RuntimeError as exc:
+        follows = []
+        source_state["chat_db"] = "failed"
+        errors.append(str(exc))
+    counts["followups"] = len(follows)
+    counts["forgotten"] = len(forgotten)
+    parts["followups.json"] = _dumps(follows)
+    parts["forgotten.json"] = _dumps([{**r, "term_hash": r["hashes"]} for r in forgotten])
 
     try:
         persona, st = _read_json(sources["persona"])
@@ -183,6 +230,7 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
 
     mem_lines: list[bytes] = []
     mem_states: list[str] = []
+    removed = set()
     for table in MEMORY_TABLES:
         try:
             rows, st = _read_table(sources["mem_db"], table)
@@ -191,9 +239,18 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
             errors.append(str(e))
             rows, st = [], "failed"
         mem_states.append(st)
-        counts[table] = len(rows)
+        counts[table] = 0
         for r in rows:
-            mem_lines.append(_line({"_table": table, **r}))
+            if table == "documents":
+                meta = r.get("metadata") if isinstance(r.get("metadata"), dict) else {}
+                if suppressed(doc_id=str(r.get("doc_id") or ""), text=str(r.get("text") or ""),
+                              msg_ids=meta.get("source_msg_ids") if isinstance(meta.get("source_msg_ids"), list) else ()):
+                    removed.add(r.get("id"))
+                    continue
+            elif r.get("parent_memory_id") in removed or suppressed(text=str(r.get("content") or "")):
+                continue
+            counts[table] += 1
+            mem_lines.append(_line({**r, "_table": table}))
     if source_state.get("mem_db") != "failed":
         source_state["mem_db"] = _combine(mem_states)
     parts["memory.jsonl"] = b"".join(mem_lines)
@@ -201,6 +258,8 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
     try:
         profile, st = _read_json(sources["profile"])
         source_state["profile"] = st
+        if isinstance(profile, dict):
+            profile = {k: v for k, v in profile.items() if not suppressed(text=json.dumps(v, ensure_ascii=False))}
         parts["profile.json"] = _dumps(profile if st != "missing" else {"missing": True})
     except Exception as e:  # noqa: BLE001
         source_state["profile"] = "failed"
@@ -210,25 +269,14 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
     for key, name in (("relations", "relations.md"), ("corrections", "corrections.md")):
         try:
             blob, st = _read_text(sources[key])
+            blob = b"".join(line for line in blob.splitlines(keepends=True)
+                            if not suppressed(text=line.decode("utf-8")))
             source_state[key] = st
         except Exception as e:  # noqa: BLE001
             source_state[key] = "failed"
             errors.append(str(e))
             blob = f"# error: {sources[key].name}\n".encode("utf-8")
         parts[name] = blob
-
-    try:
-        follows, st = _read_table(sources["chat_db"], "followups")
-        forgotten, st_fg = _read_table(sources["chat_db"], "forgotten_records")
-        source_state["chat_db"] = st
-    except Exception as e:  # noqa: BLE001
-        follows, forgotten, st, _st_fg = [], [], "failed", "failed"
-        source_state["chat_db"] = "failed"
-        errors.append(str(e))
-    counts["followups"] = len(follows)
-    counts["forgotten"] = len(forgotten)
-    parts["followups.json"] = _dumps(follows)
-    parts["forgotten.json"] = _dumps(forgotten)
 
     ext_root = sources.get("extensions")
     if ext_root is not None and ext_root.is_dir():
@@ -246,14 +294,18 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
                     for path in sorted(root.glob(pattern)):
                         if path.resolve() != root.resolve() / path.relative_to(root) or path.is_symlink():
                             raise ValueError("linked state")
-                        files[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
+                        raw = _snapshot_text(name, path, suppressed)
+                        if raw:
+                            files[path.relative_to(root).as_posix()] = raw
                 snapshots[name] = {"version": 1, "files": files}
                 source_state[name] = "ok"
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, ImportError) as exc:
                 source_state[name] = "failed"
                 errors.append(f"{name}: {type(exc).__name__}")
         if snapshots:
             parts["extensions.json"] = _dumps(snapshots)
+            for name, data in snapshots.items():
+                counts[name] = len(data["files"])
     parts["README.md"] = README.format(version=FORMAT_VERSION).encode("utf-8")
 
     manifest = {
@@ -271,77 +323,86 @@ def collect(sources: dict[str, Path], now: float | None = None) -> tuple[dict[st
     return parts, {"counts": counts, "sources": source_state, "errors": errors}
 
 
+def _validate_part(name, data, counts, sources):
+    if name == "memory.jsonl":
+        lengths = dict.fromkeys(MEMORY_TABLES, 0)
+        for line in data.splitlines():
+            row = json.loads(line)
+            table = row.get("_table") if isinstance(row, dict) else None
+            if table not in lengths or (table == "documents" and not row.get("doc_id")):
+                raise ValueError
+            lengths[table] += 1
+        if any(counts.get(key) != n for key, n in lengths.items()):
+            raise ValueError
+    elif name.endswith(".json"):
+        parsed = json.loads(data)
+        if name in ("followups.json", "forgotten.json"):
+            if not isinstance(parsed, list) or len(parsed) != counts.get(Path(name).stem):
+                raise ValueError
+            if name == "forgotten.json":
+                if len(_ledger({}, parsed)) != len(parsed):
+                    raise ValueError
+        elif name == "extensions.json":
+            if not isinstance(parsed, dict) or set(parsed) != {n for n in ("core_memory", "md_memory")
+                                                               if sources.get(n) == "ok"}:
+                raise ValueError
+            for ext, state in parsed.items():
+                files = state["files"]
+                if state["version"] != 1 or not isinstance(files, dict) or len(files) != counts.get(ext, len(files)):
+                    raise ValueError
+                for path, body in files.items():
+                    allowed = r"(?:snapshots/)?[^/\\:]+\.md" if ext == "core_memory" else r"notes/[^/\\:]+\.md"
+                    if not re.fullmatch(allowed, path) or not isinstance(body, str):
+                        raise ValueError
+        elif name == "persona.json" and not isinstance(parsed, dict):
+            raise ValueError
+
+
 def verify(directory: Path) -> tuple[bool, list[str]]:
-    """往返自检：清单里的每个文件都在、哈希与字节数都对、内容可解析。"""
+    """只读取约定分片，拒绝链接、未知路径、缺件、损坏内容和计数不符。"""
     errors: list[str] = []
     mf = directory / "manifest.json"
-    if not mf.exists():
-        return False, ["缺 manifest.json"]
+    if directory.is_symlink() or mf.is_symlink() or not mf.is_file():
+        return False, ["缺 manifest.json 或为链接"]
     try:
         manifest = json.loads(mf.read_text(encoding="utf-8"))
-    except Exception as e:  # noqa: BLE001
-        return False, [f"manifest.json 不可解析：{e}"]
-    if manifest.get("format_version") != FORMAT_VERSION:
-        errors.append(f"format_version 不匹配：{manifest.get('format_version')}")
-    # 导出时源读失败 → 这份快照不可信，不管文件本身多完整。
-    src_errors = manifest.get("errors") or []
-    if src_errors:
-        errors.append("导出时源读取失败：" + "；".join(map(str, src_errors))[:300])
-    for key, st in (manifest.get("sources") or {}).items():
-        if st == "failed":
-            errors.append(f"源 {key} 读取失败")
-    parts_meta = manifest.get("parts") or {}
-    for name in REQUIRED_PARTS:
-        if name not in parts_meta:
-            errors.append(f"清单缺分片：{name}")
-    for name, meta in parts_meta.items():
-        p = directory / name
-        if not p.exists():
-            errors.append(f"缺文件：{name}")
-            continue
-        blob = p.read_bytes()
-        if len(blob) != meta.get("bytes"):
-            errors.append(f"{name} 字节数不符：{len(blob)} != {meta.get('bytes')}")
-        if hashlib.sha256(blob).hexdigest() != meta.get("sha256"):
-            errors.append(f"{name} sha256 不符")
-        if name.endswith(".json"):
+        if not isinstance(manifest, dict) or manifest.get("format_version") != FORMAT_VERSION:
+            return False, ["清单格式或版本错误"]
+        sources, parts, counts = (manifest.get(key) for key in ("sources", "parts", "counts"))
+        if not all(isinstance(x, dict) for x in (parts, sources, counts)):
+            return False, ["清单结构错误"]
+        if manifest.get("errors") != [] or "failed" in sources.values():
+            errors.append("导出时源读取失败")
+        if any(type(n) is not int or n < 0 for n in counts.values()):
+            errors.append("清单计数无效")
+        required = set(REQUIRED_PARTS)
+        if any(sources.get(n) == "ok" for n in ("core_memory", "md_memory")):
+            required.add("extensions.json")
+        if set(parts) != required:
+            errors.append("分片清单有遗漏或未知文件")
+        for name in sorted(required):
+            meta = parts.get(name)
+            path = directory / name
+            if not isinstance(meta, dict) or path.is_symlink() or not path.is_file():
+                errors.append(f"缺分片、元数据异常或链接：{name}")
+                continue
             try:
-                json.loads(blob.decode("utf-8"))
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"{name} 不是合法 JSON：{e}")
-        elif name.endswith(".jsonl"):
-            for i, raw in enumerate(blob.decode("utf-8").splitlines(), 1):
-                try:
-                    row = json.loads(raw)
-                except Exception as e:  # noqa: BLE001
-                    errors.append(f"{name}:{i} 不是合法 JSON：{e}")
+                blob = path.read_bytes()
+                if len(blob) != meta.get("bytes") or hashlib.sha256(blob).hexdigest() != meta.get("sha256"):
+                    errors.append(f"{name} 字节数或 sha256 不符")
                     continue
-                if "_table" not in row:
-                    errors.append(f"{name}:{i} 缺 _table")
-                elif row["_table"] == "documents" and not row.get("doc_id"):
-                    errors.append(f"{name}:{i} documents 行缺 doc_id")
-    # 条目数要和实际内容对得上：空快照即使清单自洽，也不能冒充「有数据」。
-    counts = manifest.get("counts") or {}
-    if "memory.jsonl" in parts_meta and "documents" in counts and "memory_atoms" in counts:
-        n_lines = len((directory / "memory.jsonl").read_text(
-            encoding="utf-8").splitlines())
-        want = int(counts.get("documents") or 0) + int(counts.get("memory_atoms") or 0)
-        if n_lines != want:
-            errors.append(f"memory.jsonl 行数 {n_lines} != 清单计数 {want}")
-    if "followups.json" in parts_meta and "followups" in counts:
-        try:
-            got = json.loads((directory / "followups.json").read_text(encoding="utf-8"))
-            if not isinstance(got, list) or len(got) != int(counts.get("followups") or 0):
-                errors.append("followups.json 条数与清单计数不符")
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"followups.json 不可解析：{e}")
-    return (not errors), errors
+                _validate_part(name, blob.decode("utf-8"), counts, sources)
+            except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                errors.append(f"{name} 数据结构或计数不符")
+    except (OSError, ValueError, TypeError, RecursionError):
+        errors.append("manifest.json 不可解析")
+    return not errors, errors
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="导出 / 校验 companion 主体快照")
     ap.add_argument("--out", type=Path,
-                    default=Path("/opt/qqbot-data/workspace/subject"),
+                    default=default_sources()["ledger"].parent / "workspace" / "subject",
                     help="输出根目录；脚本在其下建 subject-YYYYmmdd-HHMMSS/")
     ap.add_argument("--verify", type=Path, help="校验一个已导出的目录，不写任何文件")
     args = ap.parse_args()
@@ -355,10 +416,23 @@ def main() -> int:
         return 0 if ok else 1
 
     parts, report = collect(default_sources())
-    target = args.out / ("subject-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
-    target.mkdir(parents=True, exist_ok=True)
-    for name, blob in parts.items():
-        (target / name).write_bytes(blob)
+    if report["errors"] or not parts:
+        print("=== 导出失败，资料或遗忘记录读取异常，未生成快照 ===")
+        return 1
+    if all(state in ("missing", "empty") for state in report["sources"].values()) and not any(report["counts"].values()):
+        print("=== 未找到可导出的资料，请检查 QQBOT_ROOT ===")
+        return 1
+    target = args.out / ("subject-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    try:
+        if any(p.is_symlink() for p in (args.out, *args.out.parents)):
+            raise ValueError("linked output")
+        target.mkdir(mode=0o700, parents=True, exist_ok=False)
+        for name, blob in parts.items():
+            with (target / name).open("xb") as out:
+                out.write(blob)
+    except (OSError, ValueError) as exc:
+        print(f"=== 快照创建失败（{type(exc).__name__}），不要使用未完成目录 ===")
+        return 1
     ok, errors = verify(target)
     for e in errors:
         print("FAIL " + e)

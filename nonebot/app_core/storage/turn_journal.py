@@ -185,6 +185,33 @@ async def _attempt_media_resume(spec_raw: str, window: str, event_id: str,
         return None
 
 
+async def remember_attachments(db, session, window, message_id, sources) -> None:
+    """正常入站和重启恢复共用。库中只存 files/ 下的相对路径，和消息一起提交。"""
+    if not sources or not message_id or not window:
+        return
+    base = files.SAVE_DIR.resolve()
+    rows = []
+    prefix = window.partition(":")[0] + ":"
+    for ref, locations in sources.items():
+        if not str(ref).startswith((prefix, "file:" + prefix)):
+            continue
+        relative = []
+        for raw in locations or ():
+            try:
+                path = Path(raw).resolve()
+                if path.is_relative_to(base) and path.is_file():
+                    relative.append(path.relative_to(base).as_posix())
+            except (TypeError, ValueError, OSError, RuntimeError):
+                continue
+        if relative:
+            rows.append((session, ref, message_id, json.dumps(relative)))
+    if rows:
+        await db.executemany("INSERT OR IGNORE INTO inbound_image_refs"
+                             "(session,platform_ref,message_id,paths) VALUES (?,?,?,?)", rows)
+        await db.execute("INSERT OR REPLACE INTO inbound_image_windows(message_id,window) VALUES (?,?)",
+                         (message_id, window))
+
+
 async def recover_inbound(db, *, media_fetcher: MediaFetcher | None = None) -> int:
     """恢复尚未聚合的用户输入：有附件续传描述时优先补齐图片/语音，失败时显式标注未处理。"""
     cur = await db.execute(
@@ -193,7 +220,6 @@ async def recover_inbound(db, *, media_fetcher: MediaFetcher | None = None) -> i
         "ON s.window=r.window AND s.event_id=r.event_id "
         "WHERE r.event_id IS NULL ORDER BY s.received_at,s.rowid")
     rows = await cur.fetchall()
-    base = files.SAVE_DIR.resolve()
     for window, event_id, session, text, media, received_at, spec_raw in rows:
         resumed = await _attempt_media_resume(str(spec_raw or ""), window, event_id, media_fetcher) if media else None
         img_map: dict[str, list[str]] = {}
@@ -223,25 +249,7 @@ async def recover_inbound(db, *, media_fetcher: MediaFetcher | None = None) -> i
         await db.execute(
             "INSERT INTO inbound_event_refs(window,event_id,message_id,turn_id) VALUES (?,?,?,'')",
             (window, event_id, msg_id))
-        if img_map and msg_id:
-            ref_rows = []
-            for ref, p_list in img_map.items():
-                rel = [
-                    str(p.relative_to(base))
-                    for raw_p in (p_list or ())
-                    if (p := Path(raw_p).resolve()).is_relative_to(base) and p.is_file()
-                ]
-                if rel:
-                    ref_rows.append((session, ref, msg_id, json.dumps(rel)))
-            if ref_rows:
-                await db.executemany(
-                    "INSERT OR IGNORE INTO inbound_image_refs"
-                    "(session, platform_ref, message_id, paths) VALUES (?,?,?,?)",
-                    ref_rows)
-                if window:
-                    await db.execute(
-                        "INSERT OR REPLACE INTO inbound_image_windows(message_id, window) VALUES (?,?)",
-                        (msg_id, window))
+        await remember_attachments(db, session, window, msg_id, img_map)
     await db.execute("DELETE FROM staged_inbound")
     return len(rows)
 
@@ -400,5 +408,6 @@ async def run_tool(turn_id: str, name: str, execute):
     except (Exception, asyncio.CancelledError):
         await observe_effect(effect, "unknown")
         raise
-    await observe_effect(effect, "done")
+    from app_core.host.tool_policy import ToolResult
+    await observe_effect(effect, result.status if isinstance(result, ToolResult) else "done")
     return result

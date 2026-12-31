@@ -1,10 +1,4 @@
-"""[orchestration] 会话历史：读写 chat.db 的 messages / session_digest 之外的那部分。
-
-从 chat.py 拆出来的原因：这一组只依赖「库 + 时间 + 管理员身份」，是纯粹的存储层，
-和人格、LLM、回复编排无关；Mixin 组合：ChatCore(HistoryMixin, SummaryMixin, ChatTurnMixin)。
-
-DB 仍是模块级常量（与 chat.py 同源）：测试要隔离数据根，补本模块的 DB。
-"""
+"""[orchestration] 会话历史、入站事件和附件引用。数据库路径在导入前由 QQBOT_ROOT 选定。"""
 from __future__ import annotations
 
 import asyncio
@@ -54,24 +48,34 @@ def _fold_old_caption(text: str, max_chars: int = 240) -> str:
     return _clip(folded, max_chars)
 
 
+def _prepare_history(rows, item_max, fold_after):
+    """按最新到最旧过滤。长窗口的逐条比对不阻塞其它通道和投递超时计时器。"""
+    from app_core.storage import forget_policy
+
+    prepared = []
+    for idx, (mid, role, content, ts) in enumerate(rows):
+        if forget_policy.is_suppressed(msg_ids=(mid,), text=content, db_path=DB):
+            continue
+        shown = _clip(content, item_max)
+        if fold_after > 0 and idx >= fold_after:
+            shown = _fold_old_caption(shown)
+        prepared.append((int(mid), role, shown, float(ts or 0)))
+    return prepared, len(rows) - len(prepared)
+
+
 class HistoryMixin:
 
     async def history(self, session: str, max_chars: int | None = None,
                       max_items: int | None = None) -> list[dict]:
-        """双高低水位长上下文读取 + 旧图注自动折叠（彻底保前缀缓存）。
-
-        - 锚点锁定后按 id >= anchor 读取，不被 LIMIT 逐轮踢头；
-        - 未超过字符高水位（budget）且未超过条数高水位（limit）时头部纹丝不动；
-        - 撞高水位时一次性截到低水位（low_water_chars & low_water_items）并更新锚点；
-        - 距末尾超过 history_fold_after 条的长图注在进 prompt 时折叠，数据库原话不变。
-        """
+        """只有主对话能推进锚点。扩展临时读取几条近况时不能缩小主对话的上下文。"""
         budget = max_chars or self.history_max_chars
         limit = max_items or self.history_max_items
         low_water = getattr(self, "history_low_water_chars", 0) or 0
         low_items = max(20, int(limit * 0.6)) if limit >= 40 else limit
         fold_after = int(getattr(self, "history_fold_after", 10) or 0)
         floor_id = int(getattr(self, "history_min_id", 0) or 0) if max_chars is None else 0
-        use_sticky = (max_chars is None and 0 < low_water < budget)
+        main_window = max_chars is None and max_items is None
+        use_sticky = main_window and 0 < low_water < budget
         anchors = getattr(self, "_history_anchors", None)
         if anchors is None:
             anchors = {}
@@ -103,25 +107,15 @@ class HistoryMixin:
         if hist_filtered is None:
             hist_filtered = {}
             self._last_history_filtered = hist_filtered
-        if max_chars is None:
+        if main_window:
             hist_filtered[session] = 0
 
         if not rows:
             return []
 
-        # rows 按 id 降序（0 是最新一条）。近期保留全文，远期折叠长图注。
-        prepared: list[tuple[int, str, str, float]] = []
-        filtered = 0
-        from app_core.storage import forget_policy
-        for idx, (mid, role, content, ts) in enumerate(rows):
-            if forget_policy.is_suppressed(msg_ids=(mid,), text=content, db_path=DB):
-                filtered += 1
-                continue
-            shown = _clip(content, self.history_item_max)
-            if fold_after > 0 and idx >= fold_after:
-                shown = _fold_old_caption(shown)
-            prepared.append((int(mid), role, shown, float(ts or 0)))
-        if max_chars is None:
+        prepared, filtered = await asyncio.to_thread(
+            _prepare_history, rows, self.history_item_max, fold_after)
+        if main_window:
             hist_filtered[session] = filtered
 
         # 若已有锚点且未撞字符/条数高水位：直接返回，头部锚点 1 字节不动（保 90%+ 前缀缓存）。
@@ -130,8 +124,8 @@ class HistoryMixin:
             if (anchored
                     and len(anchored) <= limit
                     and sum(len(item[2]) for item in anchored) <= budget):
-                return [{"role": r, "content": c, "ts": t}
-                        for _, r, c, t in reversed(anchored)]
+                return [{"id": mid, "role": r, "content": c, "ts": t}
+                        for mid, r, c, t in reversed(anchored)]
 
         # 首次冷启动或撞到高水位：截断到目标水位（高水位回落到低水位）。
         total_chars = sum(len(item[2]) for item in prepared)
@@ -148,11 +142,11 @@ class HistoryMixin:
             picked.append(item)
             used += c
 
-        if use_sticky and picked:
+        if main_window and picked:
             anchors[session] = picked[-1][0]
 
-        return [{"role": r, "content": c, "ts": t}
-                for _, r, c, t in reversed(picked)]
+        return [{"id": mid, "role": r, "content": c, "ts": t}
+                for mid, r, c, t in reversed(picked)]
 
     async def search_history(self, session: str, query: str, limit: int = 5,
                              context_window: int = 2, *, roles: tuple[str, ...] = ("user", "assistant"),
@@ -231,6 +225,8 @@ class HistoryMixin:
                     snippet_rows = [(mid, _role, _content, _ts)]
                 lines = []
                 for smid, srole, scontent, sts in snippet_rows:
+                    if min_len and str(scontent).lstrip().startswith("/"):
+                        continue
                     if forget_policy.is_suppressed(msg_ids=(int(smid),), text=str(scontent), db_path=DB):
                         continue
                     d = datetime.fromtimestamp(float(sts or 0)) if sts else None
@@ -262,9 +258,12 @@ class HistoryMixin:
             max_id = int((max_row or [0])[0] or 0)
             if max_id <= 0:
                 return None
-            cur = await db.execute(f"SELECT id FROM messages WHERE id IN ({placeholders})", clean)
+            scope = " AND session=?" if session else ""
+            cur = await db.execute(f"SELECT id FROM messages WHERE id IN ({placeholders}){scope}",
+                                   [*clean, session] if session else clean)
             found = {int(r[0]) for r in await cur.fetchall()}
-            found.update(x for x in clean if x > max_id)
+            if not session:
+                found.update(x for x in clean if x > max_id)
             return found
 
     async def search_user_messages(self, session: str, query: str, limit: int = 3) -> list[dict]:
@@ -419,7 +418,7 @@ class HistoryMixin:
             return cur.rowcount == 1
 
     async def persist_inbound(self, session: str, content: str, *, window: str = "",
-                              event_ids: tuple[str, ...] = (), turn_id: str = "") -> int:
+                              event_ids: tuple[str, ...] = (), turn_id: str = "", attachments=None) -> int:
         """读完历史后、生成前落用户消息。
 
         生成超时如果发生在 POST_WRITE 之前，下一轮会读不到这句。
@@ -428,7 +427,7 @@ class HistoryMixin:
         if not (session and (content or "").strip()):
             return 0
         if window and event_ids:
-            from app_core.storage import history_fts
+            from app_core.storage import history_fts, turn_journal
             async with aiosqlite.connect(DB, timeout=15) as db:
                 cur = await db.execute(
                     "INSERT INTO messages(session, role, content, ts) VALUES (?,'user',?,?)",
@@ -438,6 +437,7 @@ class HistoryMixin:
                 await db.executemany(
                     "INSERT INTO inbound_event_refs(window,event_id,message_id,turn_id) VALUES (?,?,?,?)",
                     [(window, event_id, message_id, turn_id) for event_id in event_ids])
+                await turn_journal.remember_attachments(db, session, window, message_id, attachments)
                 await db.executemany("DELETE FROM staged_inbound WHERE window=? AND event_id=?",
                                      [(window, event_id) for event_id in event_ids])
                 await db.commit()
@@ -491,7 +491,7 @@ class HistoryMixin:
             return
         try:
             await self.remember(session, "assistant", text)
-            log.info("[chat] 主动消息已写回历史（%s）：%s", kind, text[:30])
+            log.info("[chat] 主动消息已写回历史（%s，%d 字）", kind, len(text))
         except Exception as e:  # noqa: BLE001
             log.warning("写回主动消息失败（%s）：%s", kind, e)
 

@@ -1,16 +1,11 @@
-"""外置扩展：ops_cmd（线上必备运维 5 命令：/ping /usage /inspect /reload_persona /help）。
+"""外置扩展：ops_cmd（可选运维命令：/ping /usage /inspect /reload_persona /help）。
 
 启用方式：在 config.yaml 的 extensions.enabled 中加入 "ops_cmd"。
 """
 from __future__ import annotations
 
 
-def _ping_text(core) -> str:
-    """pong + 配置状态。admin 没配时记忆不写、主动消息不发，但服务看着正常。"""
-    issues = core.config_issues()
-    if issues:
-        return "pong" + "\n" + "⚠️ " + ("\n" + "⚠️ ").join(issues)
-    return f"pong（{core.config_status()}）"
+from app_core.host.command_types import help_text, ping_text
 
 
 async def _usage_text(core) -> str:
@@ -35,31 +30,20 @@ async def _usage_text(core) -> str:
 
 def setup(ctx) -> None:
     async def _ping(cctx) -> str:
-        return _ping_text(ctx.core)
+        return ping_text(ctx.core)
 
     async def _usage(cctx) -> str:
         return await _usage_text(ctx.core)
 
     async def _reload_persona(cctx) -> str:
-        ctx.core.reload_persona()
+        if ctx.core.reload_persona() is False:
+            return "人格文件有问题，未载入新设定。请检查 persona.json 后再试，/ping 可看原因。"
         p = getattr(ctx.core, "persona", None) or {}
         chars = len(str(p.get("system_prompt") or ""))
         return f"人格文件已重载（system_prompt {chars} 字）。"
 
     async def _help(cctx) -> str:
-        lines = ["【可用命令】"]
-        specs = sorted(ctx.core.extensions.command_specs(), key=lambda s: s.name)
-        for spec in specs:
-            lines.append(f"/{spec.name} {spec.description}".rstrip())
-        for name, desc in (
-            ("forget", "忘掉记忆：/forget mute:关键词 | derived:编号 | raw:消息号"),
-            ("approve", "批准待授权的写操作：/approve <id>"),
-            ("deny", "拒绝待授权的写操作：/deny <id>"),
-            ("ext", "查看已加载的微内核扩展与状态"),
-        ):
-            lines.append(f"/{name} {desc}")
-        lines.append("全部为主人命令；群里不响应。")
-        return "\n".join(lines)
+        return help_text(ctx.core)
 
     async def _inspect(cctx) -> str:
         if hasattr(ctx.core, "format_inspect"):

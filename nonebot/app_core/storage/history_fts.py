@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import closing
 import re
 import sqlite3
 from pathlib import Path
@@ -160,7 +161,7 @@ def rebuild_sync(db_path: Path) -> int:
     """全量重建 chat.db 的 messages_fts 索引，返回写入行数。"""
     if not db_path.exists():
         return 0
-    with sqlite3.connect(db_path, timeout=15) as conn:
+    with closing(sqlite3.connect(db_path, timeout=15)) as conn, conn:
         if not init_schema_sync(conn):
             return 0
         conn.execute("DELETE FROM messages_fts")
@@ -195,7 +196,7 @@ async def search_async(db, session: str, query: str, limit: int = 20, *,
         cur = await db.execute(
             f"SELECT m.id, m.role, m.content, m.ts "
             f"FROM messages_fts f JOIN messages m ON m.id = f.rowid "
-            f"WHERE f.session = ? AND f.role IN ({role_ph}){id_sql} "
+            f"WHERE m.session = ? AND m.role IN ({role_ph}) AND f.session=m.session AND f.role=m.role{id_sql} "
             f"AND messages_fts MATCH ? "
             f"ORDER BY bm25(messages_fts), m.id DESC LIMIT ?",
             (session, *allowed, *id_args, match_expr, max(1, int(limit or 20))),

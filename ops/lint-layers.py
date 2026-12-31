@@ -359,8 +359,6 @@ FILE_SIZE_BASELINE: dict[str, int] = {
     "app_core/channel/runner.py": 544,
     "extensions/heartbeat_ext/engine.py": 525,
     "extensions/md_memory/digest.py": 504,
-    "extensions/md_memory/__init__.py": 495,
-    "plugins/chat/__init__.py": 455,
 }
 
 

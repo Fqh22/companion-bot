@@ -86,6 +86,52 @@ async def main() -> int:
     a, s = chat_routes({"api": DEEPSEEK_CHAT}, {})
     legacy = client(a, s)
     check("旧配置的总结继续共用旧聊天端点", chat_routes({"api": "https://legacy.invalid/chat"}, {})[1] is None)
+    from extensions.draw_ext import _resolve_settings, _prune_old
+    from app_core.infra import public_http
+    custom, shared = chat_routes({"api": "https://custom.invalid/chat"}, {})
+    disabled = client(custom, shared)
+    with patch.object(disabled, "key_fn") as read_default, patch.object(llm, "_http") as request:
+        try:
+            await disabled.complete([], retries=0)
+        except RuntimeError:
+            pass
+        check("旧配置改主机后不读取和转发默认凭证", not read_default.called and not request.called
+              and "key_ref" in disabled.credential_issue())
+    unrelated = ModelRoute("https://chat.invalid/path/aliyuncs.com?name=moonshot.cn", "openai_compatible", "chat")
+    check("路径或查询参数不误选供应商", "enable_search" not in unrelated.request_fields(
+          [], thinking=True, native_search=True))
+    chat_cfg = {"llm": {"api": "https://demo.aliyuncs.com/chat", "key_ref": "demo"}}
+    for target in ("https://image.invalid/generate", "https://demo.aliyuncs.com:444/generate",
+                   "https://else.aliyuncs.com/generate"):
+        check("跨主机或端口生图不继承聊天凭证", not _resolve_settings({"api": target}, chat_cfg)["key_ref"])
+    check("显式生图凭证与同源自动复用仍可用",
+          _resolve_settings({"api": "https://image.invalid/generate", "key_ref": "image"}, chat_cfg)["key_ref"] == "image"
+          and _resolve_settings({"api": "https://demo.aliyuncs.com:443/generate"}, chat_cfg)["key_ref"] == "demo")
+    for bad in ("https://name@image.invalid", "https://host.invalid:bad", "http://image.invalid"):
+        try:
+            _resolve_settings({"api": bad, "key_ref": "explicit"}, chat_cfg)
+        except ValueError:
+            check("拒绝无效的生图地址", True)
+        else:
+            check("拒绝无效的生图地址", False)
+    out = temp_root("draw-clean-")
+    for file in ("note.txt", "personal.png", "draw-1-abcdef.png", "draw-2-abcdef.png"):
+        (out / file).touch()
+    _prune_old(out, 1)
+    check("生图清理只触碰扩展自己生成的图片", len(list(out.glob("draw-*.png"))) == 1
+          and (out / "note.txt").is_file() and (out / "personal.png").is_file())
+    with patch.object(public_http, "_resolve_global_ips", return_value=["fixture"]):
+        check("访问信息不允许用户名、非常规端口和原始控制符", not public_http._safe("https://name@example.com")
+              and not public_http._safe("https://example.com:30") and not await web._safe_async("https://example.com/\ntest"))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, content=b"x" * 80))) as mock:
+            with patch.object(public_http, "_http", return_value=mock):
+                try:
+                    await public_http.download_media("https://image.invalid/data", limit=10)
+                except ValueError:
+                    check("超限下载提前停止", True)
+                else:
+                    check("超限下载提前停止", False)
     current, summary = chat_routes(
         {"api": "https://chat.invalid/chat", "protocol": "openai_compatible", "key_ref": "chat"},
         {"api": "https://summary.invalid/chat", "protocol": "openai_compatible", "key_ref": "summary"})
@@ -179,7 +225,7 @@ async def main() -> int:
         with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
                 config, "load", return_value={"provider_routes": bailian, "tts": {"provider": "dashscope"}}), patch.object(
                 httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=transport, **kw)), patch.object(
-                asr, "duration", return_value=1):
+                asr, "duration", return_value=1), patch.object(public_http, "_resolve_global_ips", return_value=["fixture"]):
             media = temp_root("provider-bailian-") / "fixture.wav"
             media.write_bytes(b"RIFFdata")
             pcm = await tts._pcm_dashscope("你好")
@@ -447,7 +493,7 @@ async def main() -> int:
         "provider_routes": {"tts_dashscope": {"api": "https://b.invalid/api/v1/services/audio/tts/SpeechSynthesizer", "key_ref": "bailian", "model": "route-tts-model"}},
         "tts": {"provider": "dashscope", "dashscope_model": "cfg-tts-model", "voice": "xiaochen", "breeze_voice": "voc_dyn"},
     }
-    with patch.object(llm.keys, "get", return_value="fx-b"), patch.object(config, "load", return_value=dyn_cfg), patch.object(
+    with patch.object(public_http, "_resolve_global_ips", return_value=["fixture"]), patch.object(llm.keys, "get", return_value="fx-b"), patch.object(config, "load", return_value=dyn_cfg), patch.object(
             httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_tts_cap), **kw)):
         await tts._pcm_dashscope("你好")
         check("tts._pcm_dashscope 优先采用 provider_routes.tts_dashscope.model 且 voice_for 实时跟随配置",

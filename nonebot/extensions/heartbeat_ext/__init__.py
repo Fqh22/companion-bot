@@ -32,9 +32,10 @@ def _format_status(engine: HeartbeatEngine) -> str:
         f"预留空位：{', '.join(RESERVED_SLOTS.keys())}",
         f"已记录去重 ID：{len(st.get('seen') or {})} 条",
     ]
+    if st.get("_damaged"):
+        lines.append("状态文件损坏，已停止推送。可用 /heartbeat resume 备份原件并重置配额和去重。")
     if isinstance(last, dict):
-        draft = f"｜草稿：{last['draft'][:80]}" if last.get("draft") else ""
-        lines.append(f"最近一次：{last.get('at')} {last.get('decision')}（{last.get('reason')}，信号 {last.get('signals')}）{draft}")
+        lines.append(f"最近一次：{last.get('at')} {last.get('decision')}（{last.get('reason')}，信号 {last.get('signals')}）")
     lines.append("用法：/heartbeat status | run [source] | pause | resume | log [N]")
     return "\n".join(lines)
 
@@ -63,9 +64,8 @@ def _format_logs(engine: HeartbeatEngine, limit: int) -> str:
         return "暂无 heartbeat 记录。"
     lines = [f"最近 {len(rows)} 条 heartbeat 记录："]
     for r in rows:
-        tail = f"｜{r['draft'][:50]}" if r.get("draft") else ""
         errs = f"｜err={len(r['errors'])}" if r.get("errors") else ""
-        lines.append(f"- {r.get('at')} {r.get('decision')}({r.get('reason')}) sig={r.get('signals')}{errs}{tail}")
+        lines.append(f"- {r.get('at')} {r.get('decision')}({r.get('reason')}) sig={r.get('signals')}{errs}")
     return "\n".join(lines)
 
 

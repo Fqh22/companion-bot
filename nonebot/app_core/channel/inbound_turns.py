@@ -222,3 +222,12 @@ class InboundTurns(Generic[Key]):
                     session.active_text = None
         finally:
             self._sessions.pop(key, None)
+
+
+async def reject_file(core, session: str, window: str, event_id: str, caption: str, path=None) -> None:
+    """文件未被模型读取也要结束入站暂存，避免重启时变成一条待回复的消息。"""
+    if event_id:
+        ref = f"file:{window.partition(':')[0]}:{event_id}"
+        await core.persist_inbound(session, (caption + "\n[文件未读取]").strip(),
+                                   window=window, event_ids=(event_id,),
+                                   attachments={ref: [str(path)]} if path else None)

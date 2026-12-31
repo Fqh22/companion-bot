@@ -11,11 +11,14 @@ nonebot.init()
 
 
 def _install_log_filter() -> None:
-    """压掉 OneBot 的 notice（正在输入/戳一戳）日志，保留消息与错误。"""
+    """拦截框架附带正文、账号和群号的事件详情，保留连接、耗时和异常日志。"""
 
     def _keep(record) -> bool:
         msg = record.get("message", "")
-        return "notice.notify" not in msg and "input_status" not in msg
+        if record.get("name") == "nonebot.message" and record["level"].name == "SUCCESS":
+            return False
+        return not any(marker in msg for marker in (
+            "[message.private", "[message.group", "notice.notify", "input_status"))
 
     try:
         for handler in _nb_logger._core.handlers.values():
@@ -30,7 +33,7 @@ def _install_log_filter() -> None:
 
             handler._filter = _make(old)
     except Exception:
-        pass
+        _nb_logger.warning("未能安装通道隐私过滤，请检查日志配置。")
 
 
 _install_log_filter()

@@ -2,6 +2,7 @@
 
 
 def setup(ctx):
+    from app_core.host.tool_policy import ToolResult
     from extensions.media import asr, tts
 
     ctx.provide("media.asr", asr)
@@ -10,15 +11,15 @@ def setup(ctx):
     async def _voice_send(core, args: dict) -> str:
         text = " ".join(str((args or {}).get("text") or "").split()).strip()
         if not text:
-            return "语音内容不能为空。"
+            return ToolResult("语音内容不能为空。", status="failed")
         from app_core.runtime import ACTIVE_SESSION
 
         session = ACTIVE_SESSION.get() or (core.private_session() if hasattr(core, "private_session") else "")
         if not hasattr(core, "queue_voice"):
-            return "当前环境不支持主动发语音，请直接用文字回复。"
+            return ToolResult("当前环境不支持主动发语音，请直接用文字回复。", status="failed")
         ok = core.queue_voice(session or "_default", text[:300])
         if not ok:
-            return "这一轮已经安排过一条语音了，其余内容直接用文字补充即可。"
+            return ToolResult("这一轮已经安排过一条语音了，其余内容直接用文字补充即可。", status="failed")
         return "语音已安排发送。如无需补充文字，直接返回空内容结束本轮即可，不要复述语音内容。"
 
     if bool(ctx.config.get("voice_tool", True)):

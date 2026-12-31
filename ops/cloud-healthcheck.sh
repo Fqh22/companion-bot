@@ -3,6 +3,9 @@
 set -uo pipefail
 
 PY=/opt/nonebot/venv/bin/python
+HEALTH="$(cd "$(dirname "$0")" && pwd)/chat-health.py"
+CHECK_ONLY=0
+[ "${1:-}" = "--check-only" ] && CHECK_ONLY=1
 STATE=/opt/nonebot/ops/health.state
 LOG=/opt/nonebot/ops/health.log
 # 告警只有 QQ 一条通道——而 QQ 本身就可能挂。发不出去先落盘，等恢复后补发。
@@ -45,7 +48,7 @@ except Exception:
     mv "$tmp" "$ALERTS"
     log "flushed pending alerts"
 }
-[ -f "$LOG" ] && [ "$(stat -c%s "$LOG")" -gt 1048576 ] && mv "$LOG" "$LOG.1"
+[ "$CHECK_ONLY" = 0 ] && [ -f "$LOG" ] && [ "$(stat -c%s "$LOG")" -gt 1048576 ] && mv "$LOG" "$LOG.1"
 
 TOKEN=$("$PY" - "$ONEBOT_CFG" 2>/dev/null <<'PY'
 import json, sys
@@ -63,8 +66,8 @@ send() {
     [ -z "$TOKEN" ] && { log "send skipped: no onebot token"; return 1; }
     local js
     js=$("$PY" -c 'import json,sys;print(json.dumps({"user_id":int(sys.argv[1]),"message":sys.argv[2]},ensure_ascii=False))' "$ADMIN" "$msg") || return 1
-    curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$SNOW_API/send_private_msg" \
-        -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$js" 2>/dev/null | grep -q '^200$'
+    curl -fsS -m 10 -X POST "$SNOW_API/send_private_msg" \
+        -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$js" 2>/dev/null | "$PY" "$HEALTH" onebot >/dev/null
 }
 
 send_feishu_fallback() {
@@ -90,8 +93,8 @@ probs=()
 
 systemctl is-active --quiet nonebot || probs+=("NoneBot 服务未运行")
 
-resp=$(curl -s -m 8 -H "Authorization: Bearer $TOKEN" "$SNOW_API/get_login_info" 2>/dev/null || true)
-if ! echo "$resp" | grep -q '"retcode":0'; then
+resp=$(curl -fsS -m 8 -H "Authorization: Bearer $TOKEN" "$SNOW_API/get_login_info" 2>/dev/null || true)
+if ! printf '%s' "$resp" | "$PY" "$HEALTH" onebot >/dev/null; then
     probs+=("QQ 未登录或 OneBot 无响应")
 fi
 
@@ -102,20 +105,10 @@ avail=$(free -m | awk 'NR==2{print $7}')
 [ "${avail:-0}" -le 80 ] && probs+=("可用内存仅 ${avail}MB")
 
 
-# 有消息没回：最后一条是用户消息且已经过了 15 分钟，说明回复链路卡住了。
-# 命令类消息不入库，所以不会误报。
-unanswered=$("$PY" - 2>/dev/null <<'PY'
-import sqlite3, time
-try:
-    c = sqlite3.connect("file:/opt/nonebot/data/chat.db?mode=ro", uri=True)
-    row = c.execute("select role, ts from messages order by id desc limit 1").fetchone()
-    c.close()
-    print(int(time.time() - float(row[1])) if row and row[0] == "user" else 0)
-except Exception:
-    print(0)
-PY
-)
-if [ "${unanswered:-0}" -ge 900 ]; then
+# 按会话检查，其他人的新回复不能掩盖本会话积压。
+if ! unanswered=$("$PY" "$HEALTH" age /opt/nonebot/data 2>/dev/null); then
+    probs+=("聊天状态不可读取")
+elif [ "$unanswered" -ge 900 ]; then
     probs+=("有消息 ${unanswered}s 没回")
 fi
 
@@ -204,11 +197,18 @@ case "$lp" in
     # missing 不告警：还没跑过本地拉取时不该每 5 分钟响一次
 esac
 
+if [ "$CHECK_ONLY" = 1 ]; then
+    if [ "${#probs[@]}" -gt 0 ]; then printf '%s\n' "${probs[@]}"; exit 1; fi
+    echo "ok"
+    exit 0
+fi
+
 now=$(date +%s)
 fail_count=0; last_alert=0
 if [ -f "$STATE" ]; then
     read -r fail_count last_alert < "$STATE" 2>/dev/null || true
-    fail_count=${fail_count:-0}; last_alert=${last_alert:-0}
+    [[ "$fail_count" =~ ^[0-9]+$ ]] || fail_count=0
+    [[ "$last_alert" =~ ^[0-9]+$ ]] || last_alert=0
 fi
 
 if [ "${#probs[@]}" -eq 0 ]; then

@@ -3,7 +3,7 @@
 """feishu-probe.py —— 飞书通道最小回环探针（不依赖 nonebot / app_core）。
 
 接进内核之前先证明三件事：长连接能收到私聊、能拿到 sender open_id、能主动回一条文本。
-它不写生产数据、只打印 + 回一句，用来验证「应用配置 + 权限 + 订阅」是否真的通了。
+它不写生产数据、只记录状态并回一句，用来验证「应用配置 + 权限 + 订阅」是否真的通了。
 
 前置（飞书开放平台，一次性，约 10 分钟）：
   1. https://open.feishu.cn/app → 创建「企业自建应用」，添加「机器人」能力
@@ -19,7 +19,7 @@
 运行（云端用独立 venv，别装进 nonebot 的 venv）：
   /opt/feishu-probe-venv/bin/python ops/feishu-probe.py           # 常驻收消息
   /opt/feishu-probe-venv/bin/python ops/feishu-probe.py --check   # 只校验凭证格式，不建连
-  nohup /opt/feishu-probe-venv/bin/python ops/feishu-probe.py > /tmp/feishu-probe.log 2>&1 &
+  /opt/feishu-probe-venv/bin/python ops/feishu-probe.py --show-open-id  # 仅在交互终端显示发件人 ID
 
 安全：不打印 secret；只回复私聊（chat_type=p2p），群消息只记录不回复。
 """
@@ -99,7 +99,7 @@ def send_text(open_id: str, text: str) -> bool:
     resp = client.im.v1.message.create(req)
     if getattr(resp, "code", None) == 0:
         return True
-    log("发送失败 code=%s msg=%s" % (getattr(resp, "code", "?"), getattr(resp, "msg", "?")))
+    log("发送失败 code=%s" % getattr(resp, "code", "?"))
     return False
 
 
@@ -110,25 +110,26 @@ def on_message(data) -> None:
     """事件回调必须快速返回（飞书要求 3 秒内处理完），真正的处理扔线程。"""
     def work() -> None:
         try:
-            open_id, chat_id, chat_type, mtype, text, mid = parse_event(data)
+            open_id, _, chat_type, mtype, text, mid = parse_event(data)
             if mid and mid in _SEEN:
                 return
             if mid:
                 _SEEN.add(mid)
                 if len(_SEEN) > 500:
                     _SEEN.clear()
-            log("recv chat_type=%s chat=%s type=%s open_id=%s text=%r"
-                % (chat_type, chat_id[:14], mtype, open_id or "-", text[:120]))
+            log("收到事件，通道=%s 类型=%s 字数=%d" % (chat_type, mtype, len(text)))
             if not open_id:
                 log("没有 sender.open_id，跳过回复")
                 return
             if chat_type != "p2p":
                 log("非私聊（%s），探针只验证私聊，不回" % chat_type)
                 return
-            if send_text(open_id, "探针收到：" + text):
-                log("已回复 open_id=%s" % open_id)
+            if "--show-open-id" in sys.argv and sys.stdout.isatty():
+                print("sender.open_id =", open_id)
+            if send_text(open_id, "探针已收到这条私聊消息。"):
+                log("已回复私聊")
         except Exception as e:  # noqa: BLE001
-            log("处理失败：%r" % (e,))
+            log("处理失败：%s" % type(e).__name__)
 
     threading.Thread(target=work, daemon=True).start()
 
@@ -140,7 +141,7 @@ def main() -> int:
         log("缺少凭证：export FEISHU_APP_ID/FEISHU_APP_SECRET，"
             "或写 %s 的 feishu.app_id / feishu.app_secret" % KEYS)
         return 2
-    log("app_id=%s（secret 已加载，不打印）" % APP_ID)
+    log("应用凭证已加载")
     if "--check" in sys.argv:
         log("凭证格式检查通过（未建连）")
         return 0

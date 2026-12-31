@@ -15,6 +15,7 @@ class IdentityResolver:
         self.db_path = str(db_path)
 
     def _conn(self) -> sqlite3.Connection:
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         c = sqlite3.connect(self.db_path, timeout=15)
         c.execute("PRAGMA journal_mode=WAL")
         return c

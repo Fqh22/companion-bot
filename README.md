@@ -5,46 +5,56 @@
 ![Channels](https://img.shields.io/badge/Channels-QQ%20%7C%20Feishu%20%7C%20Console-8C7A6B?style=flat)
 ![License](https://img.shields.io/badge/License-MIT-7A7A7A?style=flat)
 
-一个给日常留一点温度的私人 AI 陪伴底座。
+一个能在 QQ、飞书和本地终端里继续昨天那段对话的私人 AI 伙伴。人格、原话和笔记保存在自己的运行目录里。换模型时可以沿用这些资料，具体的语气和理解能力仍取决于模型。
 
-我并不想造什么无所不能的“超级助手”，只是希望在每天都会打开的 QQ、飞书或本地终端里，有一个熟悉、坦诚、能记住生活细碎片段的伙伴——想聊时接得住话，不想聊时安静待着；哪怕以后模型一代代更迭，留下的记忆与相处感依然还在。
-
-> 删删改改这么久，最后留给它的唯一标准其实很简单：  
 > **用得越久，我还愿意继续和它聊下去吗？**
 
-## 从零到一本地体验
+## 第一次在终端聊天
 
-不需要 QQ、飞书或云端服务器，3 分钟就能在终端里跟它聊起来：
+在仓库根目录使用 Python 3.12 或更高版本。建议用独立虚拟环境。只用文字聊天时无需安装 QQ 或飞书。
 
 ```sh
-pip install -e .
-cp nonebot/config.example.yaml nonebot/config.yaml
-cp nonebot/personas/persona.example.json nonebot/data/persona.json
+python -m pip install -e .
+python nonebot/adapters/console.py --init
 ```
 
-编辑 `nonebot/config.yaml`，填好 `admin.user_id`（例如 `"local"`）与任意 OpenAI 兼容模型的 `llm.api`、`llm.key_ref`（支持 `env:变量名`）、`llm.model`，然后启动终端对话：
+初始化只创建缺少的文件。默认写入本仓库下的 `nonebot/config.yaml`、`nonebot/data/persona.json` 和 `nonebot/data/persona-stranger.json`。如果设置了 `QQBOT_ROOT`，先确认它指向你想使用的环境。
+
+打开 `nonebot/config.yaml`，把本地终端的 `admin.user_id` 改为 `"local"`。若用 OpenAI 兼容接口，修改已有的 `llm` 段，例如下面这样。把示意地址和模型名换成服务商为你的账户提供的值。
+
+```yaml
+admin:
+  user_id: "local"
+llm:
+  protocol: openai_compatible
+  api: "https://provider.example/v1/chat/completions"
+  key_ref: "env:COMPANION_CHAT_KEY"
+  model: "your-model"
+  thinking: false
+extensions:
+  enabled: []
+```
+
+让启动进程能读取环境变量 `COMPANION_CHAT_KEY`。也可以用 `key_ref: chat_main`，对应运行根下的 `qqbot-data/keys.json` 里的 `chat_main` 字符串。终端不会自动读取 NoneBot 的 `.env` 文件。不要把密钥写进配置示例、Git 或聊天记录。
 
 ```sh
+python ops/check-runtime.py
 python nonebot/adapters/console.py
 ```
 
-输入 `/ping` 可立即检查配置、主人身份、人格文件与扩展状态；输入 `/help` 查看可用命令。想先体验极简底座，保持 `extensions.enabled: []` 即可；想体验完整记忆、检索、网页阅读与主动心跳，按 [部署与运维](docs/02-部署与运维.md) 启用对应扩展。
+- 先发 `/ping` 和 `/help`。这两条命令不请求模型。缺凭证时仍能检查本地配置。显示访客模式时请检查主人身份。
+- 试着聊两句，用 `/quit` 退出，重新运行最后一条命令。沿用相同的运行根和主人身份就能读取原来的上下文。
+- 想自己决定记住哪些事，可以启用 `md_memory`，用 `/digest 7` 看候选，再用 `/digest keep 1` 确认。总结模型需单独核对，详见[部署与运维](docs/02-部署与运维.md)。
+- 要删自己的某条原话，先用 `/forget find:关键词` 对照编号，再用 `/forget raw:编号`。只想以后少提这个话题，用 `/forget mute:关键词`。历史备份和已发出的消息有各自的保留范围，见[隐私说明](SECURITY.md)。
 
-## 一点认真的坚持
+## 日常维护
 
-- **把主动权还给“人”，而不是功能清单**：记忆平时安静躺着，聊到旧事再按需翻；主动心跳绝大多数时候保持静默（`SILENT`），只在真的值得提一嘴时，像朋友顺手发来一句短话。
-- **工程守住边界，语气留给当下**：代码只负责把底子打稳（不断流、不丢话、保护隐私、报错不说吓人的堆栈、半夜不打扰），至于怎么接话，交给模型与当下的语境。换模型像换电池，记忆与关系原封不动。
-- **所有记忆，都该是人打开就能读懂的文字**：放弃黑盒向量库。聊过的原话留在 SQLite，沉淀下来的记忆与笔记都是纯本地 Markdown（配随时可重建的 FTS5 索引）。就算哪天不再运行这套程序，它们依然是干干净净属于你的记录。
+| 想做的事 | 去哪里看 |
+| --- | --- |
+| 了解人格、会话、记忆和扩展 | [架构与扩展](docs/01-架构与扩展.md) |
+| 接 QQ 或飞书、检查模型路由、备份和回滚 | [部署与运维](docs/02-部署与运维.md) |
+| 对照默认值 | [配置示例](nonebot/config.example.yaml) |
+| 跑完整离线验证 | 安装 `nonebot/requirements.txt` 后分别运行 `python ops/verify.py --profile static`、`--profile ci` 和 `--profile all` |
+| 理解取舍 | [项目理念与底线](AGENTS.md) · [MIT 许可](LICENSE) |
 
-## 房间布局
-
-- `nonebot/app_core/` — 极简微内核（根部留 `runtime.py`、`engine.py`、`config.py`、`paths.py`；按职责拆为 `kernel/`、`infra/`、`storage/`、`channel/`、`host/`）
-- `nonebot/extensions/` — 9 个现役按需扩展：`core_memory` · `md_memory` · `recall_ext` · `web_ext` · `draw_ext` · `heartbeat_ext` · `inbox_ext` · `media` · `ops_cmd`
-- `nonebot/adapters/` & `plugins/` — 终端 / QQ / 飞书通道适配（含 `personas/persona.example.json` 与 `personas/stranger.json` 样例）
-- `ops/` — 原子发布、备份恢复演练与 25 项离线验证（测试集中于 `ops/tests/`，入口 `python ops/verify.py --profile all`）
-
-[项目理念与底线](AGENTS.md) · [架构与扩展](docs/01-架构与扩展.md) · [部署与运维](docs/02-部署与运维.md) · [配置示例](nonebot/config.example.yaml) · [安全说明](SECURITY.md) · [MIT](LICENSE)
-
----
-
-这不是一个追求大而全或一键开箱的商业框架，只是一块打算长期打理的自留地。如果它里面有一点能让你想继续聊下去的设计，把门敞开放在这里就已经很值得了。
+核心代码在 `nonebot/app_core/`，扩展在 `nonebot/extensions/`，平台接入在 `nonebot/adapters/` 和 `nonebot/plugins/`。运行数据、人格和备份留在自己的环境里。

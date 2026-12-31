@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
+from contextlib import suppress
 import subprocess
 import sys
 import tempfile
@@ -21,7 +21,9 @@ SUITES = {
     "check-config-sync.py": "quick pre all ci microkernel".split(),
     "tests/test-package.py": "pre all ci microkernel".split(),
     "tests/test-provider-routes.py": "pre all ci".split(),
-    "tests/test-restore-drill.py": "pre all".split(),
+    "tests/test-subject.py": "pre all ci".split(),
+    "tests/test-restore-drill.py": "pre all ci".split(),
+    "tests/test-turn-resilience.py": "pre all ci".split(),
     "tests/test-memory-experiment.py": "ci microkernel".split(),
     "tests/test-minimal.py": "pre all ci microkernel".split(),
     "tests/test-ext-host.py": "quick pre all ci microkernel".split(),
@@ -35,18 +37,29 @@ SUITES = {
     "tests/test-check-links.py": "static".split(),
     "tests/test-kernel.py": "ci all".split(),
     "tests/test-engine.py": "ci all".split(),
+    "tests/test-first-run.py": "ci all".split(),
     "tests/test-console.py": "ci all".split(),
     "tests/test-console-e2e.py": "ci all".split(),
     "tests/test-identity.py": "ci all".split(),
     "tests/test-delivery.py": "ci all".split(),
     "tests/test-approval.py": "ci microkernel all".split(),
     "tests/test-inbound.py": "ci all".split(),
+    "tests/test-continuity.py": "pre ci microkernel all".split(),
+    "tests/test-memory-recovery.py": "pre ci microkernel all".split(),
     "tests/test-memory-port.py": "ci microkernel all".split(),
     "tests/test-guards.py": "ci all".split(),
     "tests/test-runner.py": "ci all".split(),
     "tests/test-channel-edges.py": "ci all".split(),
-    "tests/test-deploy.py": "ci all".split(),
+    "tests/test-media-continuity.py": "pre ci all".split(),
+    "tests/test-deploy.py": "pre ci all".split(),
+    "tests/test-operations.py": "pre ci all".split(),
 }
+
+
+if sys.platform == "win32":
+    SUITES["tests/test-sync-windows.py"] = "ci all".split()
+if sys.platform == "linux":
+    SUITES["tests/test-release-linux.py"] = "pre ci all".split()
 
 
 def commands(profile: str) -> list[tuple[str, ...]]:
@@ -78,7 +91,12 @@ def _safe_temp_parent(repo_root: Path) -> tuple[Path, bool]:
     if sys_tmp != root and root not in sys_tmp.parents:
         return sys_tmp, False
     fallback = root / ".testtmp"
-    fallback.mkdir(parents=True, exist_ok=True)
+    try:
+        fallback.mkdir()
+    except FileExistsError:
+        if not fallback.is_dir() or fallback.resolve() != fallback:
+            raise
+        return fallback, False
     return fallback, True
 
 
@@ -119,7 +137,9 @@ def main() -> int:
                 passed += run_suite(args, run_env, options.verbose)
     finally:
         if created_fallback:
-            shutil.rmtree(temp_parent, ignore_errors=True)
+            # 不递归删除另一个验证进程或用户已有的文件。
+            with suppress(OSError):
+                temp_parent.rmdir()
     after = {p.name for p in repo_root.iterdir()}
     leaked = sorted(after - before)
     if leaked:

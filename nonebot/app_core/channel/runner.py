@@ -12,6 +12,9 @@ import time
 from dataclasses import replace
 from datetime import datetime
 from typing import Protocol
+from weakref import WeakValueDictionary
+
+from app_core.infra import inflight
 
 from app_core.channel import pacing
 from app_core.storage import turn_journal
@@ -19,7 +22,7 @@ from app_core.channel.delivery import (BUFFERED, DELIVERY_UNKNOWN, Capability, C
                                DeliveryPolicy, DeliveryResult, Receipt, is_buffered, is_delivered)
 from app_core.engine import Engine, InboundMessage, OutboundMessage
 from app_core.channel.message import Part as _Part
-from app_core.channel.outbound import READ_ALOUD_DIRECTIVE, deliver_voice_reply
+from app_core.channel.outbound import READ_ALOUD_DIRECTIVE, deliver_voice_turn
 from app_core.channel.round_timing import TurnTiming, current
 from app_core.channel.turn import IMAGE_UNAVAILABLE, Turn
 
@@ -51,7 +54,8 @@ class PrivateChannel(Channel, Protocol):
 
 # 同一会话串行：两轮并发会各自 prepare，互相覆盖记忆/情绪/跟催状态。
 # 并发消息在真人聊天里也是「一句一句回」，排队是更对的行为，不是延迟缺陷。
-_SESSION_LOCKS: dict[str, asyncio.Lock] = {}
+_SESSION_LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+_PRIVATE_LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _TYPING_TASKS: dict[tuple[type, str], asyncio.Task] = {}
 _ACTIVE_RUNS: dict[str, dict] = {}
 
@@ -100,38 +104,18 @@ async def _handle_unavailable_media(core, session: str, inbound: InboundMessage,
                                    turn_id=timing.rid, track_followup=False)
 
 
-async def _deliver_voice_turn(core, session: str, platform: str, channel: PrivateChannel,
-                              timing: TurnTiming, *, buffered: list[str], mode: str,
-                              rewrite: bool, synthesize, speak, decision_voice: bool) -> None:
-    if buffered and synthesize is not None:
-        channel.defer_text = False
-        await deliver_voice_reply(
-            buffered=buffered,
-            synth=lambda seg: synthesize(seg, mood={}, rewrite=rewrite),
-            send_voice=lambda path, seg="": turn_journal.deliver(
-                timing.rid, "voice", lambda: channel.send_part(session, _Part("voice", path)), text=seg),
-            send_text=lambda part: turn_journal.deliver(
-                timing.rid, "text", lambda: channel.send_text(session, part), text=part),
-            record_delivery=lambda part, refs: core.record_delivery(
-                session, part, references=refs, turn_id=timing.rid),
-            mode=mode, tag=f"[{platform}]",
-            on_delivery=lambda: timing.mark("first_sent"))
-    elif buffered:
-        channel.defer_text = False
-        for part in buffered:
-            res = await turn_journal.deliver(
-                timing.rid, "text", lambda p=part: channel.send_text(session, p), text=part)
-            confirmed = ConfirmedText()
-            if confirmed.add(part, res):
-                timing.mark("first_sent")
-                await core.record_delivery(
-                    session, confirmed.parts[0],
-                    references=tuple(confirmed.references), turn_id=timing.rid)
-    elif decision_voice and channel.sent_text:
-        asyncio.create_task(speak("".join(channel.sent_text), rewrite=rewrite))
+async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: PrivateChannel, **kwargs) -> None:
+    """同一会话等到语音投递结束再处理下一轮，部署也能识别还在发送的回合。"""
+    session = inbound.session
+    async with _PRIVATE_LOCKS.setdefault(session, asyncio.Lock()):
+        inflight.mark(session)
+        try:
+            await _private_turn(turn, inbound, channel, **kwargs)
+        finally:
+            inflight.clear(session)
 
 
-async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: PrivateChannel, *,
+async def _private_turn(turn: Turn, inbound: InboundMessage, channel: PrivateChannel, *,
                            engine: Engine, caps: Capability, voice_mode: str,
                            synthesize, speak, draw, notify, on_timeout,
                            store_composed: bool = False) -> None:
@@ -146,7 +130,7 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
     timing.marks["input_ready"] = turn.meta.get("ready_at", timing.received)
     text, stored = turn.compose()
     raw = "\n".join(turn.texts)
-    log.info("[%s] recv %s: %r (%d images)", platform, session, text[:60], len(inbound.images))
+    log.info("[%s] 收到 %d 字、%d 张图片", platform, len(text), len(inbound.images))
     try:
         await turn_journal.start(timing.rid, session, inbound.window, turn.meta.get("replaces", ""))
         timing.journal = True
@@ -164,18 +148,16 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
         timing.reply_form = "voice" if decision.voice else "text"
         channel.defer_text = decision.voice and voice_mode != "text_then_voice"
         prompt = READ_ALOUD_DIRECTIVE + turn.image_status(text) if decision.read_aloud else turn.image_status(text)
-        if store_composed or (image_failed and stored is None):
+        if (store_composed or image_failed) and stored is None:
             stored = text
         msg = replace(inbound, text=prompt, store_text=stored, intent=decision,
+                      files=[turn.meta["saved_file"]] if turn.meta.get("saved_file") else inbound.files,
+                      direct_text="" if inbound.voice or turn.file else raw,
                       event_ids=turn.meta.get("event_ids", ()))
-        if hasattr(core, "pop_pending_voices"):
-            core.pop_pending_voices(session)
         runner = TurnRunner(engine, channel, caps=caps, deadline=core.reply_deadline,
                             stall_seconds=getattr(core, "reply_stall_seconds", 30), timing=timing)
         out = await runner.run(msg)
         if timing.status == "superseded":
-            if hasattr(core, "pop_pending_voices"):
-                core.pop_pending_voices(session)
             return
         if getattr(out, "images_sent", None):
             try:
@@ -183,14 +165,14 @@ async def run_private_turn(turn: Turn, inbound: InboundMessage, channel: Private
             except Exception:
                 log.warning("[%s] 写回发图记录失败", platform, exc_info=True)
         rewrite = not decision.read_aloud
-        tool_voices = core.pop_pending_voices(session) if hasattr(core, "pop_pending_voices") else []
-        if tool_voices and synthesize is not None:
-            await _deliver_voice_turn(
+        tool_voices = timing.tool_voices
+        if tool_voices:
+            await deliver_voice_turn(
                 core, session, platform, channel, timing,
-                buffered=tool_voices, mode="voice", rewrite=True,
+                buffered=tool_voices + list(channel.buffered), mode="voice", rewrite=True,
                 synthesize=synthesize, speak=speak, decision_voice=False)
         elif decision.voice:
-            await _deliver_voice_turn(
+            await deliver_voice_turn(
                 core, session, platform, channel, timing,
                 buffered=list(channel.buffered), mode=voice_mode, rewrite=rewrite,
                 synthesize=synthesize, speak=speak, decision_voice=True)
@@ -474,9 +456,15 @@ class TurnRunner:
         for target, form, sent in ((out.images, "image", out.images_sent),
                                    (out.audio, "voice", out.audio_sent)):
             for path in target:
-                if await self._send_part(session, _Part(form, path), timeout=self._remaining(started)):
+                result = await self._send_part(session, _Part(form, path), timeout=self._remaining(started))
+                if is_delivered(result):
                     sent.append(path)
                     timing.mark("first_sent")
+                elif result is DELIVERY_UNKNOWN:
+                    timing.status = "delivery_unknown"
+                elif result is False and form == "image":
+                    timing.status = "delivery_failed"
+                    await self._send_part(session, _Part("text", "图片没能发送成功。"), timeout=self._remaining(started))
 
     async def _run(self, msg: InboundMessage, timing: TurnTiming) -> OutboundMessage:
         started = time.monotonic()
@@ -540,5 +528,5 @@ class TurnRunner:
                 _ACTIVE_RUNS.pop(msg.session, None)
             for task in (watch, worker, progress, typing):
                 task.cancel()
-            await asyncio.gather(watch, worker, progress, return_exceptions=True)
+            await asyncio.gather(watch, worker, progress, typing, return_exceptions=True)
             await self._remember_confirmed(msg, confirmed, delivery.references)

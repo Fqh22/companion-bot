@@ -407,6 +407,7 @@ async def run_checks() -> None:
         # 9) draw_ext：百炼端点自动推导、owner-only、per-tool timeout=65s、图片落盘与淘汰、PER_TURN_CAP=1
         import httpx as _httpx
         from app_core.kernel import keys as _keys
+        from app_core.infra import public_http as _draw_web
 
         draw_cfg = {
             "admin": {"user_id": "1"},
@@ -451,6 +452,7 @@ async def run_checks() -> None:
             _real_ac = _httpx.AsyncClient
             _transport = _httpx.MockTransport(_draw_handler)
             with (
+                _patch.object(_draw_web, "_resolve_global_ips", return_value=["fixture"]),
                 _patch.object(_keys, "get", side_effect=lambda k: "fake-bailian" if k == "qwen_token_plan" else ""),
                 _patch.object(_httpx, "AsyncClient", side_effect=lambda *a, **kw: _real_ac(transport=_transport, **kw)),
             ):
@@ -468,6 +470,42 @@ async def run_checks() -> None:
                   and draw_calls[0][1]["model"] == "qwen-image-3.0-pro"
                   and draw_calls[0][1]["parameters"]["size"] == "1024*1024",
                   f"res={res_draw!r} files={len(out_files)} calls={draw_calls[:1]}")
+            # 切到非百炼主模型（如 Moonshot Kimi）时，draw_ext 严禁继承 llm.key_ref 造成跨厂商 Key 泄漏
+            kimi_cfg = {
+                **draw_cfg,
+                "llm": {
+                    "api": "https://api.moonshot.cn/v1/chat/completions",
+                    "protocol": "openai_compatible",
+                    "key_ref": "kimi",
+                    "model": "kimi-k3.2-flash",
+                },
+            }
+            cfg_mod.load = lambda force=False: kimi_cfg
+            rt_draw.cfg = kimi_cfg
+            cross_calls: list[str] = []
+
+            def _forbidden_handler(req: _httpx.Request) -> _httpx.Response:
+                cross_calls.append(str(req.url))
+                return _httpx.Response(500)
+
+            _transport_cross = _httpx.MockTransport(_forbidden_handler)
+            with (
+                _patch.object(_keys, "get", side_effect=lambda k: "secret-kimi" if k == "kimi" else ""),
+                _patch.object(_httpx, "AsyncClient", side_effect=lambda *a, **kw: _real_ac(transport=_transport_cross, **kw)),
+            ):
+                res_cross = await rt_draw.tools.execute(rt_draw, "draw_image", {"prompt": "一只黑猫"}, images=[])
+            check("draw_ext 切至非百炼主模型时拒绝继承 llm.key_ref 且零外发请求",
+                  "未配置生图" in res_cross and cross_calls == [] and getattr(res_cross, "status", "") == "failed",
+                  f"res={res_cross!r} cross_calls={cross_calls!r}")
+
+            with (
+                _patch.object(_keys, "get", return_value="fixture"),
+                _patch.object(_httpx, "AsyncClient", side_effect=lambda *a, **kw: _real_ac(transport=_transport_cross, **kw)),
+            ):
+                rt_draw.cfg = draw_cfg
+                unknown = await rt_draw.tools.execute(rt_draw, "draw_image", {"prompt": "一只猫"}, images=[])
+            check("生成接口异常不登记为已执行成功", getattr(unknown, "status", None) == "unknown"
+                  and audit.recent(1)[0]["status"] == "unknown", unknown)
 
             # 验证 tool_loop PER_TURN_CAP["draw_image"] == 1
             tl_draw_calls: list[str] = []

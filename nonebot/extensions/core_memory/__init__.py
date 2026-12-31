@@ -10,9 +10,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -81,7 +83,9 @@ class _CoreMemoryStore:
                     snap = self.history_dir / f"{key}-{stamp}-{n}.md"
                     n += 1
                 snap.write_text(old + "\n", encoding="utf-8")
-        p.write_text(text + ("\n" if text else ""), encoding="utf-8")
+        tmp = p.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        tmp.write_text(text + ("\n" if text else ""), encoding="utf-8")
+        os.replace(tmp, p)
         return f"已更新核心内存块 [{key}]（{len(text)}/{self.max_chars} 字）。"
 
     def render_all(self) -> str:
@@ -100,9 +104,13 @@ class _CoreMemoryStore:
         clean = " ".join(str(line or "").strip().lstrip("-·• ").split())[:max_line]
         if len(clean) < 2:
             return "内容太短，未添加。"
+        if _is_suppressed(clean):
+            return "该内容命中当前遗忘/禁提规则，未添加。"
         lines = [ln.strip() for ln in self.read(block).splitlines() if ln.strip()]
         g_new = _grams(clean)
         for ln in lines:
+            if _is_suppressed(ln):
+                continue
             bare = ln.lstrip("-·• ").strip()
             if clean in bare or bare in clean:
                 return f"已有相近条目：{bare}"
@@ -130,7 +138,7 @@ class _CoreMemoryStore:
 
     def save_now(self, items: list[dict]) -> None:
         self.now_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.now_path.with_name(self.now_path.name + ".tmp")
+        tmp = self.now_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
         tmp.write_text(json.dumps(items[-_NOW_MAX:], ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.now_path)
 
@@ -139,10 +147,15 @@ class _CoreMemoryStore:
         out: list[dict] = []
         for it in self.load_now_raw():
             text = str(it.get("text") or "").strip()
-            exp = float(it.get("expires_at") or 0)
-            if not text or exp <= now_ts or _is_suppressed(text):
+            try:
+                exp = float(it.get("expires_at") or 0)
+                stamp = float(it.get("ts") or now_ts)
+                datetime.fromtimestamp(stamp)
+            except (TypeError, OSError, OverflowError, ValueError):
                 continue
-            out.append({"text": text, "ts": float(it.get("ts") or now_ts), "expires_at": exp})
+            if not text or not math.isfinite(exp) or exp <= now_ts or _is_suppressed(text):
+                continue
+            out.append({"text": text, "ts": stamp, "expires_at": exp})
         return out[-_NOW_MAX:]
 
     def render_now(self) -> str:
@@ -156,13 +169,7 @@ class _CoreMemoryStore:
         raw = self.load_now_raw()
         if not raw:
             return
-        now_ts = time.time()
-        kept = [
-            it for it in raw
-            if float(it.get("expires_at") or 0) > now_ts
-            and str(it.get("text") or "").strip()
-            and not _is_suppressed(str(it.get("text") or ""))
-        ]
+        kept = self.active_now()
         if len(kept) != len(raw):
             self.save_now(kept)
 
@@ -228,14 +235,17 @@ class _CoreMemoryStore:
         if arg.startswith("add "):
             return self.append_bullet("style", arg[4:].strip(), max_line=48)
         if not arg or arg == "show":
-            body = self.read("style")
+            body = "\n".join(ln for ln in self.read("style").splitlines() if not _is_suppressed(ln))
             return f"相处边界与纠正规则：\n{body}" if body else "目前还没有记录纠正规则。用法：/corrections add <规则>"
         return "用法：/corrections [show | add <规则>]"
 
 
-async def _judge_correction(core, store: _CoreMemoryStore, user_text: str) -> None:
+async def _judge_correction(core, store: _CoreMemoryStore, user_text: str, *, mid=0, session="") -> None:
+    from app_core.host import audit
     from app_core.storage import forget_policy
 
+    if forget_policy.is_suppressed(text=user_text, msg_ids=[mid]):
+        return
     msgs = [
         {"role": "system", "content": (
             "判断用户这句话是不是在给出「以后长期生效的沟通/行为纠正规则」。"
@@ -258,13 +268,16 @@ async def _judge_correction(core, store: _CoreMemoryStore, user_text: str) -> No
     if not isinstance(data, dict) or not data.get("keep"):
         return
     rule = str(data.get("rule") or "").strip()
-    if not rule or forget_policy.is_suppressed(text=rule):
+    if not rule or forget_policy.is_suppressed(text=rule) or forget_policy.is_suppressed(text=user_text, msg_ids=[mid]):
         return
-    store.append_bullet("style", rule, max_line=48)
+    if store.append_bullet("style", rule, max_line=48).startswith("已更新"):
+        audit.record("core_mem_update", target="style", status="done", actor="system", session=session)
 
 
 def setup(ctx) -> None:
     from app_core.infra.extension_state import TextState
+    from app_core.host import audit
+    from app_core.host.tool_policy import ToolResult
 
     max_chars = int(ctx.config.get("max_block_chars", 400) or 400)
     default_now_ttl = max(1, min(168, int(ctx.config.get("now_ttl_hours", 24) or 24)))
@@ -282,6 +295,12 @@ def setup(ctx) -> None:
     ctx.add_hook("before_prompt", lambda tv: store.render_now() if tv.get("owner") else "")
     ctx.add_hook("forgotten", lambda _view: store.prune_forgotten_now())
 
+    def update_block(_core, args):
+        content = (args or {}).get("content", "")
+        if not content.strip() or _is_suppressed(content):
+            return ToolResult("内容为空或命中遗忘规则，保留原有内存块。", status="failed")
+        return store.write(args.get("block", ""), content)
+
     if bool(ctx.config.get("tools_enabled", True)):
         ctx.add_tool(
             "core_mem_update",
@@ -294,7 +313,7 @@ def setup(ctx) -> None:
                 },
                 "required": ["block", "content"],
             },
-            lambda _core, args: store.write((args or {}).get("block", ""), (args or {}).get("content", "")),
+            update_block,
             read_only=False,
         )
 
@@ -307,7 +326,10 @@ def setup(ctx) -> None:
         if not _CORRECTION_RE.search(user_text) or _EPHEMERAL_RE.search(user_text):
             return
         if hasattr(ctx.core, "spawn_background"):
-            ctx.core.spawn_background(_judge_correction(ctx.core, store, user_text))
+            if audit.write_needs_approval("core_mem_update", {"tools": ctx.tool_config}):
+                return
+            ctx.core.spawn_background(_judge_correction(
+                ctx.core, store, user_text, mid=view.get("inbound_id", 0), session=view.get("session", "")))
 
     ctx.add_hook("after_turn", _after_turn_correction)
     ctx.add_command("coremem", "核心内存块：/coremem [show | set | clear]", lambda cctx: store.handle_cmd(cctx.args or ""))

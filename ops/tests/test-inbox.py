@@ -77,6 +77,16 @@ async def run_checks() -> None:
                   md_ok.is_file() and 'kind: "link"' in text_ok and "测试标题" in text_ok and "已收入箱" in msg_ok,
                   text_ok[:200])
 
+            with patch.object(web, "fetch") as repeat:
+                again, _ = await type(inbox)().capture(text="https://example.com/ok", message_id="m1")
+                check("进程重启后同一飞书事件仍只保存一份，不二次访问链接", again == md_ok and not repeat.called)
+            try:
+                await inbox.capture(image_paths=[str(tmp / "absent.png")], message_id="missing")
+            except FileNotFoundError:
+                check("附件丢失不能产生空白成功记录", len(inbox.recent()) == 1)
+            else:
+                check("附件丢失不能产生空白成功记录", False)
+
             async def _fake_fetch_fail(url: str):
                 raise RuntimeError("boom")
 

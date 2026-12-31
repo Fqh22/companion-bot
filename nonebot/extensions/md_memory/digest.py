@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-_PENDING_NAME = "digest_pending.json"
+from app_core.channel.delivery import is_delivered
+from extensions.md_memory.drafts import _clear_pending, _load_pending, _save_pending, sources, visible
+
 _MAX_ADD = 3
 _MAX_PRUNE = 2
 _MAX_THREAD = 1
@@ -18,10 +19,6 @@ _MAX_TOTAL = 5
 _MAX_DIALOG_CHARS = 24000
 _MAX_ITEM_CHARS = 260
 _SPLIT_SEL_RE = re.compile(r"[\s,，、;；]+")
-
-
-def _pending_path(data_dir: Path) -> Path:
-    return Path(data_dir) / _PENDING_NAME
 
 
 def _grams(s: str) -> set[str]:
@@ -61,35 +58,6 @@ def _is_dup_thread(line: str, cur_threads: str) -> bool:
     return False
 
 
-def _save_pending(data_dir: Path, payload: dict[str, Any]) -> None:
-    p = _pending_path(data_dir)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, p)
-
-
-def _load_pending(data_dir: Path) -> dict[str, Any] | None:
-    p = _pending_path(data_dir)
-    if not p.exists():
-        return None
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("candidates"), list) and data["candidates"]:
-            return data
-    except Exception:  # noqa: BLE001
-        return None
-    return None
-
-
-def _clear_pending(data_dir: Path) -> None:
-    p = _pending_path(data_dir)
-    try:
-        p.unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
 def _parse_candidates(raw: str) -> list[dict[str, Any]]:
     text = str(raw or "").strip()
     if not text:
@@ -119,6 +87,9 @@ def _parse_candidates(raw: str) -> list[dict[str, Any]]:
 def _format_candidates(candidates: list[dict[str, Any]], days: int) -> str:
     lines = [f"待确认记忆修剪草稿（近 {days} 天，共 {len(candidates)} 条）："]
     for idx, item in enumerate(candidates, 1):
+        if not visible(item):
+            lines.append(f"{idx}. 已按遗忘规则隐藏，不能写入。")
+            continue
         kind = str(item.get("kind") or "add")
         if kind == "prune":
             tid = str(item.get("target_id") or "")
@@ -139,9 +110,9 @@ def _format_candidates(candidates: list[dict[str, Any]], days: int) -> str:
     return "\n".join(lines)
 
 
-def show(data_dir: Path) -> str:
+def show(data_dir: Path, session="") -> str:
     pending = _load_pending(data_dir)
-    if not pending:
+    if not pending or (session and pending.get("session") not in (None, "", session)):
         return "当前没有待确认的记忆草稿。用法：/digest [天数] | show | keep <编号|all> | drop"
     days = int(pending.get("days") or 7)
     return _format_candidates(pending["candidates"], days)
@@ -177,6 +148,7 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
         return f"近 {eff_days} 天没有足够的新对话可整理。"
 
     lines: list[str] = []
+    source_ids = set()
     used = 0
     for r in reversed(rows):
         ts = float(r.get("ts") or 0)
@@ -185,10 +157,13 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
         body = " ".join(str(r.get("content") or "").split())[:_MAX_ITEM_CHARS]
         if not body:
             continue
-        entry = f"[{day}] {who}：{body}"
+        mid = int(r.get("id") or 0)
+        entry = f"[{day} #{mid}] {who}：{body}"
         if lines and used + len(entry) + 1 > _MAX_DIALOG_CHARS:
             break
         lines.append(entry)
+        if mid and r.get("role") == "user":
+            source_ids.add(mid)
         used += len(entry) + 1
     lines.reverse()
     if len(lines) < 2:
@@ -209,8 +184,10 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
     cur_threads = ""
     if core_port is not None:
         try:
-            cur_focus = str(core_port.read("focus") or "").strip()
-            cur_threads = str(core_port.read("threads") or "").strip()
+            def clean_block(key):
+                return "\n".join(line for line in str(core_port.read(key) or "").splitlines()
+                                 if not forget_policy.is_suppressed(text=line))
+            cur_focus, cur_threads = clean_block("focus"), clean_block("threads")
         except Exception:  # noqa: BLE001
             cur_focus = ""
             cur_threads = ""
@@ -234,6 +211,7 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
         '- {"kind":"prune","target_id":"已有活跃编号","reason":"过时或与近期事实矛盾的原因"}\n'
         "  最多 2 条；仅在明确已失效或矛盾时提出修剪归档。\n"
         f"{thread_rule}"
+        "每条建议在 source_msg_ids 中列出直接依据的用户消息编号（# 后的整数），没有依据就不记。\n"
         "没有值得动的就返回 {\"candidates\":[]}。只输出 JSON 对象。"
     )
     user = (
@@ -314,14 +292,16 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
             })
             counts["add"] += 1
 
+        candidates[-1]["source_msg_ids"] = sources(item, source_ids)
         if len(candidates) >= _MAX_TOTAL:
             break
 
+    candidates = [candidate for candidate in candidates if visible(candidate)]
     if not candidates:
         _clear_pending(data_dir)
         return f"近 {eff_days} 天没有整理出需要新增、修剪或延续线头的建议。"
 
-    _save_pending(data_dir, {"created_at": time.time(), "days": eff_days, "candidates": candidates})
+    _save_pending(data_dir, {"created_at": time.time(), "session": session, "days": eff_days, "candidates": candidates})
     return _format_candidates(candidates, eff_days)
 
 
@@ -352,7 +332,7 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
     from app_core.storage import forget_policy
 
     pending = _load_pending(data_dir)
-    if not pending:
+    if not pending or (session and pending.get("session") not in (None, "", session)):
         return "当前没有待确认的记忆草稿。先运行 /digest [天数] 生成候选。"
     candidates = pending["candidates"]
     indices = _parse_indices(raw_selector, len(candidates))
@@ -365,6 +345,9 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
     blocked_lines: list[str] = []
     for idx in indices:
         item = candidates[idx]
+        if not visible(item):
+            blocked_lines.append(f"第 {idx+1} 条已隐藏")
+            continue
         kind = str(item.get("kind") or "add").strip().lower()
         if kind == "prune":
             tid = str(item.get("target_id") or "").strip()
@@ -377,7 +360,7 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
                     actor="owner",
                     status="done",
                     session=session,
-                    note=reason[:120],
+                    note=audit.summarize_args({"reason": reason}),
                 )
                 pruned_lines.append(f"- [{tid}] {archived.get('title', tid)}")
         elif kind == "thread":
@@ -397,7 +380,7 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
                 actor="owner",
                 status="done",
                 session=session,
-                note=content[:120],
+                note=audit.summarize_args({"content": content}),
             )
             thread_lines.append(f"- {content}（{res}）")
         else:
@@ -411,7 +394,12 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
             if forget_policy.is_suppressed(text=f"{title}\n{content}"):
                 blocked_lines.append(title)
                 continue
-            meta = store.save(title, content, tags=tags, supersedes=sup, related=rel, source_msg_ids=())
+            try:
+                meta = store.save(title, content, tags=tags, supersedes=sup, related=rel,
+                                  source_msg_ids=item.get("source_msg_ids", ()))
+            except ValueError:
+                blocked_lines.append(f"第 {idx+1} 条的记忆依据已失效")
+                continue
             note = f"id={meta['id']}"
             if sup:
                 note += f" supersedes={sup}"
@@ -419,7 +407,7 @@ def keep(store: Any, data_dir: Path, raw_selector: str,
                 note += f" related={','.join(meta['related'])}"
             audit.record(
                 "digest_keep",
-                target=title,
+                target=meta["id"],
                 actor="owner",
                 status="done",
                 session=session,
@@ -479,9 +467,10 @@ async def run_weekly_draft(
     if not target_session:
         return {"status": "no_session"}
 
+    started = time.time()
     text = await generate(core, store, data_dir, target_session, days=days, core_port=core_port)
     pending = _load_pending(data_dir)
-    if not pending:
+    if not pending or pending.get("created_at", 0) < started or pending.get("session") != target_session:
         return {"status": "silent", "candidates": 0}
 
     pc = getattr(core, "proactive_channels", None)
@@ -493,12 +482,12 @@ async def run_weekly_draft(
     fallback = str(fallback_channel or "").strip().lower()
     used_ch = primary
     sent = await pc.send(payload, primary)
-    if not sent and fallback and fallback != primary:
+    if sent is False and fallback and fallback != primary:
         used_ch = fallback
         sent = await pc.send(payload, fallback)
 
     return {
-        "status": "sent" if sent else "send_failed",
-        "channel": used_ch if sent else "",
+        "status": "sent" if is_delivered(sent) else ("send_failed" if sent is False else "unknown"),
+        "channel": used_ch if is_delivered(sent) else "",
         "candidates": len(pending["candidates"]),
     }

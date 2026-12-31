@@ -9,7 +9,7 @@ import sys
 import types
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from harness import bootstrap, check, report, temp_root
 
@@ -26,7 +26,7 @@ os.environ["DRIVER"] = "~websockets"
     encoding="utf-8",
 )
 
-bootstrap()
+CODE = bootstrap()
 
 
 def _install_lark_stub() -> None:
@@ -456,6 +456,12 @@ async def test_feishu_plugin_branches(tmp: Path) -> None:
             f"captured_ok={captured_ok} sent={sent} staged={len(staged)} sub={len(submitted)}",
         )
 
+        sent.clear()
+        with patch.object(feishu, "_load_image", return_value=None):
+            await feishu._handle(_make_event(message_id="inb-fail", message_type="image",
+                                             content=json.dumps({"image_key": "missing"})))
+        check("飞书图片丢失要明说没有入箱", len(sent) == 1 and "没能存入" in sent[0][2]["text"], sent)
+
         # 7) File loading: valid .txt vs missing file
         sent.clear()
         submitted.clear()
@@ -524,10 +530,83 @@ async def test_feishu_plugin_branches(tmp: Path) -> None:
         check("files.save_image get_image 回落分支受 MAX_BYTES 限制", oversized is None, str(oversized))
 
 
+async def test_qq_plugin_branches() -> None:
+    from plugins import chat as qq
+    from app_core.channel.delivery import DELIVERY_UNKNOWN, is_delivered
+
+    def private(text, *, uid=42, mid=11, media=None):
+        event = Mock(spec=qq.PrivateMessageEvent)
+        event.user_id, event.message_id, event.reply = uid, mid, None
+        event.get_plaintext.return_value = text
+        event.message = media or [qq.MessageSegment.text(text)]
+        return event
+
+    with (patch.object(qq.chat, "send", new=AsyncMock()) as sent,
+          patch.object(qq.core, "stage_inbound", new=AsyncMock(return_value=True)) as stage,
+          patch.object(qq, "_add") as add):
+        await qq._handle(Mock(spec=qq.GroupMessageEvent))
+        await qq._handle(private("/forget raw:1", uid=7))
+        check("QQ 群消息和访客命令不进入私聊或主人历史", not add.called and not stage.called and
+              all("已处理" not in str(c) for c in sent.await_args_list))
+        sent.reset_mock()
+        await qq._handle(private("/ping"))
+        await qq._handle(private("/help"))
+        check("QQ 无运维扩展也能查状态与命令", sent.await_count == 2
+              and "/ping" in str(sent.await_args_list[-1])
+              and "没认出" not in str(sent.await_args_list), str(sent.await_args_list))
+        await qq._handle(private("单独的聊天", uid=7, mid=15))
+        stage.return_value = False
+        await qq._handle(private("单独的聊天", uid=7, mid=15))
+        check("QQ 访客消息独立暂存，同一事件只合并一次",
+              stage.await_args.args[:3] == ("private:7", "qq:7", "15") and add.call_count == 1
+              and add.call_args.args == ("private:7",))
+        stage.return_value = True
+        with (patch.object(qq, "_bot", return_value=object()), patch.object(qq, "save_from_segment", return_value=(None, "")),
+              patch.object(qq.chat, "finish", new=AsyncMock()) as finish,
+              patch.object(qq.core, "persist_inbound", new=AsyncMock()) as persist):
+            await qq._handle(private("请读", mid=16, media=[qq.MessageSegment("file", {})]))
+            check("QQ 文件拒收结束暂存，重启后不重放", finish.called and persist.await_count == 1
+                  and persist.await_args.kwargs["event_ids"] == ("16",)
+                  and "文件未读取" in persist.await_args.args[1] and add.call_count == 1)
+        sent.reset_mock()
+        sent.side_effect = [qq.ActionFailed(retcode=1), {"message_id": 71}]
+        receipt = await qq._send_text("引用测试", reply_id="52")
+        check("QQ 引用明确失败才重试裸文本", is_delivered(receipt) and sent.await_count == 2
+              and "reply" in str(sent.await_args_list[0]) and sent.await_args.args == ("引用测试",))
+        sent.reset_mock()
+        sent.side_effect = TimeoutError()
+        receipt = await qq._send_text("不确定", reply_id="52")
+        check("QQ 回执超时不重复发", receipt is DELIVERY_UNKNOWN and sent.await_count == 1)
+
+
+def test_private_logs() -> None:
+    import io
+    import runpy
+    import nonebot
+    from nonebot.log import logger
+    from unittest.mock import MagicMock
+
+    output = io.StringIO()
+    sink = logger.add(output, format="{message}")
+    try:
+        with (patch.object(nonebot, "init"), patch.object(nonebot, "load_plugin"),
+              patch.object(nonebot, "get_driver", return_value=MagicMock())):
+            runpy.run_path(str(CODE / "bot.py"))
+        for event in ("message.private.friend", "message.group.normal"):
+            logger.opt(colors=True).success(f"<m>OneBot V11 1</m> | [{event}]: Message 5 from 8 PRIVATE_WORDS")
+        logger.warning("verify-log-filter-connection")
+        check("默认框架日志过滤 QQ 私聊与群聊正文，连接故障仍可排查",
+              "PRIVATE_WORDS" not in output.getvalue() and "verify-log-filter-connection" in output.getvalue())
+    finally:
+        logger.remove(sink)
+
+
 async def run_all() -> None:
     await test_inbound_turns()
     await test_outbound_voice(TMP_ROOT)
     await test_feishu_plugin_branches(TMP_ROOT)
+    await test_qq_plugin_branches()
+    test_private_logs()
 
 
 def main() -> int:
