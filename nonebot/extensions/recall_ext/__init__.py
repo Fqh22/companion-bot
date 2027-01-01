@@ -85,7 +85,11 @@ def setup(ctx) -> None:
 
     ctx.add_tool(
         "recall",
-        "Read past notes or the user's earlier messages outside the current conversation window by keyword. Recent days are already in context and casual chitchat does not need recall; call only when older past context would genuinely enrich the reply, never announce tool use, and do not volunteer notes marked sensitive unless the user explicitly asks.",
+        "Look up the user's older notes or messages by keyword only when the current conversation lacks "
+        "a needed fact. Prefer one focused search. If empty, try one different keyword when useful, "
+        "then acknowledge uncertainty. Do not search personal history just because someone else's story "
+        "sounds similar. Answer factual lookups with just the requested facts, without anecdotes or "
+        "links to other events. Never announce tool use or volunteer sensitive notes.",
         {
             "type": "object",
             "properties": {

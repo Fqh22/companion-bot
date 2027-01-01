@@ -6,6 +6,8 @@ import json as _json
 import re
 from typing import Any
 
+from extensions.md_memory.digest_rules import _grams, _is_dup
+
 
 def _cfg_float(cfg: dict, key: str, default: float, *, min_val: float = 0.0) -> float:
     raw = cfg.get(key)
@@ -26,22 +28,6 @@ def _cfg_int(cfg: dict, key: str, default: int, *, min_val: int = 1) -> int:
         return max(min_val, int(raw))
     except (TypeError, ValueError):
         return default
-
-
-def _grams(s: str) -> set[str]:
-    t = "".join(str(s or "").split())
-    return {t[i:i + 2] for i in range(len(t) - 1)} if len(t) >= 2 else ({t} if t else set())
-
-
-def _is_dup(title: str, content: str, existing: list[dict]) -> bool:
-    g_new = _grams(f"{title} {content}")
-    if not g_new:
-        return True
-    for it in existing:
-        g_old = _grams(f"{it['title']} {it['body']}")
-        if g_old and len(g_new & g_old) / len(g_new | g_old) >= 0.65:
-            return True
-    return False
 
 
 def _search_memories(store: Any, args: dict) -> str:
@@ -301,7 +287,19 @@ def register_handlers(ctx: Any, store: Any) -> None:
         days=_cfg_int(idle_map, "days", 3, min_val=1),
     )
     turn_counts: dict[str, int] = {}
-    pending_mentions: dict[str, str] = {}
+    pending_mentions: dict[str, tuple[str, str]] = {}
+
+    async def _delivered(view: dict) -> None:
+        # 仅在同轮确认投递且正文有笔记内容的证据时冷却。宁可漏掉改写，不猜语义。
+        rid = str(view.get("rid") or "")
+        entry = pending_mentions.get(rid)
+        if not entry or not view.get("owner") or entry[0] != view.get("session"):
+            return
+        items = await asyncio.to_thread(store.get_items, [entry[1]])
+        text = str(view.get("text") or "")
+        if items and len(_grams(items[0]["body"]) & _grams(text)) >= 2:
+            pending_mentions.pop(rid, None)
+            cooldown.touch(entry[1])
 
     async def _before_prompt_stable(view: dict) -> str:
         if not topic_index or not view.get("owner"):
@@ -321,11 +319,6 @@ def register_handlers(ctx: Any, store: Any) -> None:
     async def _after_turn(view: dict) -> None:
         if not view.get("owner"):
             return
-        rid = str(view.get("rid") or "")
-        if rid:
-            ref = pending_mentions.pop(rid, "")
-            if ref and str(view.get("reply") or view.get("reply_text") or "").strip():
-                cooldown.touch(ref)
         user_text = str(view.get("user_text") or "").strip()
         if not user_text or user_text.startswith("/"):
             return
@@ -347,6 +340,7 @@ def register_handlers(ctx: Any, store: Any) -> None:
             ctx.core.spawn_background(_extract_memories(ctx, store, session))
 
     def _scrub_artifacts(_view: dict) -> None:
+        pending_mentions.clear()
         redact(ctx.data_dir)
         redact_shadow(ctx.data_dir, store=store)
         cooldown.prune_suppressed(store=store)
@@ -356,4 +350,6 @@ def register_handlers(ctx: Any, store: Any) -> None:
     ctx.add_hook("shutdown", lambda _view: stager.cancel_all())
     ctx.add_hook("before_prompt_stable", _before_prompt_stable)
     ctx.add_hook("before_prompt", _before_prompt)
+    if recall_mode == "live":
+        ctx.add_hook("delivered", _delivered)
     ctx.add_hook("after_turn", _after_turn)

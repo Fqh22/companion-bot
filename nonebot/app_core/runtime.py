@@ -490,13 +490,15 @@ class Runtime(HistoryMixin):
         )
         return SimpleNamespace(voice=want_voice, read_aloud=read_aloud, draw=False)
 
-    async def record_delivery(self, session, text, **kwargs):
+    async def record_delivery(self, session, text, *, reply_rid="", **kwargs):
         if not text.strip():
             return 0
         recorder = self.extensions.resolve("delivery.record") or conversation_store.record_delivery
         kwargs.setdefault("track_followup", self.is_owner(session))
         mid = await asyncio.to_thread(recorder, DB, session, text, **kwargs)
-        await self.extensions.emit("delivered", {"session": session, "owner": self.is_owner(session),
+        timing = current.get()
+        rid = reply_rid or kwargs.get("turn_id") or (timing.rid if timing else "")
+        await self.extensions.emit("delivered", {"session": session, "owner": self.is_owner(session), "rid": rid,
                                                 "message_id": mid, "text": text})
         return mid
 
@@ -575,7 +577,10 @@ class Runtime(HistoryMixin):
 
         stable, dynamic = await self.extensions.context(view, int(self._kernel.get("context_chars", 4000)))
         persona = self.persona_for(session).get("system_prompt", "")
-        system = "\n\n".join(x for x in (persona, _BASE_GUARD, stable) if x)
+        hint = ""
+        if view.get("owner") and self.cfg["llm"].get("history_hint", True) and not (images and self.vision_model):
+            hint = getattr(self.llm, "history_hint", "")
+        system = "\n\n".join(x for x in (persona, _BASE_GUARD, hint, stable) if x)
         messages = [{"role": "system", "content": system}] if system else []
         messages.extend(_format_history_row(row) for row in history)
         quote = str(quote_text or "").strip()
@@ -697,7 +702,7 @@ class Runtime(HistoryMixin):
             "reply_chars": len(text or ""),
         }
         if text and not defer_history:
-            await self.record_delivery(session, text)
+            await self.record_delivery(session, text, reply_rid=view["rid"])
         await self.extensions.emit("after_turn", dict(view, reply=text, reply_text=text, inbound_id=ACTIVE_INBOUND_ID.get()))
         return chunks, outgoing
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 from extensions.md_memory.drafts import sources, visible
@@ -55,29 +54,29 @@ def _is_dup_thread(line: str, cur_threads: str) -> bool:
 
 
 def _parse_candidates(raw: str) -> list[dict[str, Any]]:
+    """仅完整 JSON 能推进整理进度。兼容旧模型的数组及完整代码块。"""
     text = str(raw or "").strip()
-    if not text:
-        return []
-    parsed: Any = None
-    try:
-        parsed = json.loads(text)
-    except Exception:  # noqa: BLE001
-        m_obj = re.search(r"\{[\s\S]*\}", text)
-        m_arr = re.search(r"\[[\s\S]*\]", text)
-        for cand in (m_obj.group(0) if m_obj else "", m_arr.group(0) if m_arr else ""):
-            if not cand:
-                continue
-            try:
-                parsed = json.loads(cand)
-                break
-            except Exception:  # noqa: BLE001
-                continue
-    if isinstance(parsed, dict):
-        items = parsed.get("candidates")
-        return list(items) if isinstance(items, list) else []
-    if isinstance(parsed, list):
-        return parsed
-    return []
+    if text.startswith("```") and text.endswith("```"):
+        text = text[3:-3].removeprefix("json").strip()
+    parsed = json.loads(text)
+    items = parsed.get("candidates") if isinstance(parsed, dict) else parsed
+    if not isinstance(items, list):
+        raise ValueError("invalid digest envelope")
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("invalid digest item")
+        kind = item.get("kind", "add")
+        if kind in ("prune", "resolve"):
+            value = item.get("target_id") or item.get("id")
+        elif kind in ("add", "thread"):
+            if kind == "add" and not (isinstance(item.get("title"), str) and item["title"].strip()):
+                raise ValueError("missing digest title")
+            value = item.get("content")
+        else:
+            raise ValueError("unknown digest action")
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("invalid digest fields")
+    return items
 
 
 def _format_add_badge(item: dict[str, Any]) -> str:

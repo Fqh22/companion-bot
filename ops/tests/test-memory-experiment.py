@@ -150,10 +150,15 @@ async def run_extra_checks(MemoryItem, choose, suppressed) -> None:
         ("我在帮朋友准备设计面试", "silent"),
         ("我刚看了个讲设计面试的视频", "silent"),
         ("先不说设计面试了", "silent"),
+        ("别提了，设计面试真考了！", "mention"),
+        ("评论区都在笑那个设计面试翻车的博主", "silent"),
     ]
     for query, want in cases:
         got = choose(query, [], [interview], owner=True, suppressed=suppressed).action
         assert got == want, f"interview case {query!r}: got={got}, want={want}"
+
+    assert choose("它今天又掉毛了", ["我上次去设计面试"], [interview],
+                  owner=True, suppressed=suppressed).action == "silent"
 
     # 冷却期：非显式询问时压制近期刚提过的条目，用户主动问仍放行
     assert choose(
@@ -220,7 +225,7 @@ async def run_extra_checks(MemoryItem, choose, suppressed) -> None:
         complete=_reckless_llm, owner=True, suppressed=suppressed,
     )
     assert s_llm_dec.action == "silent", f"LLM arbiter must clamp sensitive mention when direct<2: {s_llm_dec}"
-    print("- 额外回归：设计面试 5 场景、冷却期、完结降权、habit、_EXPLICIT_ASK_RE、verify ref 与 sensitive 硬兜底均 PASS。")
+    print("- 额外回归：设计面试与转场、冷却期、完结降权、habit、_EXPLICIT_ASK_RE、verify ref 与 sensitive 硬兜底均 PASS。")
 
 
 if __name__ == "__main__":

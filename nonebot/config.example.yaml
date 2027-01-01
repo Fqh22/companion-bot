@@ -46,6 +46,8 @@ llm:
   model: deepseek-chat
   # 主模型不支持直接看图时，带图轮自动切至此视觉模型；留空沿用主模型。
   vision_model: ""
+  # 仅为 TokenHub hy4-flash 主人聊天加话题边界提示。复测新版本时可关闭。
+  history_hint: true
   temperature: 1.0
   # 推理模式下思考与正文共享额度，设宽松上限防止截断半句话。
   max_tokens: 8192
@@ -148,6 +150,7 @@ image:
 
 # /usage 示例单价（元 / 百万 token），请按自己的计费方案调整。未登记模型显示「未配单价」。
 pricing:
+  hy4-flash: {in: 0.5, out: 2.0, cache_in: 0.02}
   deepseek-flash:
     in: 2.0
     out: 8.0

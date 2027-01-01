@@ -44,6 +44,50 @@ class BrokenStream(httpx.AsyncByteStream):
         raise httpx.ReadError("synthetic")
 
 
+async def hy_route_cases():
+    route = llm.ModelRoute("https://tokenhub.tencentmaas.com/v1/chat/completions", "openai_compatible", "tokenhub")
+    gateway = llm.LLM(ROOT / "test.db", api=route.api, model="hy4-flash", route=route,
+                      temperature=1, max_tokens=8192, thinking=True, summary_model="hy4-flash",
+                      summary_max=160, summary_retry="hy4-flash", summary_thinking=False, summary_route=route)
+    gateway.key_fn = lambda: "test"
+    gateway.record_usage = AsyncMock()
+    seen = []
+
+    def respond(req):
+        body = json.loads(req.content)
+        seen.append(body)
+        if body.get("stream"):
+            return httpx.Response(200, content=event({"content": "好"}, "stop") + b"data: [DONE]\n\n")
+        return httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": "{}"}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        with patch.object(llm, "_http", return_value=client):
+            await gateway.stream([])
+            await gateway.stream([], thinking=False)
+            result = await gateway.summarize([], json_mode=True)
+    check("混元聊天默认思考，关闭只影响指定请求",
+          "thinking" not in seen[0] and all(p.get("thinking") == {"type": "disabled"} for p in seen[1:]))
+    check("摘要耗尽扩容预算后拒绝截断的伪 JSON",
+          not result and [p["max_tokens"] for p in seen[2:]] == [160, 320])
+    plan = llm.ModelRoute("https://token-plan.cn-beijing.maas.aliyuncs.com/v1/chat/completions",
+                          "openai_compatible", "qwen_token_plan")
+    for stream in (True, False):
+        light = plan.request_fields([], thinking=False, stream=stream, model="glm-5.4")
+        chat = plan.request_fields([], thinking=True, stream=stream, model="glm-5.4")
+        summary = plan.request_fields([], thinking=False, stream=stream, model="qwen4-max")
+        check(f"百炼 GLM 保持默认，轻量模式用 low，千问关闭思考 stream={stream}",
+              light.get("reasoning_effort") == "low" and "enable_thinking" not in light
+              and "reasoning_effort" not in chat and "enable_thinking" not in chat
+              and summary.get("enable_thinking") is False and "reasoning_effort" not in summary)
+    check("话题提示限定到 TokenHub 混元 Flash",
+          bool(gateway.history_hint) and not route.history_hint("unrelated")
+          and not llm.ModelRoute("https://model.invalid").history_hint("hy4-flash"))
+    check("混元参数不扩散到其他模型或域名",
+          "thinking" not in route.request_fields([], model="unrelated", thinking=False)
+          and "thinking" not in llm.ModelRoute("https://model.invalid", "openai_compatible").request_fields(
+              [], model="hy4-flash", thinking=False))
+
+
 async def model_cases():
     gateway = llm.LLM(ROOT / "test.db", api="https://model.invalid/chat", model="fake",
                       temperature=1, max_tokens=200, thinking=False, summary_model="fake",
@@ -233,6 +277,7 @@ async def approval_cases():
 
 
 async def main():
+    await hy_route_cases()
     await model_cases()
     await tool_cases()
     await approval_cases()

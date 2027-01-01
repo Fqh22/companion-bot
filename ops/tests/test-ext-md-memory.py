@@ -486,6 +486,17 @@ async def _run_stage123_checks(rt_mod, paths, audit, forget_policy, md_mod2) -> 
               and "mention=1" in (shadow_out or "")
               and "分歧 1/1" in (shadow_out or ""),
               f"dyn={dynamic!r}\nshadow={shadow_out}")
+        for expected, invalid in enumerate(("", "{}", '{"action":"mention","ref":"missing"}'), 2):
+            s_replies[:] = [invalid]
+            await rt_s.extensions.context({"owner": True, "session": sess, "user_text": "设计面试是哪天"})
+            for _ in range(50):
+                if len((m_dir / "recall_shadow.jsonl").read_text(encoding="utf8").splitlines()) >= expected:
+                    break
+                await asyncio.sleep(0.02)
+        report_text = shadow_mod.summarize_shadow(m_dir, store=store)
+        check("裁判空响应与非法结果不伪装成分歧率中的一致样本",
+              "分歧 1/1" in report_text and "empty=1" in report_text and "invalid=2" in report_text
+              and "query_preview" not in (m_dir / "recall_shadow.jsonl").read_text(encoding="utf8"), report_text)
         # 冷却期 Tracker 写入/读取/过期
         cd = shadow_mod.CooldownTracker(m_dir, ttl_hours=48)
         cd.touch(m_on["id"], now_ts=1000.0)
@@ -542,6 +553,12 @@ async def _run_stage123_checks(rt_mod, paths, audit, forget_policy, md_mod2) -> 
         check("IdleStager 未满空闲时长跳过", r_idle["status"] == "skip_idle", str(r_idle))
         await rt_s.persist_inbound(sess, "今天中午吃了碗热汤面")
         await rt_s.record_delivery(sess, "听起来很暖胃。")
+        before = stager._load_state()
+        for broken in ("", '{"candidates":[', '{}', '{"candidates":[{}]}', '{"candidates":[]} trailing'):
+            s_replies[:] = [broken]
+            failed = await stager.maybe_stage(rt_s, store, sess, now_ts=2000.0)
+            check("空闲摘要损坏保留水位 " + repr(broken),
+                  failed["status"] == "error" and stager._load_state() == before, str(failed))
         s_replies[:] = ['{"candidates":[]}']
         r_noop = await stager.maybe_stage(rt_s, store, sess, now_ts=2000.0)
         r_few = await stager.maybe_stage(rt_s, store, sess, now_ts=2500.0)
@@ -762,8 +779,17 @@ async def _run_chain_hardening_checks(rt_s, m_dir, store, sess, paths, audit, fo
             {"owner": True, "session": sess, "user_text": "周末去香山看红叶怎么走", "rid": "r-ok"}
         )
         await rt_live.extensions.emit("after_turn", {"owner": True, "session": sess, "user_text": "周末去香山看红叶怎么走", "rid": "r-ok", "reply": "早点出门人少"})
+        check("只生成或只提供记忆不冷却", m_live["id"] not in cd_live.active_refs())
+        await rt_live.record_delivery(sess, "早点出门人少", reply_rid="r-ok")
+        check("已送达但未提到记忆不冷却", m_live["id"] not in cd_live.active_refs())
+        await rt_live.extensions.context(
+            {"owner": True, "session": sess, "user_text": "周末去香山看红叶怎么走", "rid": "r-real"}
+        )
+        await rt_live.record_delivery(sess, "香山看红叶最好早点去。", reply_rid="unrelated")
+        check("其他轮次的送达不冷却本轮", m_live["id"] not in cd_live.active_refs())
+        await rt_live.record_delivery(sess, "香山看红叶最好早点去。", reply_rid="r-real")
         cooled = m_live["id"] in cd_live.active_refs()
-        check("live 模式延迟冷却：空回复不冷却，成功回复后才冷却",
+        check("live 模式延迟冷却：空回复不冷却，同轮送达并提及才冷却",
               "香山" in dyn_live and not_cooled and cooled,
               f"dyn={dyn_live!r} not_cooled={not_cooled} cooled={cooled}")
     finally:

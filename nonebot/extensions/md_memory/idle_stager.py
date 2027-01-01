@@ -71,9 +71,6 @@ class IdleStager:
     def _load_state(self) -> dict[str, Any]:
         return _load_idle_state(self.data_dir)
 
-    def _save_state(self, last_msg_id: int, ts: float) -> None:
-        advance_idle_watermark(self.data_dir, last_msg_id, ts)
-
     def cancel_all(self) -> None:
         for task in list(self._tasks.values()):
             if not task.done():
@@ -121,21 +118,12 @@ class IdleStager:
             if not session or not hasattr(core, "recent_messages_since"):
                 return {"status": "unsupported"}
             last_id = int(self._load_state().get("last_staged_msg_id") or 0)
-            rows = await core.recent_messages_since(session, now - self.days * 86400, limit=120)
-            new_ids = [int(r.get("id") or 0) for r in rows if int(r.get("id") or 0) > last_id]
-            if len(new_ids) < self.min_messages:
-                return {"status": "skip_few", "new_messages": len(new_ids)}
-            max_id = max(new_ids)
-            result = await _digest.generate(
+            result = await _digest.generate_result(
                 core, store, self.data_dir, session,
-                days=self.days, core_port=core_port,
+                days=self.days, core_port=core_port, min_messages=self.min_messages,
                 after_id=last_id, preserve_pending=True,
             )
-            text = str(result or "")
-            if text.startswith("生成记忆候选失败"):
-                return {"status": "error"}
-            if text.startswith("已有待确认草稿"):
-                return {"status": "skip_pending"}
-            advance_idle_watermark(self.data_dir, max_id, now)
-            staged = _load_pending(self.data_dir) is not None
-            return {"status": "staged" if staged else "noop", "last_msg_id": max_id}
+            if result.status not in ("noop", "staged"):
+                return {"status": result.status}
+            advance_idle_watermark(self.data_dir, result.max_id, now)
+            return {"status": result.status, "last_msg_id": result.max_id}

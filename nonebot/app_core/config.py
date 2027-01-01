@@ -42,6 +42,7 @@ DEFAULTS = {
         "model": "deepseek-chat",
         # 可选视觉模型：当主聊天模型为纯文本（如 glm-4.7）时，带图/视频分镜轮自动切至此模型（如 glm-4.6v）。
         "vision_model": "",
+        "history_hint": True,
         "temperature": 1.0,
         "max_tokens": 8192,
         # 单次回复最多几轮工具调用。每多一轮就多一次完整 LLM 调用（约 +1.5s）。
@@ -124,6 +125,7 @@ DEFAULTS = {
     "pricing": {
         # 按 DeepSeek 官网高峰价估算（闲时 5 折）。
         # cache_in 为缓存命中输入单价。
+        "hy4-flash": {"in": 0.5, "out": 2.0, "cache_in": 0.02},
         "deepseek-flash": {"in": 2.0, "out": 8.0, "cache_in": 0.04},
         "deepseek-chat": {"in": 2.0, "out": 8.0, "cache_in": 0.04},
         "deepseek-reasoner": {"in": 2.0, "out": 8.0, "cache_in": 0.04},

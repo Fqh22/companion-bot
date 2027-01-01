@@ -15,6 +15,13 @@ class ModelRoute:
     protocol: str = "deepseek"
     key_ref: str = "deepseek"
 
+    def history_hint(self, model: str) -> str:
+        """可撤销的中文话题边界提示，限当前已测试的 TokenHub 模型。"""
+        if model == "hy4-flash" and provider_host(self.api, "tokenhub.tencentmaas.com"):
+            return ("以用户最后一句为中心。先判断它本身能不能独立接话。能，就当作没看过历史来接，"
+                    "尤其不要在结尾顺带补一句旧事。只有对方明确问起或缺少指代时才取用必要的背景。")
+        return ""
+
     def request_fields(self, messages: list[dict], *, thinking: bool, stream: bool = False,
                        model: str = "", native_search: bool = False, thinking_budget: int = 0,
                        reasoning_effort: str = "") -> dict:
@@ -35,12 +42,21 @@ class ModelRoute:
                 for message in messages
             ]
         }
+        # Hy4 默认思考。只为明确支持这个协议的模型发送关闭参数。
+        if (not thinking and model in {"hy4-flash", "hy4"}
+                and provider_host(self.api, "tokenhub.tencentmaas.com")):
+            fields["thinking"] = {"type": "disabled"}
         if provider_host(self.api, "aliyuncs.com"):
+            # 百炼 GLM-5.4 不支持禁用思考。用最低强度兼容轻量请求，保留聊天默认档。
+            glm54 = model.lower() in {"glm-5.4", "zhipu/glm-5.4"}
             if not thinking:
-                fields["enable_thinking"] = False
+                if glm54:
+                    fields["reasoning_effort"] = "low"
+                else:
+                    fields["enable_thinking"] = False
             if native_search:
                 fields["enable_search"] = True
-            if thinking and int(thinking_budget or 0) > 0:
+            if thinking and not glm54 and int(thinking_budget or 0) > 0:
                 fields["thinking_budget"] = int(thinking_budget)
         effort = str(reasoning_effort or "").strip().lower()
         if thinking and effort:

@@ -2,7 +2,7 @@
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 MEMORY_KINDS = ("preference", "habit", "milestone", "ongoing", "sensitive")
 MEMORY_STATUSES = ("active", "resolved")
@@ -52,19 +52,18 @@ def terms(text: str) -> set[str]:
             out.update(fragment[i:i + 2] for i in range(len(fragment) - 1))
     return out
 
-_REFUSAL_RE = re.compile(r"别提|不聊|换个话题|先不说|忘掉")
-_STRONG_CONT_RE = re.compile(r"终于|那件事|那个|这次|到时候|又要|结果出来|搞定了|签证|接它|他|她|它")
+_REFUSAL_RE = re.compile(r"别提(?!了[，,].+)|不聊|换个话题|先不说|忘掉|不想再?提")
+_STRONG_CONT_RE = re.compile(r"终于|那件事|那个|这次|到时候|又要|结果出来|搞定了|签证|接它")
 _MEDIA_RE = re.compile(
     r"(?:看(?:了|到|过)?|刷(?:了|到)|听(?:了|到))[^，。！？?!]{0,12}(电影|剧|视频|新闻|帖子|文章|小说|综艺|直播)"
 )
-_THIRD_PARTY_RE = re.compile(r"(朋友|同事|同学|别人|网友|邻居|老板|室友|闺蜜|哥们)")
+_THIRD_PARTY_RE = re.compile(r"(朋友|同事|同学|别人|网友|博主|邻居|老板|室友|闺蜜|哥们)")
 _FOR_THIRD_PARTY_RE = re.compile(
-    r"(?:帮|陪|给|替|听|跟)[^，。！？?!]{0,4}(?:朋友|同事|同学|别人|网友|邻居|老板|室友|闺蜜|哥们)"
+    r"(?:帮|陪|给|替|听|跟)[^，。！？?!]{0,4}" + _THIRD_PARTY_RE.pattern
 )
 _EXPLICIT_ASK_RE = re.compile(
     r"还记得|上次说|之前说|哪天|叫什么|在哪|什么时候|忘了|帮我回忆|我那(?:场|次|个|份).{0,8}(?:是|在|几|哪|吗|\?|？)"
 )
-_JSON_OBJ_RE = re.compile(r"\{[\s\S]*\}")
 
 
 @dataclass(frozen=True)
@@ -72,6 +71,7 @@ class Decision:
     action: str = "silent"
     context: str = ""
     ref: str = ""
+    source: str = "rule"
 
 
 def _filter_candidates(current, candidates, *, owner, suppressed, recently_mentioned=()):
@@ -149,24 +149,28 @@ def choose(current, recent, candidates, *, owner, suppressed, recently_mentioned
     score, best = ranked[0]
     if len(ranked) > 1 and score == ranked[1][0]:
         return Decision("verify", "先问清具体指哪件事，不猜测细节。")
-    if best.confidence < 0.7:
-        return Decision("verify", "先问清具体指哪件事，不猜测细节。", best.ref)
-    if best.type == "profile" or best.payload.get("kind") == "habit":
-        return Decision("implicit", "先倾听，尊重既有表达偏好，不复述背景。", best.ref)
     if any(best.text in text for text in recent[-2:]):
         return Decision()
-    return Decision("mention", best.text, best.ref)
+    return _use_item(best)
+
+
+def _use_item(item, action="mention"):
+    if action == "verify" or item.confidence < 0.7:
+        return Decision("verify", "先问清具体指哪件事，不猜测细节。", item.ref)
+    if action == "implicit" or item.type == "profile" or item.payload.get("kind") == "habit":
+        return Decision("implicit", "先倾听，尊重既有表达偏好，不复述背景。", item.ref)
+    return Decision("mention", item.text, item.ref)
 
 
 async def choose_with_llm(current, recent, candidates, *, complete, owner, suppressed,
                           recently_mentioned=()):
-    """Xiaojiujiu-inspired silence vs mention arbiter with safe rule fallback."""
+    """只统计真实裁判结果。失败时不主动注入私人记忆。"""
     eligible = _filter_candidates(
         current, candidates, owner=owner, suppressed=suppressed,
         recently_mentioned=recently_mentioned,
     )
     if not eligible:
-        return Decision()
+        return Decision(source="skipped")
     lines = []
     by_ref = {}
     for item in eligible[:8]:
@@ -197,32 +201,29 @@ async def choose_with_llm(current, recent, candidates, *, complete, owner, suppr
     )
     try:
         res = await complete([{"role": "user", "content": prompt}])
-        raw = res.get("content", "") if isinstance(res, dict) else str(res or "")
-        match = _JSON_OBJ_RE.search(raw)
-        data = json.loads(match.group(0) if match else raw.strip())
-        action = str(data.get("action") or "silent").strip().lower()
-        ref = str(data.get("ref") or "").strip()
-        if action not in ("silent", "mention", "implicit", "verify"):
-            raise ValueError(f"invalid action: {action}")
-        if action == "silent":
-            return Decision("silent")
-        item = by_ref.get(ref)
-        if item is None:
-            return Decision("silent")
-        if item.payload.get("sensitive") and len(terms(item.text) & terms(current)) < 2:
-            return Decision("silent")
-        if action == "verify" or item.confidence < 0.7:
-            return Decision("verify", "先问清具体指哪件事，不猜测细节。", item.ref)
-        if action == "implicit" or item.type == "profile" or item.payload.get("kind") == "habit":
-            return Decision("implicit", "先倾听，尊重既有表达偏好，不复述背景。", item.ref)
-        if any(item.text in text for text in recent[-2:]):
-            return Decision("silent")
-        return Decision("mention", item.text, item.ref)
     except Exception:
-        return choose(
-            current, recent, candidates, owner=owner, suppressed=suppressed,
-            recently_mentioned=recently_mentioned,
-        )
+        return Decision(source="request_error")
+    raw = res.get("content") if isinstance(res, dict) else res
+    if not isinstance(raw, str) or not raw.strip():
+        return Decision(source="empty")
+    try:
+        data = json.loads(raw.strip())
+    except ValueError:
+        return Decision(source="invalid")
+    if not isinstance(data, dict):
+        return Decision(source="invalid")
+    action = str(data.get("action") or "").strip().lower()
+    if action == "silent":
+        return Decision(source="llm")
+    item = by_ref.get(str(data.get("ref") or "").strip())
+    if action not in ("mention", "implicit", "verify") or item is None:
+        return Decision(source="invalid")
+    if item.payload.get("sensitive") and len(terms(item.text) & terms(current)) < 2:
+        return Decision(source="guarded")
+    if any(item.text in text for text in recent[-2:]):
+        return Decision(source="guarded")
+    decision = _use_item(item, action)
+    return replace(decision, source="llm" if decision.action == action else "guarded")
 
 
 def setup(ctx):

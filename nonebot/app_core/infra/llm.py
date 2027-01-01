@@ -89,6 +89,7 @@ class LLM:
         self.summary_route = summary_route
         self.api = self.route.api
         self.model = model
+        self.history_hint = self.route.history_hint(model) if isinstance(self.route, ModelRoute) else ""
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.thinking = thinking
@@ -133,15 +134,11 @@ class LLM:
         active_model = model or self.model
         is_chat = purpose == "chat"
         has_tool_msg = any(m.get("role") == "tool" for m in messages)
-        rf = (active.request_fields(messages, thinking=think, model=active_model,
-                                    native_search=self.native_search and is_chat and not has_tool_msg,
-                                    thinking_budget=self.thinking_budget if is_chat else 0,
-                                    reasoning_effort=(self.reasoning_effort if is_chat else ""))
-              if "reasoner" in active_model
-              else active.request_fields(messages, thinking=think,
-                                         native_search=self.native_search and is_chat and not has_tool_msg,
-                                         thinking_budget=self.thinking_budget if is_chat else 0,
-                                         reasoning_effort=(self.reasoning_effort if is_chat else "")))
+        rf = active.request_fields(
+            messages, thinking=think, model=active_model,
+            native_search=self.native_search and is_chat and not has_tool_msg,
+            thinking_budget=self.thinking_budget if is_chat else 0,
+            reasoning_effort=self.reasoning_effort if is_chat else "")
         payload = {"model": active_model,
                    "temperature": self.temperature if temperature is None else temperature,
                    "max_tokens": max_tokens or self.max_tokens,
@@ -188,7 +185,7 @@ class LLM:
                 fr = ch.get("finish_reason")
                 if fr == "length":
                     log.warning("输出截断，不执行未完成的工具调用（%d 字）", len(content))
-                    if msg.get("tool_calls"):
+                    if msg.get("tool_calls") or purpose == "summary":
                         return {"content": "", "stream_finished": False}
                 elif fr not in (None, "stop", "tool_calls"):
                     log.warning("finish_reason=%s，忽略未确认的输出（%d 字）", fr, len(content))
@@ -220,22 +217,16 @@ class LLM:
 
         只在首段内容和工具调用均未产生时重试可恢复的传输异常。
 
-        thinking=None 用默认；False 给闲聊轮——思考模式先规划结构再写，
-        天然产出「总—分—总」，还会让 temperature 失效。
+        thinking=None 沿用设置，能力与请求参数由对应供应商路由处理。
         """
         think = self.thinking if thinking is None else bool(thinking)
         active = route or self.route
         active_model = model or self.model
         has_tool_msg = any(m.get("role") == "tool" for m in messages)
-        rf = (active.request_fields(messages, thinking=think, stream=True, model=active_model,
-                                    native_search=self.native_search and not has_tool_msg,
-                                    thinking_budget=self.thinking_budget,
-                                    reasoning_effort=self.reasoning_effort)
-              if "reasoner" in active_model
-              else active.request_fields(messages, thinking=think, stream=True,
-                                         native_search=self.native_search and not has_tool_msg,
-                                         thinking_budget=self.thinking_budget,
-                                         reasoning_effort=self.reasoning_effort))
+        rf = active.request_fields(
+            messages, thinking=think, stream=True, model=active_model,
+            native_search=self.native_search and not has_tool_msg,
+            thinking_budget=self.thinking_budget, reasoning_effort=self.reasoning_effort)
         payload = {"model": active_model,
                    "temperature": self.temperature,
                    "max_tokens": max_tokens or self.max_tokens,

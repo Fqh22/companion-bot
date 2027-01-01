@@ -6,7 +6,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from app_core.channel.delivery import is_delivered
 from extensions.md_memory.digest_rules import (
@@ -64,22 +64,32 @@ def _summarize_active_item(it: dict[str, Any]) -> str:
     return f"- [{it['id']}]{tag_part} {it['title']}：{snippet}"
 
 
-async def generate(core: Any, store: Any, data_dir: Path, session: str,
-                   *, days: int = 7, core_port: Any = None,
-                   after_id: int = 0, preserve_pending: bool = False) -> str:
+class DigestResult(NamedTuple):
+    status: str
+    text: str
+    max_id: int = 0
+
+
+async def generate(core, store, data_dir, session, **options) -> str:
+    return (await generate_result(core, store, data_dir, session, **options)).text
+
+
+async def generate_result(core: Any, store: Any, data_dir: Path, session: str,
+                          *, days: int = 7, core_port: Any = None, min_messages: int = 2,
+                          after_id: int = 0, preserve_pending: bool = False) -> DigestResult:
     from app_core.storage import forget_policy
 
     eff_days = max(1, min(30, int(days or 7)))
     if not session or not hasattr(core, "recent_messages_since"):
-        return "当前会话不支持生成记忆候选。"
+        return DigestResult("unsupported", "当前会话不支持生成记忆候选。")
     since_ts = time.time() - eff_days * 86400
     rows = await core.recent_messages_since(session, since_ts, limit=300)
     if after_id > 0:
         rows = [r for r in rows if int(r.get("id") or 0) > int(after_id)]
-    if len(rows) < 2:
+    if len(rows) < min_messages:
         if not preserve_pending:
             _clear_pending(data_dir)
-        return f"近 {eff_days} 天没有足够的新对话可整理。"
+        return DigestResult("skip_few", f"近 {eff_days} 天没有足够的新对话可整理。")
     max_msg_id = max((int(r.get("id") or 0) for r in rows), default=0)
 
     lines: list[str] = []
@@ -102,8 +112,9 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
         used += len(entry) + 1
     lines.reverse()
     if len(lines) < 2:
-        _clear_pending(data_dir)
-        return f"近 {eff_days} 天没有足够的新对话可整理。"
+        if not preserve_pending:
+            _clear_pending(data_dir)
+        return DigestResult("skip_few", f"近 {eff_days} 天没有足够的新对话可整理。")
 
     existing_items = await asyncio.to_thread(store.list_items, None)
     active_by_id = {str(it["id"]): it for it in existing_items}
@@ -137,10 +148,14 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
     try:
         raw = await _call_summary(core, [{"role": "system", "content": system}, {"role": "user", "content": user}])
     except Exception as exc:  # noqa: BLE001
-        return f"生成记忆候选失败（{type(exc).__name__}）。"
+        return DigestResult("error", f"生成记忆候选失败（{type(exc).__name__}）。")
+    try:
+        items = _parse_candidates(raw)
+    except ValueError:
+        return DigestResult("error", "生成记忆候选失败（未收到完整有效的候选数据），已保留原进度。")
 
     candidates = normalize_candidates(
-        _parse_candidates(raw),
+        items,
         active_by_id=active_by_id,
         existing_items=existing_items,
         cur_threads=cur_threads,
@@ -151,15 +166,15 @@ async def generate(core: Any, store: Any, data_dir: Path, session: str,
     if not candidates:
         if not preserve_pending:
             _clear_pending(data_dir)
-        return f"近 {eff_days} 天没有整理出需要新增、完结、修剪或延续线头的建议。"
+        return DigestResult("noop", f"近 {eff_days} 天没有整理出需要新增、完结、修剪或延续线头的建议。", max_msg_id)
 
     if preserve_pending and _load_pending(data_dir) is not None:
-        return "已有待确认草稿，已保留原草稿。"
+        return DigestResult("skip_pending", "已有待确认草稿，已保留原草稿。")
     _save_pending(data_dir, {
         "created_at": time.time(), "session": session, "days": eff_days,
         "max_msg_id": max_msg_id, "candidates": candidates,
     })
-    return _format_candidates(candidates, eff_days)
+    return DigestResult("staged", _format_candidates(candidates, eff_days), max_msg_id)
 
 
 def _parse_indices(raw_selector: str, total: int) -> list[int] | None:
@@ -343,7 +358,10 @@ async def run_weekly_draft(
         return {"status": "no_session"}
 
     started = time.time()
-    text = await generate(core, store, data_dir, target_session, days=days, core_port=core_port)
+    result = await generate_result(core, store, data_dir, target_session, days=days, core_port=core_port)
+    if result.status == "error":
+        return {"status": "error", "candidates": 0}
+    text = result.text
     pending = _load_pending(data_dir)
     if not pending or pending.get("created_at", 0) < started or pending.get("session") != target_session:
         return {"status": "silent", "candidates": 0}

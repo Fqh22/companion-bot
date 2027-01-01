@@ -120,7 +120,7 @@ async def collect_recent(ctx: Any, session: str, user_text: str) -> list[str]:
         for r in rows:
             if r.get("role") != "user":
                 continue
-            if cur_mid > 0 and int(r.get("id") or 0) == cur_mid:
+            if cur_mid > 0 and int(r.get("id") or 0) >= cur_mid:
                 continue
             text = str(r.get("content") or "").strip()
             if text:
@@ -257,7 +257,7 @@ async def evaluate_shadow(
     mid = int(msg_id or _active_inbound_id() or 0)
     rec: dict[str, Any] = {
         "ts": time.time(),
-        "query_preview": " ".join(user_text.split())[:60],
+        "format": 2,
         "candidate_count": len(candidates),
         "candidate_refs": [str(it.ref) for it in candidates[:8] if it.ref],
         "rule_action": rule_decision.action,
@@ -272,10 +272,14 @@ async def evaluate_shadow(
             owner=True, suppressed=forget_policy.is_suppressed,
             recently_mentioned=cooldown_refs,
         )
-        rec["llm_action"] = llm_dec.action
-        rec["llm_ref"] = llm_dec.ref
-        rec["disagree"] = (llm_dec.action != rule_decision.action or llm_dec.ref != rule_decision.ref)
-    if not _record_is_suppressed(rec, store=store):
+        rec["judge_status"] = llm_dec.source
+        if llm_dec.source == "llm":
+            rec["llm_action"] = llm_dec.action
+            rec["llm_ref"] = llm_dec.ref
+            rec["disagree"] = (llm_dec.action != rule_decision.action or llm_dec.ref != rule_decision.ref)
+    elif shadow_llm:
+        rec["judge_status"] = "unavailable"
+    if not forget_policy.is_suppressed(text=user_text) and not _record_is_suppressed(rec, store=store):
         await asyncio.to_thread(_append_shadow, ctx.data_dir, rec)
     return rec
 
@@ -284,7 +288,7 @@ async def run_recall_hook(
     ctx: Any, store: Any, view: dict[str, Any], *,
     mode: str, arbiter: str = "rule", shadow_llm: bool = False,
     cooldown: CooldownTracker | None = None,
-    pending_mentions: dict[str, str] | None = None,
+    pending_mentions: dict[str, tuple[str, str]] | None = None,
     rid: str = "",
 ) -> str:
     if mode == "off" or not view.get("owner"):
@@ -298,25 +302,36 @@ async def run_recall_hook(
         return ""
     session = str(view.get("session") or "")
     window_anchor = int((getattr(ctx.core, "_history_anchors", None) or {}).get(session, 0) or 0)
-    recent = await collect_recent(ctx, session, user_text)
-    candidates = await collect_candidates(store, user_text, recent, window_anchor=window_anchor)
+
+    async def collect():
+        recent = await collect_recent(ctx, session, user_text)
+        candidates = await collect_candidates(store, user_text, recent, window_anchor=window_anchor)
+        refs = cooldown.active_refs() if cooldown is not None else ()
+        return recent, candidates, refs
+
+    if mode == "shadow":
+        async def observe():
+            recent, candidates, refs = await collect()
+            mid = _active_inbound_id()
+            if not candidates or forget_policy.is_suppressed(text=user_text, msg_ids=(mid,) if mid else ()):
+                return
+            decision = choose(user_text, recent, candidates, owner=True,
+                              suppressed=forget_policy.is_suppressed, recently_mentioned=refs)
+            await evaluate_shadow(ctx, user_text, recent, candidates, rule_decision=decision,
+                                  shadow_llm=shadow_llm, cooldown_refs=refs, store=store, msg_id=mid)
+
+        if hasattr(ctx.core, "spawn_background"):
+            ctx.core.spawn_background(observe())
+        else:
+            await observe()
+        return ""
+
+    recent, candidates, cooldown_refs = await collect()
     if not candidates:
         return ""
-    cooldown_refs = cooldown.active_refs() if cooldown is not None else ()
-    if mode == "shadow":
-        rule_dec = choose(user_text, recent, candidates, owner=True,
-                          suppressed=forget_policy.is_suppressed, recently_mentioned=cooldown_refs)
-        coro = evaluate_shadow(
-            ctx, user_text, recent, candidates, rule_decision=rule_dec,
-            shadow_llm=shadow_llm, cooldown_refs=cooldown_refs, store=store,
-            msg_id=_active_inbound_id(),
-        )
-        if shadow_llm and hasattr(ctx.core, "complete_summary") and hasattr(ctx.core, "spawn_background"):
-            ctx.core.spawn_background(coro)
-        else:
-            await coro
-        return ""
-    if arbiter == "llm" and hasattr(ctx.core, "complete_summary"):
+    if arbiter == "llm":
+        if not hasattr(ctx.core, "complete_summary"):
+            return ""
         decision = await choose_with_llm(
             user_text, recent, candidates,
             complete=lambda msgs: ctx.core.complete_summary(msgs, max_tokens=160),
@@ -329,9 +344,7 @@ async def run_recall_hook(
         if pending_mentions is not None and rid:
             while len(pending_mentions) >= 64:
                 pending_mentions.pop(next(iter(pending_mentions)), None)
-            pending_mentions[rid] = decision.ref
-        elif cooldown is not None:
-            cooldown.touch(decision.ref)
+            pending_mentions[rid] = (session, decision.ref)
     return render_decision(decision)
 
 
@@ -354,7 +367,7 @@ def summarize_shadow(data_dir: Path, limit: int = 200, *, store: Any = None) -> 
     if not records:
         return "暂无记忆影子评估记录。"
     rule_cnt = Counter(str(r.get("rule_action") or "silent") for r in records)
-    llm_recs = [r for r in records if "llm_action" in r]
+    llm_recs = [r for r in records if r.get("judge_status") == "llm"]
     lines = [
         f"记忆影子评估（命中候选的近 {len(records)} 轮，零注入聊天）：",
         "规则判断：" + "，".join(f"{k}={rule_cnt.get(k, 0)}" for k in ("silent", "mention", "implicit", "verify")),
@@ -366,12 +379,10 @@ def summarize_shadow(data_dir: Path, limit: int = 200, *, store: Any = None) -> 
             "语用裁判：" + "，".join(f"{k}={llm_cnt.get(k, 0)}" for k in ("silent", "mention", "implicit", "verify"))
             + f"（分歧 {disagree}/{len(llm_recs)}）"
         )
-    examples = [r for r in records if r.get("rule_action") != "silent" or r.get("llm_action") not in (None, "silent")]
-    if examples:
-        lines.append("最近非沉默样本：")
-        for r in examples[-5:]:
-            llm_part = f" / llm={r['llm_action']}" if "llm_action" in r else ""
-            lines.append(f"- 「{r.get('query_preview', '')}」→ rule={r.get('rule_action')}{llm_part}")
+    excluded = Counter(r.get("judge_status", "legacy") for r in records
+                       if r.get("judge_status") not in (None, "llm") or "format" not in r)
+    if excluded:
+        lines.append("不计入分歧率：" + "，".join(f"{k}={v}" for k, v in excluded.items()))
     return "\n".join(lines)
 
 
