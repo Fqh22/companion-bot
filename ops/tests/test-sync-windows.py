@@ -19,7 +19,7 @@ def main():
     shared = base / "Documents" / "ai"
     repo = shared / "bot"
     dst = shared / "_drafts" / "inbox"
-    archives = base / "私有备份"
+    archives = base / "私有备份_ệ"
     ops = repo / "ops"
     ops.mkdir(parents=True)
     settings = repo / "备份"
@@ -30,7 +30,9 @@ def main():
     name = "cloud-20260101-000000.tgz"
     archive = base / name
     with tarfile.open(archive, "w:gz") as tf:
-        for rel, data in (("./nonebot-data/inbox/中文便签.md", b"note"), ("./nonebot-data/inbox/assets/file", b"image"),
+        for rel, data in (("./nonebot-data/inbox/中文便签.md", b"note"),
+                          ("./nonebot-data/inbox/unicode_ệ.md", b"uni"),
+                          ("./nonebot-data/inbox/assets/file", b"image"),
                           ("./qqbot-data/keys.json", b"must-stay-in-archive")):
             item = tarfile.TarInfo(rel)
             item.size = len(data)
@@ -72,9 +74,10 @@ function Copy-FixtureBackup {
     note = dst / "中文便签.md"
     log_path = settings / "sync.log"
     log = log_path.read_text("utf-8-sig") if log_path.exists() else result.stderr.decode("gbk", "replace")
-    check("正常计划拉取能识别 ./ 前缀、中文路径、附件，且不回拉无关文件", result.returncode == 0 and
-          stamp.exists() and note.exists() and (dst / "assets/file").read_bytes() == b"image"
-          and not list(shared.rglob("keys.json")), log[-420:])
+    check("正常计划拉取能识别 ./ 前缀、中文与非 ACP 路径、附件，且不回拉无关文件", result.returncode == 0 and
+          stamp.exists() and note.exists() and (dst / "unicode_ệ.md").read_bytes() == b"uni"
+          and (dst / "assets/file").read_bytes() == b"image"
+          and not list(shared.rglob("keys.json")), " | ".join(log.splitlines()[-6:]))
     if not note.exists():
         return report()
     note.write_text("本地已改", encoding="utf-8")
@@ -88,7 +91,8 @@ function Copy-FixtureBackup {
     (archives / name).write_bytes(b"partial")
     result = run()
     check("同名半包能重新下载并校验后替换", result.returncode == 0 and stamp.exists()
-          and (archives / name).read_bytes() == archive.read_bytes(), log_path.read_text("utf-8-sig")[-280:])
+          and (archives / name).read_bytes() == archive.read_bytes(),
+          " | ".join(log_path.read_text("utf-8-sig").splitlines()[-6:]))
     return report()
 
 

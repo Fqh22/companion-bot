@@ -537,12 +537,11 @@ async def main() -> int:
             }
         }
     }
-    async with async_client(transport=httpx.MockTransport(_th_asr_handle)) as th_http:
-        with patch.object(asr, "duration", return_value=1.0), patch.object(
-                llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
-                config, "load", return_value=th_asr_cfg), patch.object(
-                httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_th_asr_handle), **kw)):
-            th_asr_out = await asr.transcribe(wav_sample)
+    with patch.object(asr, "duration", return_value=1.0), patch.object(
+            llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
+            config, "load", return_value=th_asr_cfg), patch.object(
+            httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_th_asr_handle), **kw)):
+        th_asr_out = await asr.transcribe(wav_sample)
     asr_payload = th_asr_seen[-1][2] if th_asr_seen else {}
     check("TokenHub hy-asr-3.0 发送 source_type=1/data/data_len 并解析 output.text",
           th_asr_out == {"text": "混元转写成功", "error": ""}

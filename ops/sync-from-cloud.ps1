@@ -31,6 +31,36 @@ function Write-Log($msg) {
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
 }
 
+$script:PythonExe = $null
+
+function Get-PythonExe {
+    # Windows 内置 bsdtar 使用系统窄字符代码页，英文环境下无法读取中文路径或归档成员名；
+    # 优先借用 python tarfile（走 Windows 宽字符 API），缺失时再退回 tar.exe。
+    if ($null -ne $script:PythonExe) { return $script:PythonExe }
+    foreach ($cmd in @(Get-Command python -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        $src = [string]$cmd.Source
+        if (-not $src -or $src -like '*\WindowsApps\*') { continue }
+        & $src -c "import tarfile" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $script:PythonExe = $src
+            return $src
+        }
+    }
+    $script:PythonExe = ""
+    return ""
+}
+
+function Test-BackupArchive([string]$ArchivePath) {
+    $py = Get-PythonExe
+    if ($py) {
+        $code = "import sys,tarfile`nwith tarfile.open(sys.argv[1],'r:gz') as tf:`n for m in tf.getmembers():`n  if m.isfile():`n   f=tf.extractfile(m)`n   if f:`n    while f.read(65536): pass"
+        $code | & $py - $ArchivePath 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    }
+    & tar -tzf $ArchivePath > $null 2>&1
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Get-BackupDigest([string]$FilePath) {
     $reader = [System.IO.File]::OpenRead($FilePath)
     try {
@@ -69,24 +99,69 @@ function Import-InboxFromBackup([string]$Tgz) {
     if (-not $Tgz -or -not (Test-Path -LiteralPath $Tgz -PathType Leaf)) {
         Write-Log "inbox 回拉失败：备份包不存在"; return 1
     }
-    # Linux 上 tar -C ... . 生成的真实归档带 ./ 前缀。
-    $members = @(& tar -tzf $Tgz 2>$null | Where-Object { $_ -match '^(\./)?nonebot-data/inbox/' })
-    if ($LASTEXITCODE -ne 0) { Write-Log "inbox 回拉失败：无法列出备份包内容（$Tgz）"; return 1 }
-    if ($members.Count -eq 0) {
-        Write-Log "inbox 回拉：备份包内无 nonebot-data/inbox/（尚未部署 inbox_ext 或为空）"; return 0
-    }
-    if ($members | Where-Object { $_ -match '(^|/)\.\.(/|$)|[\\:]' }) {
-        Write-Log "inbox 回拉失败：归档中存在非法路径"; return 1
-    }
-    $prefix = if ($members[0].StartsWith('./')) { './nonebot-data/inbox' } else { 'nonebot-data/inbox' }
     $temporary = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\')
     $stage = Join-Path $temporary ("inbox-pull-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     $added = 0
+    $py = Get-PythonExe
     try {
-        & tar -xzf $Tgz -C $stage $prefix 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "tar 解包失败" }
-        $src = Join-Path $stage 'nonebot-data\inbox'
+        if ($py) {
+            $extractCode = @'
+import os, re, shutil, sys, tarfile
+tgz, stage = sys.argv[1], os.path.abspath(sys.argv[2])
+inbox_root = os.path.abspath(os.path.join(stage, "nonebot-data", "inbox"))
+matched = 0
+with tarfile.open(tgz, "r:gz") as tf:
+    for m in tf.getmembers():
+        hit = re.match(r"^(?:\./)?nonebot-data/inbox(?:/(.*))?$", m.name)
+        if not hit:
+            continue
+        matched += 1
+        rel = hit.group(1) or ""
+        parts = [p for p in rel.split("/") if p]
+        if "\\" in m.name or ":" in m.name or ".." in parts or m.issym() or m.islnk():
+            sys.exit(2)
+        if not m.isfile() or not parts:
+            continue
+        dst = os.path.abspath(os.path.join(inbox_root, *parts))
+        if not dst.startswith(inbox_root + os.sep):
+            sys.exit(2)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        src_f = tf.extractfile(m)
+        if src_f is None:
+            continue
+        with src_f, open(dst, "wb") as out_f:
+            shutil.copyfileobj(src_f, out_f)
+if matched == 0:
+    sys.exit(3)
+'@
+            $extractCode | & $py - $Tgz $stage 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 3) {
+                Write-Log "inbox 回拉：备份包内无 nonebot-data/inbox/（尚未部署 inbox_ext 或为空）"; return 0
+            }
+            if ($LASTEXITCODE -eq 2) {
+                Write-Log "inbox 回拉失败：归档中存在非法路径"; return 1
+            }
+            if ($LASTEXITCODE -ne 0) { throw "tar 解包失败" }
+            $src = Join-Path $stage 'nonebot-data\inbox'
+            if (-not (Test-Path -LiteralPath $src -PathType Container)) {
+                Write-Log "inbox 回拉完成：新增 0 个文件 → $destFull"; return 0
+            }
+        } else {
+            # Linux 上 tar -C ... . 生成的真实归档带 ./ 前缀。
+            $members = @(& tar -tzf $Tgz 2>$null | Where-Object { $_ -match '^(\./)?nonebot-data/inbox/' })
+            if ($LASTEXITCODE -ne 0) { Write-Log "inbox 回拉失败：无法列出备份包内容（$Tgz）"; return 1 }
+            if ($members.Count -eq 0) {
+                Write-Log "inbox 回拉：备份包内无 nonebot-data/inbox/（尚未部署 inbox_ext 或为空）"; return 0
+            }
+            if ($members | Where-Object { $_ -match '(^|/)\.\.(/|$)|[\\:]' }) {
+                Write-Log "inbox 回拉失败：归档中存在非法路径"; return 1
+            }
+            $prefix = if ($members[0].StartsWith('./')) { './nonebot-data/inbox' } else { 'nonebot-data/inbox' }
+            & tar -xzf $Tgz -C $stage $prefix 2>$null
+            if ($LASTEXITCODE -ne 0) { throw "tar 解包失败" }
+            $src = Join-Path $stage 'nonebot-data\inbox'
+        }
         if (-not (Test-Path -LiteralPath $src -PathType Container) -or
             -not (Test-PlainBackupPath $src) -or -not (Test-PlainBackupPath $destFull)) {
             throw "收件箱目录无效或存在链接"
@@ -195,8 +270,7 @@ foreach ($f in @($remote)) {
     $name = Split-Path $f -Leaf
     $dst = Join-Path $LocalDir $name
     if (Test-Path $dst) {
-        & tar -tzf $dst > $null 2>&1
-        if ($LASTEXITCODE -eq 0 -and (Get-BackupDigest $dst) -eq $hashes[$f]) { continue }
+        if ((Test-BackupArchive $dst) -and (Get-BackupDigest $dst) -eq $hashes[$f]) { continue }
         # 上次 scp 中断留下的半包不能因为同名就永远跳过。
         Write-Log "已有文件校验失败，重新拉取：$name"
         # 新包完整落地前保留原件。
@@ -210,8 +284,7 @@ foreach ($f in @($remote)) {
         Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
         continue
     }
-    & tar -tzf $part > $null 2>&1
-    if ($LASTEXITCODE -ne 0 -or (Get-BackupDigest $part) -ne $hashes[$f]) {
+    if (-not (Test-BackupArchive $part) -or (Get-BackupDigest $part) -ne $hashes[$f]) {
         Write-Log "校验失败，删除半个文件：$name"
         Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
         continue
@@ -239,8 +312,7 @@ $stampOk = $false
 if ($newest) {
     $newestLocal = Join-Path $LocalDir (Split-Path $newest -Leaf)
     if (Test-Path $newestLocal) {
-        & tar -tzf $newestLocal > $null 2>&1
-        if ($LASTEXITCODE -eq 0 -and (Get-BackupDigest $newestLocal) -eq $hashes[$newest]) { $stampOk = $true }
+        if ((Test-BackupArchive $newestLocal) -and (Get-BackupDigest $newestLocal) -eq $hashes[$newest]) { $stampOk = $true }
     }
 }
 if ($stampOk) {
