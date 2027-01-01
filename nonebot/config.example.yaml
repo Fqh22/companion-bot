@@ -103,7 +103,7 @@ extensions:
   # 可从 ["core_memory", "md_memory", "recall_ext", "ops_cmd"] 开始。外部服务按需另开。
   enabled: []
   # 各扩展私有配置，键名为扩展名：
-  # - md_memory: auto_recall / auto_extract 默认 false；可配 weekly_digest 每周推待确认草稿（先暂存草稿，确认后写正式笔记）
+  # - md_memory: auto_recall 支持 false / "shadow" / "live"（默认 false），auto_extract 默认 false；可配 recall_arbiter ("rule"|"llm")、shadow_llm、mention_cooldown_hours、topic_index、idle_digest、weekly_digest
   # - core_memory: 可设 tools_enabled: false / auto_correction: false
   # - web_ext: 可设 tools_enabled: false + auto_open_url: true
   # - media: 可设 voice_tool: false

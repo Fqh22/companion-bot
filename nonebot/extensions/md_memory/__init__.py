@@ -21,6 +21,9 @@ from pathlib import Path
 import yaml
 
 from extensions.md_memory.index import NoteIndex
+from extensions.md_memory.policy import (
+    normalize_bool, normalize_confidence, normalize_kind, normalize_status,
+)
 
 log = logging.getLogger("qqbot.md_memory")
 
@@ -85,6 +88,15 @@ def _dump_md(meta: dict, body: str) -> str:
     return f"---\n{front}\n---\n\n{body.strip()}\n"
 
 
+def _meta_flags(meta: dict) -> dict:
+    kind = normalize_kind(str(meta.get("kind") or ""))
+    return {
+        "kind": kind, "status": normalize_status(str(meta.get("status") or "active")),
+        "sensitive": bool(normalize_bool(meta.get("sensitive")) or kind == "sensitive"),
+        "confidence": normalize_confidence(meta.get("confidence"), 1.0),
+    }
+
+
 class _Store:
     def __init__(self, root: Path) -> None:
         self.notes_dir = root / "notes"
@@ -135,7 +147,8 @@ class _Store:
 
     def save(self, title: str, content: str, *, tags: list[str] | None = None,
              supersedes: str = "", related: list[str] | None = None,
-             source_msg_ids=()) -> dict:
+             source_msg_ids=(), kind: str = "", status: str = "active",
+             sensitive: bool = False, confidence: float = 1.0) -> dict:
         now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         nid = f"{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6]}"
         sup = str(supersedes or "").strip()
@@ -172,54 +185,71 @@ class _Store:
             if len(valid_related) >= 8:
                 break
 
+        clean_kind, clean_status = normalize_kind(kind), normalize_status(status)
+        conf = normalize_confidence(confidence, 1.0)
+        is_sens = normalize_bool(sensitive) or clean_kind == "sensitive"
         meta = {
-            "id": nid,
-            "title": str(title).strip()[:80],
+            "id": nid, "title": str(title).strip()[:80],
             "tags": [str(t).strip() for t in (tags or []) if str(t).strip()],
-            "valid_from": now_iso,
-            "invalid_at": "",
-            "supersedes": sup,
-            "related": valid_related,
-            "source_msg_ids": list(source_msg_ids),
+            "valid_from": now_iso, "invalid_at": "", "supersedes": sup,
+            "related": valid_related, "source_msg_ids": list(source_msg_ids),
         }
+        if clean_kind:
+            meta["kind"] = clean_kind
+        if clean_status == "resolved" or clean_kind == "ongoing":
+            meta["status"] = clean_status
+        if is_sens:
+            meta["sensitive"] = True
+        if conf < 1.0:
+            meta["confidence"] = round(conf, 2)
         path = self._note_path(nid)
         assert path is not None
         with path.open("x", encoding="utf-8") as stream:
             stream.write(_dump_md(meta, content))
         if old_updated is not None:
-            tmp = old_path.with_suffix("." + uuid.uuid4().hex + ".tmp")
-            tmp.write_text(_dump_md(*old_updated), encoding="utf-8")
-            tmp.replace(old_path)
-            self.index.update(old_updated[0], old_updated[1])
+            self._write_existing(old_path, *old_updated, reindex=True)
         for rpath, rmeta, rbody in related_targets:
             cur_rel = [str(x).strip() for x in (rmeta.get("related") or ()) if str(x).strip()]
             if nid not in cur_rel:
                 cur_rel.append(nid)
             rmeta["related"] = cur_rel[-12:]
-            rtmp = rpath.with_suffix("." + uuid.uuid4().hex + ".tmp")
-            rtmp.write_text(_dump_md(rmeta, rbody), encoding="utf-8")
-            rtmp.replace(rpath)
+            self._write_existing(rpath, rmeta, rbody)
         self.index.update(meta, content)
         return meta
 
-    def archive(self, note_id: str, *, reason: str = "") -> dict | None:
+    def _write_existing(self, path: Path, meta: dict, body: str, *, reindex: bool = False) -> None:
+        tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
+        tmp.write_text(_dump_md(meta, body), encoding="utf-8")
+        tmp.replace(path)
+        if reindex:
+            self.index.update(meta, body)
+
+    def _update_active(self, note_id: str, updater) -> dict | None:
         p = self._note_path(note_id)
         if p is None or not p.exists():
             return None
         meta, body = self._load(p)
         if not meta or meta.get("invalid_at") or _is_suppressed(meta, p.stem, body):
             return None
-        now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         meta["id"] = str(meta.get("id") or p.stem)
-        meta["invalid_at"] = now_iso
-        clean_reason = str(reason or "").strip()[:120]
-        if clean_reason:
-            meta["archive_reason"] = clean_reason
-        tmp = p.with_suffix("." + uuid.uuid4().hex + ".tmp")
-        tmp.write_text(_dump_md(meta, body), encoding="utf-8")
-        tmp.replace(p)
-        self.index.update(meta, body)
+        updater(meta, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        self._write_existing(p, meta, body, reindex=True)
         return meta
+
+    def archive(self, note_id: str, *, reason: str = "") -> dict | None:
+        def _apply(meta: dict, now_iso: str) -> None:
+            meta["invalid_at"] = now_iso
+            if str(reason or "").strip():
+                meta["archive_reason"] = str(reason).strip()[:120]
+        return self._update_active(note_id, _apply)
+
+    def mark_resolved(self, note_id: str, *, reason: str = "") -> dict | None:
+        def _apply(meta: dict, now_iso: str) -> None:
+            meta["status"] = "resolved"
+            meta["resolved_at"] = now_iso
+            if str(reason or "").strip():
+                meta["resolve_reason"] = str(reason).strip()[:120]
+        return self._update_active(note_id, _apply)
 
     def search(self, query: str, *, limit: int = 5, as_of: str = "") -> list[dict]:
         raw_q = (query or "").strip()
@@ -248,10 +278,11 @@ class _Store:
             hay = f"{title}\n{tags}\n{body}".casefold()
             if not any(t in hay for t in terms) or _is_suppressed(meta, path.stem, body):
                 continue
-            out.append({"id": path.stem, "title": title, "valid_from": vf, "body": body[:300]})
-            if len(out) >= limit:
+            out.append({"id": path.stem, "title": title, "valid_from": vf, "body": body[:300], **_meta_flags(meta)})
+            if len(out) >= min(100, limit * 2):
                 break
-        return out
+        out.sort(key=lambda h: h["status"] == "resolved")
+        return out[:limit]
 
     def read(self, note_id: str) -> str:
         p = self._note_path(note_id)
@@ -296,13 +327,9 @@ class _Store:
         if _is_suppressed(meta, nid, body):
             return None
         return {
-            "id": nid,
-            "title": str(meta.get("title") or nid),
-            "body": body,
+            "id": nid, "title": str(meta.get("title") or nid), "body": body,
             "valid_from": str(meta.get("valid_from") or ""),
-            "source_msg_ids": list(meta.get("source_msg_ids") or ()),
-            "confidence": float(meta.get("confidence", 1.0) or 1.0),
-            "sensitive": bool(meta.get("sensitive", False)),
+            "source_msg_ids": list(meta.get("source_msg_ids") or ()), **_meta_flags(meta),
         }
 
     def get_items(self, note_ids) -> list[dict]:
@@ -362,14 +389,21 @@ class MarkdownPort:
         if "fact" not in types:
             return []
         hits = await asyncio.to_thread(self.store.search, query, limit=limit)
-        return [MemoryItem("fact", h["body"], ref=h["id"], source="md_memory") for h in hits]
+        return [MemoryItem(
+            "fact", h["body"], ref=h["id"], source="md_memory", confidence=h.get("confidence", 1.0),
+            payload={"title": h["title"], "kind": h.get("kind", ""), "status": h.get("status", "active"),
+                     "sensitive": bool(h.get("sensitive", False))},
+        ) for h in hits]
 
     async def remember(self, item):
         if item.type != "fact" or not item.text.strip():
             raise ValueError("MarkdownPort requires a fact")
-        meta = await asyncio.to_thread(self.store.save, item.payload.get("title", item.text[:30]),
-                                       item.text, supersedes=item.supersedes or "",
-                                       source_msg_ids=item.payload.get("source_msg_ids", ()))
+        meta = await asyncio.to_thread(
+            self.store.save, item.payload.get("title", item.text[:30]), item.text,
+            supersedes=item.supersedes or "", source_msg_ids=item.payload.get("source_msg_ids", ()),
+            kind=item.payload.get("kind", ""), status=item.payload.get("status", "active"),
+            sensitive=item.payload.get("sensitive", False), confidence=item.confidence,
+        )
         return meta["id"]
 
     async def forget(self, ref, type="fact"):

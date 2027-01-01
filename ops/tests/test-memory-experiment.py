@@ -136,6 +136,91 @@ async def replay(root):
     assert _cnt("silent") == (32, 32), f"policy silent regressed: {_cnt('silent')}"
     assert _cnt("implicit") == (4, 4), f"policy implicit regressed: {_cnt('implicit')}"
     assert _cnt("verify") == (2, 2), f"policy verify regressed: {_cnt('verify')}"
+    await run_extra_checks(MemoryItem, choose, forget_policy.is_suppressed)
+
+
+async def run_extra_checks(MemoryItem, choose, suppressed) -> None:
+    interview = MemoryItem(
+        "fact", "你周五有一场设计面试", ref="iv-1",
+        payload={"source_role": "user", "invalid": False, "kind": "ongoing", "status": "active"},
+    )
+    cases = [
+        ("我那场设计面试是哪天？", "mention"),
+        ("朋友明天要去设计面试", "silent"),
+        ("我在帮朋友准备设计面试", "silent"),
+        ("我刚看了个讲设计面试的视频", "silent"),
+        ("先不说设计面试了", "silent"),
+    ]
+    for query, want in cases:
+        got = choose(query, [], [interview], owner=True, suppressed=suppressed).action
+        assert got == want, f"interview case {query!r}: got={got}, want={want}"
+
+    # 冷却期：非显式询问时压制近期刚提过的条目，用户主动问仍放行
+    assert choose(
+        "明天设计面试加油", [], [interview], owner=True, suppressed=suppressed,
+        recently_mentioned=("iv-1",),
+    ).action == "silent", "cooldown should suppress unsolicited recall"
+    assert choose(
+        "我那场设计面试是哪天？", [], [interview], owner=True, suppressed=suppressed,
+        recently_mentioned=("iv-1",),
+    ).action == "mention", "cooldown must allow explicit ask"
+
+    # 已完结降权：弱延续不触发；直接问时活跃条目优先于已完结条目
+    resolved_old = MemoryItem(
+        "fact", "准备杭州设计面试", ref="iv-old",
+        payload={"source_role": "user", "invalid": False, "kind": "ongoing", "status": "resolved"},
+    )
+    active_new = MemoryItem(
+        "fact", "准备杭州设计面试", ref="iv-new",
+        payload={"source_role": "user", "invalid": False, "kind": "ongoing", "status": "active"},
+    )
+    assert choose(
+        "终于搞定了", ["杭州设计面试"], [resolved_old], owner=True, suppressed=suppressed,
+    ).action == "silent", "resolved item must not trigger on weak continuation"
+    picked = choose(
+        "杭州设计面试怎么样", [], [resolved_old, active_new], owner=True, suppressed=suppressed,
+    )
+    assert picked.action == "mention" and picked.ref == "iv-new", f"active should outrank resolved: {picked}"
+
+    # kind=habit 即使存储 type="fact" 也返回 implicit
+    habit = MemoryItem(
+        "fact", "难过时候希望先被倾听", ref="hb-1",
+        payload={"source_role": "user", "invalid": False, "kind": "habit", "status": "active"},
+    )
+    h_dec = choose("今天难过时候想说说", [], [habit], owner=True, suppressed=suppressed)
+    assert h_dec.action == "implicit" and h_dec.ref == "hb-1", f"habit should be implicit: {h_dec}"
+
+    # 严格化 _EXPLICIT_ASK_RE：含"我之前/我上次"的陈述句不绕过第三方过滤与冷却期
+    assert choose(
+        "朋友明天要去设计面试，我之前也在那吃过饭", [], [interview], owner=True, suppressed=suppressed,
+    ).action == "silent", "third-party sentence with 我之前 must stay silent"
+    assert choose(
+        "我上次设计面试挺紧张的", [], [interview], owner=True, suppressed=suppressed,
+        recently_mentioned=("iv-1",),
+    ).action == "silent", "statement with 我上次 must respect cooldown"
+
+    # 单条低置信度 verify 应返回 ref，与 choose_with_llm 对齐避免误报分歧
+    uncertain = MemoryItem(
+        "fact", "可能会去深圳出差", ref="uc-1", confidence=0.4,
+        payload={"source_role": "user", "invalid": False},
+    )
+    u_dec = choose("之前深圳出差是哪天", [], [uncertain], owner=True, suppressed=suppressed)
+    assert u_dec.action == "verify" and u_dec.ref == "uc-1", f"single verify must carry ref: {u_dec}"
+
+    # choose_with_llm 对 sensitive 条目硬兜底：direct < 2 时即使模型判 mention 也压制为 silent
+    from extensions.md_memory.policy import choose_with_llm
+    sens_item = MemoryItem(
+        "fact", "上月做了膝盖手术", ref="sn-1",
+        payload={"source_role": "user", "invalid": False, "sensitive": True},
+    )
+    async def _reckless_llm(_msgs):
+        return {"content": '{"action":"mention","ref":"sn-1"}'}
+    s_llm_dec = await choose_with_llm(
+        "今天有点凉", ["膝盖手术"], [sens_item],
+        complete=_reckless_llm, owner=True, suppressed=suppressed,
+    )
+    assert s_llm_dec.action == "silent", f"LLM arbiter must clamp sensitive mention when direct<2: {s_llm_dec}"
+    print("- 额外回归：设计面试 5 场景、冷却期、完结降权、habit、_EXPLICIT_ASK_RE、verify ref 与 sensitive 硬兜底均 PASS。")
 
 
 if __name__ == "__main__":

@@ -34,7 +34,16 @@ def setup(ctx) -> None:
                 text = " ".join(str(getattr(it, "text", "") or "").split())[:220]
                 if text and text not in seen:
                     seen.add(text)
-                    lines.append(f"[note] {text}")
+                    payload = getattr(it, "payload", None) or {}
+                    if payload.get("sensitive"):
+                        prefix = "[note|敏感·除非对方主动细问否则勿展开]"
+                    elif payload.get("status") == "resolved":
+                        prefix = "[note|已完结·背景参考]"
+                    elif payload.get("kind") == "habit":
+                        prefix = "[note|相处习惯·隐式顺从勿复述]"
+                    else:
+                        prefix = "[note]"
+                    lines.append(f"{prefix} {text}")
 
         try:
             anchor = int((getattr(core, "_history_anchors", None) or {}).get(session, 0) or 0)
@@ -76,7 +85,7 @@ def setup(ctx) -> None:
 
     ctx.add_tool(
         "recall",
-        "Read past notes or the user's earlier messages outside the current conversation window by keyword. Recent days are already in context; call only when older past context would genuinely enrich the reply, and never announce tool use.",
+        "Read past notes or the user's earlier messages outside the current conversation window by keyword. Recent days are already in context and casual chitchat does not need recall; call only when older past context would genuinely enrich the reply, never announce tool use, and do not volunteer notes marked sensitive unless the user explicitly asks.",
         {
             "type": "object",
             "properties": {

@@ -7,6 +7,27 @@ import re
 from typing import Any
 
 
+def _cfg_float(cfg: dict, key: str, default: float, *, min_val: float = 0.0) -> float:
+    raw = cfg.get(key)
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+        return max(min_val, val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _cfg_int(cfg: dict, key: str, default: int, *, min_val: int = 1) -> int:
+    raw = cfg.get(key)
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        return max(min_val, int(raw))
+    except (TypeError, ValueError):
+        return default
+
+
 def _grams(s: str) -> set[str]:
     t = "".join(str(s or "").split())
     return {t[i:i + 2] for i in range(len(t) - 1)} if len(t) >= 2 else ({t} if t else set())
@@ -72,67 +93,9 @@ def _save_memory(store: Any, args: dict) -> str:
 
 
 async def _run_auto_recall(ctx: Any, store: Any, view: dict) -> str:
-    if not view.get("owner"):
-        return ""
-    user_text = str(view.get("user_text") or "").strip()
-    if not user_text or user_text.startswith("/"):
-        return ""
-    from app_core.storage import forget_policy
-    from app_core.storage.memory_port import MemoryItem
-    from extensions.md_memory.policy import choose, terms
+    from extensions.md_memory.shadow import run_recall_hook
 
-    recent: list[str] = []
-    session = str(view.get("session") or "")
-    if session and hasattr(ctx.core, "history"):
-        try:
-            rows = await ctx.core.history(session, max_items=10, max_chars=1200)
-            recent = [
-                str(r.get("content") or "").strip()
-                for r in rows if r.get("role") == "user" and str(r.get("content") or "").strip()
-            ]
-            if recent and recent[-1] == user_text:
-                recent.pop()
-            recent = recent[-6:]
-        except Exception:  # noqa: BLE001
-            recent = []
-
-    found_ids: set[str] = set()
-    for part in [user_text, *recent]:
-        words = sorted(terms(part))
-        for offset in range(0, len(words), 6):
-            q = " ".join(words[offset:offset + 6])
-            if not q:
-                continue
-            for hit in await asyncio.to_thread(store.search, q, limit=5):
-                found_ids.add(str(hit["id"]))
-    if not found_ids:
-        return ""
-    matched_items = await asyncio.to_thread(store.get_items, sorted(found_ids))
-    candidates = [
-        MemoryItem(
-            type="fact",
-            text=f"{it['title']}：{it['body']}" if it["title"] and it["title"] not in it["body"] else it["body"],
-            ref=it["id"],
-            confidence=it["confidence"],
-            payload={
-                "source_role": "user",
-                "invalid": False,
-                "sensitive": it["sensitive"],
-                "source_msg_ids": tuple(it["source_msg_ids"]),
-            },
-        )
-        for it in matched_items
-    ]
-    if not candidates:
-        return ""
-    decision = choose(user_text, recent, candidates, owner=True, suppressed=forget_policy.is_suppressed)
-    if decision.action == "mention":
-        return f"[相关记忆，自然承接即可，勿生硬背诵]\n{decision.context}"
-    if decision.action == "verify":
-        return f"[记忆核实提示]\n{decision.context}"
-    if decision.action == "implicit":
-        return f"[表达风格提示，仅顺从勿复述]\n{decision.context}"
-    return ""
+    return await run_recall_hook(ctx, store, view, mode="live")
 
 
 async def _extract_memories(ctx: Any, store: Any, session: str) -> None:
@@ -247,9 +210,15 @@ def register_handlers(ctx: Any, store: Any) -> None:
             if len(parts) < 2:
                 return "用法：/mdmem asof YYYY-MM-DD 关键词"
             return _search_memories(store, {"as_of": parts[0], "query": parts[1]})
-        return "用法：/mdmem [list | search <词> | asof <日期> <词> | rebuild]"
+        if arg == "shadow":
+            if not getattr(cctx, "is_owner", False):
+                return "仅主人可查看记忆影子日志。"
+            from extensions.md_memory.shadow import summarize_shadow
 
-    ctx.add_command("mdmem", "Markdown 记忆库：/mdmem [list | search | asof | rebuild]", _cmd)
+            return summarize_shadow(ctx.data_dir, store=store)
+        return "用法：/mdmem [list | search <词> | asof <日期> <词> | rebuild | shadow]"
+
+    ctx.add_command("mdmem", "Markdown 记忆库：/mdmem [list | search | asof | rebuild | shadow]", _cmd)
 
     async def _cmd_digest(cctx) -> str:
         from extensions.md_memory import digest as _digest
@@ -302,22 +271,70 @@ def register_handlers(ctx: Any, store: Any) -> None:
 
         ctx.add_job("weekly_digest", wd_hour, wd_minute, _weekly_digest_job, window_minutes=180)
 
-    auto_recall = bool(ctx.config.get("auto_recall", False))
+    from extensions.md_memory.drafts import redact
+    from extensions.md_memory.idle_stager import IdleStager
+    from extensions.md_memory.shadow import (
+        CooldownTracker,
+        parse_recall_mode,
+        redact_shadow,
+        render_topic_index,
+        run_recall_hook,
+    )
+
+    recall_mode = parse_recall_mode(ctx.config.get("auto_recall", False))
+    recall_arbiter = str(ctx.config.get("recall_arbiter") or "rule").strip().lower()
+    if recall_arbiter not in ("rule", "llm"):
+        recall_arbiter = "rule"
+    shadow_llm = bool(ctx.config.get("shadow_llm", False))
+    cooldown_hours = _cfg_float(ctx.config, "mention_cooldown_hours", 48.0, min_val=0.0)
+    cooldown = CooldownTracker(ctx.data_dir, ttl_hours=cooldown_hours)
+    topic_index = bool(ctx.config.get("topic_index", False))
     auto_extract = bool(ctx.config.get("auto_extract", False))
-    auto_extract_every = max(1, int(ctx.config.get("auto_extract_every", 6) or 6))
+    auto_extract_every = _cfg_int(ctx.config, "auto_extract_every", 6, min_val=1)
+    idle_cfg = ctx.config.get("idle_digest")
+    idle_map = idle_cfg if isinstance(idle_cfg, dict) else {}
+    idle_enabled = bool(idle_map.get("enabled", False))
+    stager = IdleStager(
+        ctx.data_dir,
+        idle_minutes=_cfg_float(idle_map, "idle_minutes", 30.0, min_val=0.0),
+        min_messages=_cfg_int(idle_map, "min_messages", 4, min_val=2),
+        days=_cfg_int(idle_map, "days", 3, min_val=1),
+    )
     turn_counts: dict[str, int] = {}
+    pending_mentions: dict[str, str] = {}
+
+    async def _before_prompt_stable(view: dict) -> str:
+        if not topic_index or not view.get("owner"):
+            return ""
+        return await asyncio.to_thread(render_topic_index, store)
 
     async def _before_prompt(view: dict) -> str:
-        return await _run_auto_recall(ctx, store, view) if auto_recall else ""
+        if recall_mode == "off":
+            return ""
+        return await run_recall_hook(
+            ctx, store, view,
+            mode=recall_mode, arbiter=recall_arbiter,
+            shadow_llm=shadow_llm, cooldown=cooldown,
+            pending_mentions=pending_mentions, rid=str(view.get("rid") or ""),
+        )
 
     async def _after_turn(view: dict) -> None:
-        if not auto_extract or not view.get("owner"):
+        if not view.get("owner"):
             return
+        rid = str(view.get("rid") or "")
+        if rid:
+            ref = pending_mentions.pop(rid, "")
+            if ref and str(view.get("reply") or view.get("reply_text") or "").strip():
+                cooldown.touch(ref)
         user_text = str(view.get("user_text") or "").strip()
         if not user_text or user_text.startswith("/"):
             return
         session = str(view.get("session") or "")
         if not session:
+            return
+        if idle_enabled:
+            stager.on_turn(ctx.core, store, session, core_port=ctx.resolve("core_memory"))
+        if not auto_extract:
             return
         cnt = turn_counts.get(session, 0) + 1
         turn_counts[session] = cnt
@@ -329,7 +346,14 @@ def register_handlers(ctx: Any, store: Any) -> None:
                 return
             ctx.core.spawn_background(_extract_memories(ctx, store, session))
 
-    from extensions.md_memory.drafts import redact
-    ctx.add_hook("forgotten", lambda _view: redact(ctx.data_dir))
+    def _scrub_artifacts(_view: dict) -> None:
+        redact(ctx.data_dir)
+        redact_shadow(ctx.data_dir, store=store)
+        cooldown.prune_suppressed(store=store)
+
+    ctx.add_hook("startup", _scrub_artifacts)
+    ctx.add_hook("forgotten", _scrub_artifacts)
+    ctx.add_hook("shutdown", lambda _view: stager.cancel_all())
+    ctx.add_hook("before_prompt_stable", _before_prompt_stable)
     ctx.add_hook("before_prompt", _before_prompt)
     ctx.add_hook("after_turn", _after_turn)
