@@ -7,7 +7,7 @@ admin:
   identities: []
 
 tts:
-  # 语音合成 provider：dashscope | breeze | zhipu | deepseek；失败按顺序回退。
+  # 语音合成 provider：dashscope | breeze | minimax | zhipu | deepseek；失败按顺序回退。
   provider: dashscope
   dashscope_voice: longanlingxin
   dashscope_model: qwen-audio-3.0-tts-plus
@@ -19,6 +19,11 @@ tts:
   breeze_instructions: ""
   breeze_guidance: 1.0
   breeze_speed: 1.0
+  # TokenHub MiniMax Speech 2.8：填写复刻或设计的专属 voice_id
+  minimax_model: minimax-speech-2.8-turbo
+  minimax_voice: ""
+  minimax_speed: 1.0
+  minimax_emotion: ""
   # 语音结尾补的静音/淡出（毫秒），避免尾音收太急
   tail_silence_ms: 300
   tail_fade_ms: 30
@@ -81,6 +86,7 @@ provider_routes:
   tts_dashscope: {api: "", key_ref: "", model: ""}
   tts_deepseek: {api: "", key_ref: ""}
   tts_zhipu: {api: "", key_ref: ""}
+  tts_minimax: {api: "", key_ref: "", model: ""}
   tts_breeze: {api: "", key_ref: ""}
   speech_rewrite: {api: "", key_ref: "", protocol: "", model: ""}
 

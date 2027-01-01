@@ -1,4 +1,4 @@
-"""[infra] 语音转写：支持 OpenAI 兼容 /audio/transcriptions（如硅基流动 SenseVoiceSmall）、百炼 multimodal-generation 与 DeepSeek /v1/tools/asr。"""
+"""[infra] 语音转写：支持 OpenAI 兼容 /audio/transcriptions（如硅基流动 SenseVoiceSmall）、TokenHub hy-asr-3.0、百炼 multimodal-generation 与 DeepSeek /v1/tools/asr。"""
 from __future__ import annotations
 
 import base64
@@ -12,6 +12,24 @@ MAX_BYTES = 25 * 1024 * 1024
 
 duration = audio.duration_sec
 to_wav = audio.to_wav
+
+
+def _extract_tokenhub_text(data: dict) -> str:
+    """从 TokenHub /v1/tenlai/asrproxy/hy/sentence_recognition 响应中提取转写文本。"""
+    for section in ("output", "data"):
+        obj = data.get(section)
+        if isinstance(obj, dict):
+            text = str(obj.get("text") or "").strip()
+            if text:
+                return text
+    result = data.get("result")
+    if isinstance(result, dict):
+        text = str(result.get("text") or "").strip()
+        if text:
+            return text
+    elif isinstance(result, str) and result.strip():
+        return result.strip()
+    return str(data.get("text") or "").strip()
 
 
 def _extract_dashscope_text(data: dict) -> str:
@@ -57,6 +75,21 @@ async def transcribe(wav: Path) -> dict:
             )
             data = r.json()
             return {"text": str((data or {}).get("text") or "").strip(), "error": ""}
+
+        if "/sentence_recognition" in route.api or "tokenhub.tencentmaas.com" in route.api:
+            raw = wav.read_bytes()
+            r = await http_client.request(
+                "POST", route.api,
+                headers=route.headers({"Content-Type": "application/json"}),
+                json={
+                    "model": route.model or "hy-asr-3.0",
+                    "source_type": 1,
+                    "data": base64.b64encode(raw).decode("ascii"),
+                    "data_len": len(raw),
+                },
+                timeout=30.0, retries=2, backoff=1.5,
+            )
+            return {"text": _extract_tokenhub_text(r.json() or {}), "error": ""}
 
         if "multimodal-generation" in route.api or route.model:
             data_uri = "data:audio/wav;base64," + base64.b64encode(wav.read_bytes()).decode("ascii")

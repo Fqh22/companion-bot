@@ -24,7 +24,10 @@ class ModelRoute:
             if stream:
                 fields["stream_options"] = {"include_usage": True}
             return fields
-        keep_tool_reasoning = provider_host(self.api, "moonshot.cn")
+        keep_tool_reasoning = (
+            provider_host(self.api, "moonshot.cn")
+            or provider_host(self.api, "tokenhub.tencentmaas.com")
+        )
         fields = {
             "messages": [
                 dict(message) if (keep_tool_reasoning and message.get("tool_calls"))
@@ -131,6 +134,7 @@ _SERVICE_DEFAULTS = {
     "tts_dashscope": ("https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer", "env:DASHSCOPE_API_KEY", "bearer"),
     "tts_deepseek": ("https://api.deepseek.com/v1/tools/tts", "deepseek", "bearer"),
     "tts_zhipu": ("https://open.bigmodel.cn/api/paas/v4/audio/speech", "zhipu", "bearer"),
+    "tts_minimax": ("https://tokenhub.tencentmaas.com/v1/wand/minimax-tts/sync_tts", "tokenhub", "bearer"),
     "tts_breeze": ("https://api.breeze.blue/v1/text-to-speech", "breeze", "xi-api-key"),
 }
 

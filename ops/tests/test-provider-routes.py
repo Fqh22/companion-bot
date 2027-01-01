@@ -499,6 +499,96 @@ async def main() -> int:
         check("tts._pcm_dashscope 优先采用 provider_routes.tts_dashscope.model 且 voice_for 实时跟随配置",
               tts_models == ["route-tts-model"] and tts.voice_for("zhipu") == "xiaochen" and tts.voice_for("breeze") == "voc_dyn",
               f"models={tts_models} zhipu={tts.voice_for('zhipu')} breeze={tts.voice_for('breeze')}")
+
+    # TokenHub 全链路契约：推理保留 / hy-asr-3.0 / MiniMax Speech 2.8
+    th_route = ModelRoute("https://tokenhub.tencentmaas.com/v1/chat/completions", "openai_compatible", "tokenhub")
+    th_fields = th_route.request_fields(
+        [
+            {"role": "assistant", "content": "", "reasoning_content": "工具思考", "tool_calls": [{"id": "t1"}]},
+            {"role": "assistant", "content": "普通回复", "reasoning_content": "应剥离"},
+        ],
+        thinking=True,
+    )
+    check("TokenHub 路由保留 tool_calls 轮 reasoning_content 并剥离普通轮",
+          th_fields["messages"][0].get("reasoning_content") == "工具思考"
+          and "reasoning_content" not in th_fields["messages"][1],
+          str(th_fields["messages"]))
+
+    validate_services({"tts_minimax": {"api": "", "key_ref": "", "model": ""}})
+    mm_default = service_route("tts_minimax", {})
+    check("service_route(tts_minimax) 默认指向 TokenHub sync_tts 且使用 tokenhub 凭证",
+          mm_default.api == "https://tokenhub.tencentmaas.com/v1/wand/minimax-tts/sync_tts"
+          and mm_default.key_ref == "tokenhub",
+          str(mm_default))
+
+    th_asr_seen = []
+    def _th_asr_handle(req: httpx.Request) -> httpx.Response:
+        th_asr_seen.append((str(req.url), req.headers.get("authorization"), json.loads(req.content)))
+        return httpx.Response(200, json={"status": "completed", "output": {"text": "混元转写成功"}})
+
+    wav_sample = temp_root("th-asr-") / "sample.wav"
+    wav_sample.write_bytes(b"RIFF" + b"\x00" * 100)
+    th_asr_cfg = {
+        "provider_routes": {
+            "asr": {
+                "api": "https://tokenhub.tencentmaas.com/v1/tenlai/asrproxy/hy/sentence_recognition",
+                "key_ref": "tokenhub",
+                "model": "hy-asr-3.0",
+            }
+        }
+    }
+    async with async_client(transport=httpx.MockTransport(_th_asr_handle)) as th_http:
+        with patch.object(asr, "duration", return_value=1.0), patch.object(
+                llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
+                config, "load", return_value=th_asr_cfg), patch.object(
+                httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_th_asr_handle), **kw)):
+            th_asr_out = await asr.transcribe(wav_sample)
+    asr_payload = th_asr_seen[-1][2] if th_asr_seen else {}
+    check("TokenHub hy-asr-3.0 发送 source_type=1/data/data_len 并解析 output.text",
+          th_asr_out == {"text": "混元转写成功", "error": ""}
+          and asr_payload.get("model") == "hy-asr-3.0"
+          and asr_payload.get("source_type") == 1
+          and asr_payload.get("data_len") == wav_sample.stat().st_size
+          and bool(asr_payload.get("data")),
+          f"out={th_asr_out} payload_keys={sorted(asr_payload.keys())}")
+
+    mm_seen = []
+    mm_mode = {"status_code": 0}
+    def _mm_tts_handle(req: httpx.Request) -> httpx.Response:
+        mm_seen.append((str(req.url), req.headers.get("authorization"), json.loads(req.content)))
+        return httpx.Response(200, json={
+            "base_resp": {"status_code": mm_mode["status_code"], "status_msg": "ok" if mm_mode["status_code"] == 0 else "err"},
+            "data": {"audio": (b"\x01\x02" * 1000).hex()},
+            "extra_info": {"audio_format": "pcm"},
+        })
+
+    mm_cfg = {
+        "provider_routes": {
+            "tts_minimax": {"api": "", "key_ref": "", "model": "minimax-speech-2.8-hd"},
+        },
+        "tts": {
+            "provider": "minimax",
+            "minimax_model": "minimax-speech-2.8-turbo",
+            "minimax_voice": "custom_voice_01",
+            "minimax_speed": 1.1,
+            "minimax_emotion": "calm",
+        },
+    }
+    with patch.object(llm.keys, "get", side_effect=lambda k: "fx-" + k), patch.object(
+            config, "load", return_value=mm_cfg), patch.object(
+            httpx, "AsyncClient", side_effect=lambda *a, **kw: async_client(transport=httpx.MockTransport(_mm_tts_handle), **kw)):
+        mm_pcm = await tts._pcm_minimax("测试一下")
+        mm_mode["status_code"] = 1004
+        mm_fail = await tts._pcm_minimax("失败用例")
+    mm_payload = mm_seen[0][2] if mm_seen else {}
+    check("tts._pcm_minimax 传参、hex 解码、route.model 覆盖与错误码拒收正常",
+          mm_pcm == b"\x01\x02" * 1000
+          and mm_fail is None
+          and mm_payload.get("model") == "minimax-speech-2.8-hd"
+          and mm_payload.get("voice_setting", {}).get("voice_id") == "custom_voice_01"
+          and mm_payload.get("voice_setting", {}).get("speed") == 1.1
+          and mm_payload.get("voice_setting", {}).get("emotion") == "calm",
+          f"pcm_len={len(mm_pcm or b'')} fail={mm_fail} payload={mm_payload}")
     return report()
 
 

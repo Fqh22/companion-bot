@@ -75,6 +75,7 @@ DEFAULTS = {
         "tts_dashscope": {"api": "", "key_ref": "", "model": ""},
         "tts_deepseek": {"api": "", "key_ref": ""},
         "tts_zhipu": {"api": "", "key_ref": ""},
+        "tts_minimax": {"api": "", "key_ref": "", "model": ""},
         "tts_breeze": {"api": "", "key_ref": ""},
         "speech_rewrite": {"api": "", "key_ref": "", "protocol": "", "model": ""},
     },

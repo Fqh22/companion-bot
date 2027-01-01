@@ -1,4 +1,4 @@
-"""[infra] 语音合成：provider 可切换（百炼 dashscope / Breeze / 智谱 cogtts / DeepSeek），失败自动回退。
+"""[infra] 语音合成：provider 可切换（百炼 dashscope / Breeze / TokenHub MiniMax / 智谱 cogtts / DeepSeek），失败自动回退。
 
 链路：text --(provider)--> PCM 24k mono
       --(pilk.encode)--> silk（#!SILK_V，QQ 能直接发）
@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import base64
+import os
+import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -30,6 +33,11 @@ DEEPSEEK_VOICES = ("stella", "tide")
 # BreezBlue / Breeze TTS 2：支持音色设计、用自然语言"导演"语气；
 # 直接请求 pcm_24000，省掉解码，和其它 provider 的 PCM 链路一致。
 BREEZE_MODEL = "breeze-tts-2"
+# 腾讯 TokenHub MiniMax Speech 2.8：支持复刻/设计专属 voice_id。
+MINIMAX_MODEL = "minimax-speech-2.8-turbo"
+MINIMAX_VOICE = ""
+MINIMAX_SPEED = 1.0
+MINIMAX_EMOTION = ""
 PCM_RATE = 24000          # 各家统一 24k mono 16bit，pilk.encode 不用改
 MAX_CHARS = 300           # 一条语音别太长（约 30 秒）
 
@@ -53,7 +61,7 @@ BREEZE_SPEED = float(_TTS_CFG.get("breeze_speed") or 1.0)
 # 结尾补多长静音/淡出（反馈「结尾收得太快」可加长）
 TAIL_SILENCE_MS = int(_TTS_CFG.get("tail_silence_ms") or 300)
 TAIL_FADE_MS = int(_TTS_CFG.get("tail_fade_ms") or 30)
-PROVIDERS = ("dashscope", "breeze", "zhipu", "deepseek")
+PROVIDERS = ("dashscope", "breeze", "minimax", "zhipu", "deepseek")
 if PROVIDER not in PROVIDERS:
     PROVIDER = "dashscope"
 
@@ -69,6 +77,8 @@ def voice_for(provider: str) -> str:
         return str(cfg.get("dashscope_voice") or DASHSCOPE_VOICE).strip() or DASHSCOPE_VOICE
     if provider == "breeze":
         return str(cfg.get("breeze_voice", BREEZE_VOICE) or "").strip()
+    if provider == "minimax":
+        return str(cfg.get("minimax_voice", MINIMAX_VOICE) or "").strip()
     v = str(cfg.get("voice", VOICE) or "").strip()
     if provider == "zhipu":
         return v if v in ZHIPU_VOICES else "tongtong"
@@ -246,8 +256,88 @@ async def _post_pcm(route, payload: dict, retries: int) -> bytes | None:
         return None
 
 
+def _decode_audio_to_pcm(raw: bytes, fmt: str = "pcm") -> bytes:
+    """将 MiniMax 返回的 PCM / WAV / MP3 等音频统一解为 24kHz mono s16le PCM。"""
+    if not raw:
+        return b""
+    norm = (fmt or "").strip().lower()
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        return _wav_to_pcm(raw)
+    if norm == "pcm":
+        return raw
+    src_path = ""
+    try:
+        fd, src_path = tempfile.mkstemp(prefix="mm-tts-", suffix=f".{norm or 'audio'}")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", src_path,
+             "-f", "s16le", "-ar", str(PCM_RATE), "-ac", "1", "pipe:1"],
+            capture_output=True, timeout=40,
+        )
+        return r.stdout if r.returncode == 0 else b""
+    except (OSError, subprocess.SubprocessError):
+        return b""
+    finally:
+        if src_path:
+            try:
+                Path(src_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+async def _pcm_minimax(text: str, retries: int = 2,
+                       mood: dict | None = None) -> bytes | None:
+    route = service_route("tts_minimax")
+    voice = voice_for("minimax")
+    if not route.key() or not voice:
+        return None
+    cfg = _tts_cfg()
+    model = str(route.model or cfg.get("minimax_model") or MINIMAX_MODEL).strip() or MINIMAX_MODEL
+    speed = max(0.5, min(2.0, float(cfg.get("minimax_speed", MINIMAX_SPEED) or 1.0)))
+    emotion = str(cfg.get("minimax_emotion", MINIMAX_EMOTION) or "").strip()
+    voice_setting: dict = {"voice_id": voice, "speed": speed, "vol": 1.0, "pitch": 0}
+    if emotion:
+        voice_setting["emotion"] = emotion
+    payload = {
+        "model": model,
+        "text": text,
+        "voice_setting": voice_setting,
+        "audio_setting": {"sample_rate": PCM_RATE, "format": "pcm", "channel": 1},
+        "subtitle_enable": False,
+        "output_format": "hex",
+    }
+    try:
+        r = await http_client.request(
+            "POST", route.api,
+            headers=route.headers({"Content-Type": "application/json"}),
+            json=payload, timeout=40.0,
+            retries=max(0, retries - 1), backoff=1.5,
+        )
+        body = r.json() or {}
+        base_resp = body.get("base_resp")
+        if isinstance(base_resp, dict) and base_resp.get("status_code") not in (0, None):
+            return None
+        audio_val = str((body.get("data") or {}).get("audio") or "").strip()
+        if not audio_val:
+            return None
+        if audio_val.startswith("http"):
+            raw, _ = await download_media(audio_val, limit=16 * 1024 * 1024, timeout=40.0)
+        else:
+            try:
+                raw = bytes.fromhex(audio_val)
+            except ValueError:
+                raw = base64.b64decode(audio_val)
+        fmt = str((body.get("extra_info") or {}).get("audio_format") or "pcm").strip().lower()
+        pcm = _decode_audio_to_pcm(raw, fmt)
+        return pcm if len(pcm) >= 1600 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 _PCM_FUNCS = {"dashscope": _pcm_dashscope, "breeze": _pcm_breeze,
-              "zhipu": _pcm_zhipu, "deepseek": _pcm_deepseek}
+              "minimax": _pcm_minimax, "zhipu": _pcm_zhipu,
+              "deepseek": _pcm_deepseek}
 
 
 def _provider_order() -> list[str]:
