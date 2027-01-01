@@ -10,54 +10,67 @@ DEEPSEEK_CHAT = "https://api.deepseek.com/v1/chat/completions"
 
 
 @dataclass(frozen=True)
+class ModelCapabilities:
+    """协议可表达的能力。任务是否使用由请求构造器决定。"""
+    thinking_mode: str = "default"
+    tool_reasoning: bool = False
+    search: bool = False
+    budget: bool = False
+
+
+@dataclass(frozen=True)
 class ModelRoute:
     api: str
     protocol: str = "deepseek"
     key_ref: str = "deepseek"
 
+    # 只作用于此路由的指定型号，不能让备用或视觉型号继承主型号的参数。
+    capability_alias: tuple[str, str] | None = None
+
+    def capabilities(self, model: str) -> ModelCapabilities:
+        if self.capability_alias and self.capability_alias[0] == model:
+            model = self.capability_alias[1]
+        if self.protocol == "deepseek":
+            return ModelCapabilities("always" if "reasoner" in (model or "") else "toggle", True)
+        if provider_host(self.api, "aliyuncs.com"):
+            glm = model.lower() in {"glm-5.4", "zhipu/glm-5.4"}
+            return ModelCapabilities("low" if glm else "flag", search=True, budget=not glm)
+        if provider_host(self.api, "tokenhub.tencentmaas.com"):
+            mode = "disable" if model in {"hy4-flash", "hy4"} else "default"
+            return ModelCapabilities(mode, tool_reasoning=True)
+        return ModelCapabilities(tool_reasoning=provider_host(self.api, "moonshot.cn"))
+
     def history_hint(self, model: str) -> str:
-        """可撤销的中文话题边界提示，限当前已测试的 TokenHub 模型。"""
-        if model == "hy4-flash" and provider_host(self.api, "tokenhub.tencentmaas.com"):
-            return ("以用户最后一句为中心。先判断它本身能不能独立接话。能，就当作没看过历史来接，"
-                    "尤其不要在结尾顺带补一句旧事。只有对方明确问起或缺少指代时才取用必要的背景。")
-        return ""
+        # 兼容直接使用路由的探针，提示本身不属于请求协议。
+        from app_core.infra.model_policy import history_hint
+        return history_hint(model, tokenhub=provider_host(self.api, "tokenhub.tencentmaas.com"))
 
     def request_fields(self, messages: list[dict], *, thinking: bool, stream: bool = False,
                        model: str = "", native_search: bool = False, thinking_budget: int = 0,
                        reasoning_effort: str = "") -> dict:
+        caps = self.capabilities(model)
         if self.protocol == "deepseek":
-            think = True if "reasoner" in (model or "") else thinking
+            think = caps.thinking_mode == "always" or thinking
             fields = {"messages": messages, "thinking": {"type": "enabled" if think else "disabled"}}
             if stream:
                 fields["stream_options"] = {"include_usage": True}
             return fields
-        keep_tool_reasoning = (
-            provider_host(self.api, "moonshot.cn")
-            or provider_host(self.api, "tokenhub.tencentmaas.com")
-        )
-        fields = {
-            "messages": [
-                dict(message) if (keep_tool_reasoning and message.get("tool_calls"))
-                else {k: v for k, v in message.items() if k != "reasoning_content"}
-                for message in messages
-            ]
-        }
-        # Hy4 默认思考。只为明确支持这个协议的模型发送关闭参数。
-        if (not thinking and model in {"hy4-flash", "hy4"}
-                and provider_host(self.api, "tokenhub.tencentmaas.com")):
-            fields["thinking"] = {"type": "disabled"}
-        if provider_host(self.api, "aliyuncs.com"):
-            # 百炼 GLM-5.4 不支持禁用思考。用最低强度兼容轻量请求，保留聊天默认档。
-            glm54 = model.lower() in {"glm-5.4", "zhipu/glm-5.4"}
-            if not thinking:
-                if glm54:
-                    fields["reasoning_effort"] = "low"
-                else:
-                    fields["enable_thinking"] = False
-            if native_search:
-                fields["enable_search"] = True
-            if thinking and not glm54 and int(thinking_budget or 0) > 0:
-                fields["thinking_budget"] = int(thinking_budget)
+        fields = {"messages": [
+            dict(m) if caps.tool_reasoning and m.get("tool_calls")
+            else {k: v for k, v in m.items() if k != "reasoning_content"}
+            for m in messages
+        ]}
+        if not thinking:
+            if caps.thinking_mode == "disable":
+                fields["thinking"] = {"type": "disabled"}
+            elif caps.thinking_mode == "low":
+                fields["reasoning_effort"] = "low"
+            elif caps.thinking_mode == "flag":
+                fields["enable_thinking"] = False
+        if native_search and caps.search:
+            fields["enable_search"] = True
+        if thinking and caps.budget and int(thinking_budget or 0) > 0:
+            fields["thinking_budget"] = int(thinking_budget)
         effort = str(reasoning_effort or "").strip().lower()
         if thinking and effort:
             fields["reasoning_effort"] = effort
@@ -98,12 +111,19 @@ def model_route(options: dict) -> ModelRoute:
     ref = str(options.get("key_ref") or "").strip()
     if protocol == "openai_compatible" and (not options.get("api") or not ref or ref == "deepseek"):
         raise ValueError("OpenAI 兼容协议须配置 API 地址和独立 key_ref")
-    return ModelRoute(api, protocol, _credential_ref(api, DEEPSEEK_CHAT, ref, "deepseek"))
+    model = str(options.get("model") or "").strip()
+    like = str(options.get("capability_like") or "").strip()
+    if like and not model:
+        raise ValueError("capability_like 须指定对应的 model")
+    return ModelRoute(api, protocol, _credential_ref(api, DEEPSEEK_CHAT, ref, "deepseek"),
+                      (model, like) if like else None)
 
 
 def chat_routes(llm: dict, summary: dict) -> tuple[ModelRoute, ModelRoute | None]:
     # 旧配置里 summary 随 llm.api 走。选择新路由时，未另行配置的总结留在原服务。
     legacy = not (llm.get("protocol") or llm.get("key_ref"))
+    if legacy and llm.get("capability_like"):
+        raise ValueError("capability_like 须显式配置路由")
     if legacy:
         # 保留旧配置的共享总结路由，但绝不把默认凭证静默交给其他主机。
         api = str(llm.get("api") or DEEPSEEK_CHAT).strip()
@@ -116,6 +136,8 @@ def chat_routes(llm: dict, summary: dict) -> tuple[ModelRoute, ModelRoute | None
         chat = model_route(llm)
     if any(summary.get(key) for key in ("api", "protocol", "key_ref")):
         return chat, model_route(summary)
+    if summary.get("capability_like"):
+        raise ValueError("summary.capability_like 须显式配置摘要路由")
     return chat, None if legacy else ModelRoute(DEEPSEEK_CHAT)
 
 

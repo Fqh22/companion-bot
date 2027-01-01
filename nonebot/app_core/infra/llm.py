@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 
 from app_core.infra import http_client
+from app_core.infra.model_policy import build_payload
+from app_core.infra.model_outcome import observe
 from app_core.kernel import keys
 from app_core.infra.provider_routes import ModelRoute
 
@@ -85,6 +87,7 @@ class LLM:
                  native_search: bool = False, thinking_budget: int = 0,
                  reasoning_effort: str = ""):
         self.db = db
+        self.on_attempt = None
         self.route = route or ModelRoute(api)
         self.summary_route = summary_route
         self.api = self.route.api
@@ -129,25 +132,10 @@ class LLM:
                        route: ModelRoute | None = None) -> dict:
         """temperature=None 用客户端默认（聊天档）；只有批处理类脚本会显式压低，
         用来让「同一段输入重跑两次结果一致」——线上路径一律不传。"""
-        think = self.thinking if thinking is None else thinking
         active = route or self.route
-        active_model = model or self.model
-        is_chat = purpose == "chat"
-        has_tool_msg = any(m.get("role") == "tool" for m in messages)
-        rf = active.request_fields(
-            messages, thinking=think, model=active_model,
-            native_search=self.native_search and is_chat and not has_tool_msg,
-            thinking_budget=self.thinking_budget if is_chat else 0,
-            reasoning_effort=self.reasoning_effort if is_chat else "")
-        payload = {"model": active_model,
-                   "temperature": self.temperature if temperature is None else temperature,
-                   "max_tokens": max_tokens or self.max_tokens,
-                   **rf}
-        if tools_arg:
-            payload["tools"] = tools_arg
-        if response_format:
-            # 结构化输出：服务端约束成合法 JSON，减少「长 JSON 半截截断」
-            payload["response_format"] = response_format
+        payload = build_payload(self, messages, tools_arg, route=active, model=model, thinking=thinking,
+                                max_tokens=max_tokens, temperature=temperature, purpose=purpose,
+                                response_format=response_format)
         key = self._key_for(active)
         headers = {"Authorization": f"Bearer {key}"}
         last_err: Exception | None = None
@@ -167,12 +155,20 @@ class LLM:
                     pass
                 choices = data.get("choices")
                 if data.get("error") or not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                    observe(self.on_attempt, payload, purpose, attempt, damaged=True)
                     return {"content": "", "stream_finished": False}
                 ch = choices[0]
                 msg = ch.get("message")
                 if not isinstance(msg, dict) or not isinstance(msg.get("content") or "", str):
+                    observe(self.on_attempt, payload, purpose, attempt, damaged=True)
                     return {"content": "", "stream_finished": False}
                 content = (msg.get("content") or "").strip()
+                reasoning_val = msg.get("reasoning_content") or msg.get("reasoning")
+                if isinstance(reasoning_val, str) and reasoning_val and not msg.get("reasoning_content"):
+                    msg = {**msg, "reasoning_content": reasoning_val}
+                observe(self.on_attempt, payload, purpose, attempt, reason=ch.get("finish_reason"),
+                        content=content, tools=bool(msg.get("tool_calls")),
+                        reasoning=bool(reasoning_val), usage=data.get("usage"))
                 # finish_reason=length 就是被 max_tokens 截断。两种情形都要处理：
                 #   a) 思考吃光预算，content 为空（会变成兜底「在」）
                 #   b) 正文说到一半被切断（更隐蔽，用户看到半句话）
@@ -192,6 +188,7 @@ class LLM:
                     return {"content": "", "stream_finished": False}
                 return msg
             except Exception as e:  # noqa: BLE001
+                observe(self.on_attempt, payload, purpose, attempt, error=e)
                 last_err = e
                 if _is_429(e):
                     n429 += 1
@@ -219,21 +216,9 @@ class LLM:
 
         thinking=None 沿用设置，能力与请求参数由对应供应商路由处理。
         """
-        think = self.thinking if thinking is None else bool(thinking)
         active = route or self.route
-        active_model = model or self.model
-        has_tool_msg = any(m.get("role") == "tool" for m in messages)
-        rf = active.request_fields(
-            messages, thinking=think, stream=True, model=active_model,
-            native_search=self.native_search and not has_tool_msg,
-            thinking_budget=self.thinking_budget, reasoning_effort=self.reasoning_effort)
-        payload = {"model": active_model,
-                   "temperature": self.temperature,
-                   "max_tokens": max_tokens or self.max_tokens,
-                   "stream": True, **rf}
-        if tools_arg:
-            payload["tools"] = tools_arg
-
+        payload = build_payload(self, messages, tools_arg, route=active, model=model, thinking=thinking,
+                                max_tokens=max_tokens, stream=True)
         content, reasoning = "", ""
         calls: dict[int, dict] = {}
         finished = False
@@ -245,6 +230,7 @@ class LLM:
 
         key = self._key_for(active)
         client = _http()
+        interrupted = False
         for attempt in range(LLM_RETRIES + 1):
             emitted_any = False
             try:
@@ -283,11 +269,12 @@ class LLM:
                             finished = True
                         delta = choice.get("delta") or {}
                         if (not isinstance(delta, dict) or not isinstance(delta.get("tool_calls") or [], list)
-                                or not all(isinstance(delta.get(k) or "", str) for k in ("reasoning_content", "content"))):
+                                or not all(isinstance(delta.get(k) or "", str) for k in ("reasoning_content", "reasoning", "content"))):
                             damaged = True
                             continue
-                        if delta.get("reasoning_content"):
-                            reasoning += delta["reasoning_content"]
+                        r_chunk = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                        if r_chunk:
+                            reasoning += r_chunk
                         for tc in (delta.get("tool_calls") or []):
                             emitted_any = True
                             fn = tc.get("function") if isinstance(tc, dict) else None
@@ -313,6 +300,7 @@ class LLM:
                                 await on_text(delta["content"])
                 break
             except Exception as e:  # noqa: BLE001
+                observe(self.on_attempt, payload, "chat", attempt, error=e)
                 if not emitted_any and not content and not calls and _retryable(e) and attempt < LLM_RETRIES:
                     if _is_429(e):
                         n429 += 1
@@ -328,19 +316,24 @@ class LLM:
                     await asyncio.sleep(delay)
                     continue
                 if (emitted_any or finished) and isinstance(e, httpx.TransportError):
+                    interrupted = True
                     log.warning("流式传输中途断开：%s", type(e).__name__)
                     break
                 raise
 
         if usage:
             try:
-                await self.record_usage(active_model, usage,
+                await self.record_usage(payload["model"], usage,
                                         int((time.perf_counter() - t0) * 1000), "chat",
                                         retry_429=n429)
             except Exception as e:  # noqa: BLE001
                 # 记账失败不该打断回复，但要留痕：否则 /usage 会悄悄少计，排障时找不到原因
                 log.warning("usage 记账失败：%s", e)
 
+        if not interrupted:
+            observe(self.on_attempt, payload, "chat", attempt, reason=finish_reason, content=content,
+                    tools=bool(calls), reasoning=bool(reasoning), damaged=damaged, finished=finished,
+                    usage=usage)
         # [DONE] 只表示流关闭，长度截断、过滤和损坏的分片都不能授权工具执行。
         complete = finished and not damaged and finish_reason in {"", "stop", "tool_calls"}
         msg = {"content": content, "stream_finished": complete}

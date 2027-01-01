@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "baseline": {},
+    "no_history_hint": {"history_hint": false},
+    "no_recall_guidance": {"recall_guidance": false},
+    "no_voice_guidance": {"voice_guidance": false}
+  },
+  "cases": [
+    {
+      "name": "topic_change",
+      "persona": "你是熟悉的聊天伙伴。",
+      "history": [{"role": "user", "content": "我的面试改到后天了。"}],
+      "turns": ["我朋友今天面试，把老板喊成了妈妈。", "不聊了，回头见。"],
+      "replies": ["老板怎么接的？"]
+    },
+    {
+      "name": "past_note",
+      "turns": ["上回约好给路由器起的外号是什么？"],
+      "tools": {"recall": "用户曾给路由器取名大爷。"}
+    },
+    {
+      "name": "voice",
+      "turns": ["图书馆坐满了人，我没带耳机。给我打打气。"],
+      "tools": {"voice_send": "语音已模拟排队，请勿重复。"}
+    }
+  ]
+}

@@ -782,6 +782,8 @@ async def _run_chain_hardening_checks(rt_s, m_dir, store, sess, paths, audit, fo
         check("只生成或只提供记忆不冷却", m_live["id"] not in cd_live.active_refs())
         await rt_live.record_delivery(sess, "早点出门人少", reply_rid="r-ok")
         check("已送达但未提到记忆不冷却", m_live["id"] not in cd_live.active_refs())
+        await rt_live.record_delivery(sess, "香山看红叶最好早点去。", reply_rid="r-ok")
+        check("已送达未复述后立即清理待确认项，后续同名投递不冷却", m_live["id"] not in cd_live.active_refs())
         await rt_live.extensions.context(
             {"owner": True, "session": sess, "user_text": "周末去香山看红叶怎么走", "rid": "r-real"}
         )

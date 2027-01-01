@@ -41,6 +41,24 @@ def main():
     check("主模型凭证缺失能在发布前发现", "主模型凭证未配置" in inspect(credential=False).stdout)
     cfg.write_text(valid.replace("enabled: []", "enabled: [md_memory]"), encoding="utf-8")
     check("启用记忆整理时才提示独立总结凭证", "总结模型" in inspect().stdout)
+    cfg.write_text(valid.replace("enabled: []", "enabled: [media]") + "tts: {provider: breeze}\n", encoding="utf-8")
+    breeze_missing = inspect()
+    check("breeze 缺 breeze_voice 返回 WARN 且退出码为 0",
+          breeze_missing.returncode == 0 and "WARN" in breeze_missing.stdout and "breeze_voice" in breeze_missing.stdout,
+          breeze_missing.stdout)
+    cfg.write_text(valid.replace("enabled: []", "enabled: [media]") + "tts: {provider: breeze, breeze_voice: v_test}\n", encoding="utf-8")
+    breeze_ok = inspect()
+    check("breeze 填上 breeze_voice 后告警消失",
+          breeze_ok.returncode == 0 and "breeze_voice" not in breeze_ok.stdout, breeze_ok.stdout)
+    cfg.write_text(valid.replace("enabled: []", "enabled: [media]") + "tts: {provider: minimax}\n", encoding="utf-8")
+    mm_missing = inspect()
+    check("minimax 缺 minimax_voice 返回 WARN 且退出码为 0",
+          mm_missing.returncode == 0 and "WARN" in mm_missing.stdout and "minimax_voice" in mm_missing.stdout,
+          mm_missing.stdout)
+    cfg.write_text(valid.replace("enabled: []", "enabled: [media]") + "tts: {provider: minimax, minimax_voice: v_mm}\n", encoding="utf-8")
+    mm_ok = inspect()
+    check("minimax 填上 minimax_voice 后告警消失",
+          mm_ok.returncode == 0 and "minimax_voice" not in mm_ok.stdout, mm_ok.stdout)
     cfg.write_text("admin: [" + private, encoding="utf-8")
     check("配置损坏不打印原文", inspect().returncode != 0)
     cfg.write_text(valid.replace("enabled: []", "enabled: [missing_plugin]"), encoding="utf-8")

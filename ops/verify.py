@@ -23,6 +23,7 @@ SUITES = {
     "tests/test-provider-routes.py": "pre all ci".split(),
     "tests/test-subject.py": "pre all ci".split(),
     "tests/test-restore-drill.py": "pre all ci".split(),
+    "tests/test-model-experiment.py": "pre all ci".split(),
     "tests/test-turn-resilience.py": "pre all ci".split(),
     "tests/test-memory-experiment.py": "ci microkernel".split(),
     "tests/test-minimal.py": "pre all ci microkernel".split(),

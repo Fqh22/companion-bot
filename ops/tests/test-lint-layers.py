@@ -42,7 +42,11 @@ def run(core: Path) -> tuple[int, str]:
 
 
 def main() -> int:
-    tmp = Path(tempfile.mkdtemp(prefix="lint-layers-"))
+    with tempfile.TemporaryDirectory(prefix="lint-layers-") as tmp:
+        return run_examples(Path(tmp))
+
+
+def run_examples(tmp: Path) -> int:
     core = tmp / "app_core"
 
     # 合法集：domain 依赖 domain，orchestration 依赖谁都行，infra 依赖 paths
@@ -52,6 +56,13 @@ def main() -> int:
     write(core, "chat.py", '"""[orchestration] 编排"""\nfrom app_core import prompt, paths\n')
     rc, out = run(core)
     check("合法集 PASS", rc == 0, out[-500:])
+
+    write(core, "host/context_builder.py", '"""[domain] context"""\nfrom app_core import paths\n')
+    write(core, "turn.py", '"""[orchestration] turn"""\nfrom app_core.infra.provider_routes import ModelRoute\n')
+    rc, out = run(core)
+    check("拼装层不能读应用依赖，编排层不能选择协议", rc == 1 and "上下文拼装" in out and "模型路由" in out, out[-400:])
+    (core / "host/context_builder.py").unlink()
+    (core / "turn.py").unlink()
 
     # 反例 1：缺层标记
     write(core, "nomark.py", '"""没有层标记"""\n')

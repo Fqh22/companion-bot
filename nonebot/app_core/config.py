@@ -43,6 +43,7 @@ DEFAULTS = {
         # 可选视觉模型：当主聊天模型为纯文本（如 glm-4.7）时，带图/视频分镜轮自动切至此模型（如 glm-4.6v）。
         "vision_model": "",
         "history_hint": True,
+        "capability_like": "",
         "temperature": 1.0,
         "max_tokens": 8192,
         # 单次回复最多几轮工具调用。每多一轮就多一次完整 LLM 调用（约 +1.5s）。
@@ -90,6 +91,7 @@ DEFAULTS = {
         "quote_reply": False,
     },
     "summary": {
+        "capability_like": "",
         "api": "",
         "protocol": "",
         "key_ref": "",

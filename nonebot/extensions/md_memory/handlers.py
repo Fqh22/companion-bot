@@ -295,10 +295,10 @@ def register_handlers(ctx: Any, store: Any) -> None:
         entry = pending_mentions.get(rid)
         if not entry or not view.get("owner") or entry[0] != view.get("session"):
             return
+        pending_mentions.pop(rid, None)
         items = await asyncio.to_thread(store.get_items, [entry[1]])
         text = str(view.get("text") or "")
         if items and len(_grams(items[0]["body"]) & _grams(text)) >= 2:
-            pending_mentions.pop(rid, None)
             cooldown.touch(entry[1])
 
     async def _before_prompt_stable(view: dict) -> str:

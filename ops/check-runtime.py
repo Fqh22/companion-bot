@@ -73,12 +73,17 @@ def inspect_runtime(*, cloud=False):
             errors.append("扩展参数应为键值表")
     if "media" in enabled:
         routes = cfg.get("provider_routes") or {}
-        for key in ("asr", "tts_" + str(cfg["tts"]["provider"])):
+        tts_provider = str(cfg["tts"]["provider"]).strip().lower()
+        for key in ("asr", "tts_" + tts_provider):
             try:
                 if not keys.get(service_route(key, routes).key_ref):
                     warnings.append("一项语音服务缺少凭证，语音可能回退到文字")
             except (KeyError, ValueError):
                 errors.append("语音服务路由不可用")
+        if tts_provider == "breeze" and not str(cfg["tts"].get("breeze_voice") or "").strip():
+            warnings.append("语音提供方为 breeze 但未配置 breeze_voice，语音可能回退到文字")
+        elif tts_provider == "minimax" and not str(cfg["tts"].get("minimax_voice") or "").strip():
+            warnings.append("语音提供方为 minimax 但未配置 minimax_voice，语音可能回退到文字")
         if any(not shutil.which(binary) for binary in ("ffmpeg", "ffprobe")):
             warnings.append("未找到 FFmpeg 或 ffprobe，部分语音无法转换")
         if has_qq and importlib.util.find_spec("pilk") is None:

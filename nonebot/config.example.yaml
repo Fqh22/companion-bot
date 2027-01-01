@@ -48,6 +48,8 @@ llm:
   vision_model: ""
   # 仅为 TokenHub hy4-flash 主人聊天加话题边界提示。复测新版本时可关闭。
   history_hint: true
+  # 仅显式路由下生效：新模型若沿用同供应商旧型号协议能力，可填旧型号名（留空自动判断）。
+  capability_like: ""
   temperature: 1.0
   # 推理模式下思考与正文共享额度，设宽松上限防止截断半句话。
   max_tokens: 8192
@@ -75,6 +77,8 @@ summary:
   protocol: ""
   key_ref: ""
   model: deepseek-chat
+  # 显式摘要路由下复用同供应商旧型号协议能力；留空自动判断。
+  capability_like: ""
   max_tokens: 1600
   retry_model: deepseek-chat
   thinking: false

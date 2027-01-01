@@ -178,6 +178,19 @@ def check_domain_io(mods: dict[Path, str], core: Path) -> None:
                 "（读写/网络放 orchestration 或 infra，domain 只做纯规则）")
 
 
+def check_model_boundaries(mods: dict[Path, str], core: Path) -> None:
+    """模型协议不回流到对话层，上下文拼装不能直接读生产依赖。"""
+    for path, layer in mods.items():
+        rel = path.relative_to(core).as_posix()
+        if rel == "host/context_builder.py":
+            if layer != "domain" or _imports_of(path, core):
+                FAILS.append(f"{rel}: 上下文拼装须是独立 domain，所有运行数据由调用方提供")
+        if not rel.startswith("infra/") and any(
+                dep == "app_core.infra.provider_routes" or dep.startswith("app_core.infra.provider_routes.")
+                for dep in _imports_of(path, core)):
+            FAILS.append(f"{rel}: 模型路由只能在 infra 解析")
+
+
 def check_kernel(mods: dict[Path, str], core: Path) -> None:
     """kernel 只能依赖 infra / kernel；依赖 domain 或 orchestration 就是反向依赖。"""
     layers = {_key_of(p, core): t for p, t in mods.items()}
@@ -393,6 +406,7 @@ def main() -> int:
     mods = scan(core)
     check_direction(mods, core)
     check_domain_io(mods, core)
+    check_model_boundaries(mods, core)
     check_kernel(mods, core)
     check_plugins(core)
     check_adapters(core)

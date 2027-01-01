@@ -84,10 +84,20 @@ def setup(ctx) -> None:
         return "\n".join(out)[:_MAX_CHARS]
 
     ctx.add_tool(
+        *tool_spec(ctx.config),
+        _recall,
+        read_only=True,
+        public=False,
+    )
+
+
+def tool_spec(config):
+    guidance = ("Prefer one focused search. If empty, try one different keyword when useful, "
+                "then acknowledge uncertainty. " if config.get("recall_guidance", True) else "")
+    return (
         "recall",
         "Look up the user's older notes or messages by keyword only when the current conversation lacks "
-        "a needed fact. Prefer one focused search. If empty, try one different keyword when useful, "
-        "then acknowledge uncertainty. Do not search personal history just because someone else's story "
+        "a needed fact. " + guidance + "Do not search personal history just because someone else's story "
         "sounds similar. Answer factual lookups with just the requested facts, without anecdotes or "
         "links to other events. Never announce tool use or volunteer sensitive notes.",
         {
@@ -98,7 +108,4 @@ def setup(ctx) -> None:
             },
             "required": ["query"],
         },
-        _recall,
-        read_only=True,
-        public=False,
     )
